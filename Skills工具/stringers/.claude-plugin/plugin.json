@@ -1,0 +1,20 @@
+{
+  "name": "stringer",
+  "displayName": "Stringers",
+  "version": "0.17.0",
+  "description": "Free open-source AI Skill & MCP for indie mobile app builders: (1) 300+ real iOS UI styles (DESIGN.md) for SwiftUI/Expo/RN/Flutter, (2) 100 on-device 60fps SwiftUI & Expo motions, (3) 166+ real-device onboarding & paywall flows (FLOW.md), (4) 814 winning evergreen app promo video ads (frame-by-frame teardowns + 26 creative plays), (5) 1,000 top-earning US iOS storefronts & ASO teardowns (real Titles/Subtitles + 22 conversion patterns + 1290×2796 screenshot rendering), (6) 520K+ App Store & Google Play revenue, 12.4M real reviews & live ad intelligence via remote MCP (20 tools; 8 free trial queries/day across 15 tools, no login), and (7) stringer-preflight, a zero-dependency offline App Store rejection scanner & PreToolUse hook.",
+  "author": { "name": "stringers.io" },
+  "homepage": "https://stringers.io/en/styles/",
+  "repository": "https://github.com/komako-workshop/stringers",
+  "license": "MIT",
+  "keywords": ["indie", "mobile-ui", "ios-design", "design-md", "mobile-motion", "micro-interactions", "paywall", "onboarding", "promo-videos", "ad-creatives", "aso", "app-store-screenshots", "swiftui", "react-native", "expo", "flutter", "app-store", "app-store-preflight", "market-intelligence", "mcp"],
+  "userConfig": {
+    "stringers_token": {
+      "type": "string",
+      "title": "Stringers MCP Token",
+      "description": "Sign in for free at https://stringers.io/en/start.html and copy the token after /mcp/ (starts with wt_). Note: UI styles, paywall flows, preflight scanner, and 8/day trial queries work with zero login.",
+      "sensitive": true,
+      "required": true
+    }
+  }
+}
