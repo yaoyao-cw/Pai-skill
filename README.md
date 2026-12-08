@@ -40,6 +40,7 @@ PAI 的 agent skill 仓库。按领域分目录存放可被 Grok / Claude / 其�
 Skills工具/
   luban/                          鲁班：打磨可传播的 Skill 资产（LearnPrompt）
   kitter/                         Kitter CLI skill 库管理（what1f）
+  stringers/                      独立开发全流程 skill：设计/动效/付费墙/ASO/预检/广告 + 市场 MCP（komako-workshop，MIT）
 ```
 
 ## 安装
@@ -70,6 +71,7 @@ cp -R 自媒体/openzine ~/.grok/skills/openzine
 cp -R 自媒体/handraw-style ~/.grok/skills/handraw-style
 cp -R Skills工具/luban ~/.grok/skills/luban
 cp -R Skills工具/kitter ~/.grok/skills/kitter
+cp -R Skills工具/stringers/skills/stringers ~/.grok/skills/stringers
 ```
 
 新开一轮对话后才会被发现。
