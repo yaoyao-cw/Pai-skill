@@ -1,0 +1,51 @@
+{
+  "id": "clinical-procedure-3d",
+  "station": "06-science-3d",
+  "stationTitleEn": "How Things Work & 3D Cutaways",
+  "stationTitleZh": "万物原理与三维视觉奇观",
+  "order": 112,
+  "titleEn": "Clinical Procedures & Childbirth in 3D",
+  "titleZh": "临床手术／分娩流程 3D",
+  "taglineEn": "Follow a birth from the first incision to the last stitch with close surgical views and a four-stage timeline.",
+  "taglineZh": "从切口到缝合，用手术特写和四段时间轴讲清剖宫产的过程。",
+  "palette": [
+    "#072A34",
+    "#12666B",
+    "#ECA378",
+    "#D87561",
+    "#FFF6E9"
+  ],
+  "bgm": "editorial_pulse",
+  "demoTitleEn": "How a Cesarean Birth Works",
+  "demoTitleZh": "剖宫产是怎样进行的？",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js",
+    "Parametric anatomy",
+    "Deformable tissue layers",
+    "Canvas stage timeline"
+  ],
+  "bestForEn": [
+    "Childbirth education",
+    "Patient guides to surgery",
+    "Anatomy and clinical procedures"
+  ],
+  "bestForZh": [
+    "分娩科普",
+    "患者术前宣教",
+    "解剖与临床操作讲解"
+  ],
+  "benchmarkChannel": {
+    "name": "RMH Animations",
+    "handle": "@RMHAnimations",
+    "url": "https://www.youtube.com/@RMHAnimations",
+    "subscribers": 110000,
+    "subscribersDisplay": "110K",
+    "referenceVideo": "https://www.youtube.com/watch?v=kxZpA39FQeI",
+    "referenceTitle": "C-Section or Cesarean Section Animation | A ChildBirth Education 3D Animation"
+  }
+}

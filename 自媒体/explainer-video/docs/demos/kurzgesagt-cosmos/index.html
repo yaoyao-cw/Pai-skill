@@ -1,0 +1,983 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>A Rainbow in a Crystal · Kurzgesagt Bold Vector Cosmos</title>
+  <script type="importmap">{"imports":{"three":"../../vendor/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+  import { Vector2 } from "three";
+  import { ExplainerStage } from "../../runtime/stage.js";
+  import { resolveScene } from "../../runtime/cinema.js";
+  import { TAU, lerp, clamp, smoothstep, Easing, lerpColor, createRng, withAlpha, spring } from "../../runtime/motion.js";
+
+  const chapters = [
+    [0, 4.5, "The find", "Can a single crystal make a rainbow?"],
+    [4.5, 9, "The test", "Let's send a beam of white light through it."],
+    [9, 13, "Refraction", "Light bends as it enters the crystal at an angle."],
+    [13, 18.5, "Dispersion", "Violet bends more than red, so the colors spread apart."],
+    [18.5, 24, "The spectrum", "All those colors were in the white light from the start."],
+  ].map(([start, end, title, text]) => ({ start, end, title, text }));
+  const st = new ExplainerStage({
+    id: "kurzgesagt-cosmos",
+    title: "A Rainbow in a Crystal",
+    fps: 30,
+    duration: 24,
+    bg: "#78EBF9",
+    chapters,
+    captions: chapters.map(({ start, end, text }) => ({ start, end, text })),
+    events: [
+      [0.23, "whoosh"],
+      [1.63, "chime"],
+      [4.5, "click"],
+      [5.57, "keystroke"],
+      [6.1, "radar_ping"],
+      [8.9, "whoosh"],
+      [10.4, "pop"],
+      [13.67, "chime"],
+      [14.8, "riser"],
+      [15.23, "pop"],
+      [18.5, "whoosh"],
+      [20.2, "chime"],
+    ].map(([t, sfx]) => ({ t, sfx })),
+  });
+  st.meta.bgm = "editorial_pulse";
+  st.meta.narration = chapters.map((c) => c.text).join(" ");
+
+  const g = st.ctx;
+  const { sin, cos, PI, exp } = Math;
+  const white = "#FFFFFF",
+    gold = "#FFD349",
+    coral = "#FF5770",
+    pink = "#ED278F";
+  const ink = "#31134D",
+    seal = "#304B65",
+    foam = "#F2FFFA",
+    mint = "#A5D6BE";
+  const spectrum = ["#FF485E", "#FF933C", "#FFEA41", "#71FC87", "#20F6ED", "#3184FF", "#8A42ED"];
+  const rng = createRng("crystal-sea");
+  const flecks = Array.from({ length: 180 }, () => [rng(), rng(), rng(), rng()]);
+  const wrap = (n) => n - Math.floor(n);
+  const beat = (t, at, speed = 5) => exp(-(((t - at) * speed) ** 2));
+  const ease = (t, a, b) => Easing.easeInOutCubic((t - a) / (b - a));
+  const blink = (t) => 1 - 0.96 * beat(wrap(t / 3.52), 0.81, 52);
+
+  function pose(x, y, size = 1, angle = 0, height = size) {
+    g.save();
+    g.translate(x, y);
+    g.rotate(angle);
+    g.scale(size, height);
+  }
+  function paint(color, width, path) {
+    if (width) {
+      g.strokeStyle = color;
+      g.lineWidth = width;
+      if (path) g.stroke(path);
+      else g.stroke();
+    } else {
+      g.fillStyle = color;
+      if (path) g.fill(path);
+      else g.fill();
+    }
+  }
+  function shape(d, color, w) {
+    paint(color, w, new Path2D(d));
+  }
+  function oval(x, y, rx, ry, color, w, angle = 0) {
+    g.beginPath();
+    g.ellipse(x, y, rx, ry, angle, 0, TAU);
+    paint(color, w);
+  }
+  function disc(x, y, r, color, w) {
+    oval(x, y, r, r, color, w);
+  }
+  function bar(x, y, w, h, color, r = h / 2) {
+    g.beginPath();
+    g.roundRect(x, y, w, h, r);
+    paint(color);
+  }
+  function poly(coords, color, width) {
+    g.beginPath();
+    coords.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+    if (!width) g.closePath();
+    paint(color, width);
+  }
+  function gradient(grad, colors) {
+    colors.forEach((c, i) => grad.addColorStop(i / (colors.length - 1), c));
+    return grad;
+  }
+  const ramp = (x, y, u, v, ...colors) => gradient(g.createLinearGradient(x, y, u, v), colors);
+  function glow(x, y, r, color, strength = 0.7) {
+    const grad = gradient(g.createRadialGradient(x, y, 0, x, y, r), [
+      withAlpha(color, strength),
+      withAlpha(color, strength * 0.35),
+      withAlpha(color, 0),
+    ]);
+    disc(x, y, r, grad);
+  }
+  function sky(color) {
+    g.fillStyle = color;
+    g.fillRect(-400, -400, st.W + 800, st.H + 800);
+  }
+  function sparkle(x, y, size, color = white, angle = 0) {
+    pose(x, y, size, angle);
+    shape("M0 -1 C.1 -.2 .2 -.09 .79 0 C.2 .09 .1 .2 0 1 C-.1 .2 -.2 .09 -.79 0 C-.2 -.09 -.1 -.2 0 -1", color);
+    g.restore();
+  }
+  function label(text, t, start, end, color) {
+    const alpha = smoothstep(start, start + 0.22, t) * (1 - smoothstep(end - 0.25, end, t));
+    if (alpha <= 0) return;
+    const { safe, isPortrait: P } = st;
+    const x = P ? st.W / 2 : safe.right - 40;
+    st.drawText(text, x, safe.top + (P ? 126 : 60) + 23 * (1 - spring(t - start)), {
+      size: P ? 84 : 65,
+      weight: 800,
+      family: '"Avenir Next", Futura, "Trebuchet MS", sans-serif',
+      letterSpacing: P ? 1 : 0.6,
+      align: P ? "center" : "right",
+      baseline: "middle",
+      color,
+      alpha,
+      maxWidth: P ? safe.w - 38 : 550,
+      role: "concept",
+    });
+  }
+
+  // One triangular cut follows the sample from the deck to the close-up.
+  function crystal(x, y, size, a, t, flash = 0) {
+    pose(x, y, size, a, size * 0.88);
+    glow(0, -4, 143, "#CE90FF", 0.37);
+    shape("M-106 45 L-20 -85 Q-13 -95 3 -91 L38 -83 L116 41 L80 72 L-79 72Z", "#5329B2");
+    shape("M-102 44 L-15 -87 L72 44Z", ramp(-61, 49, 28, -73, "#C051FF", "#8BDBFF", "#F6FFFF"));
+    shape("M-15 -87 L37 -78 L110 40 L72 44Z", "#7C6AF5");
+    shape("M37 -78 L34 -19 L110 40Z", "#B5B4FF");
+    shape("M-102 44 L-38 19 L-15 -87Z", "#79FFED");
+    shape("M-102 44 L-78 68 L-38 19Z", "#B18CFF");
+    shape("M-78 68 L8 46 L72 44 L79 68Z", "#6943D9");
+    shape("M72 44 L110 40 L79 68Z", "#45298E");
+    shape("M-38 19 L-15 -87 L8 46Z", "#FFFFFF80");
+    shape("M-15 -87 L34 -19 L72 44Z", "#F1F4FFAC");
+    shape("M-89 26 L-15 -87 L36 -79", foam, 5);
+    shape("M-38 19 L8 46 L72 44 L110 40", "#E2FBFF", 3);
+    const shine = 0.5 + 0.5 * sin(4 * t);
+    glow(-13, -78, 76 + flash * 92, white, 0.52 + 0.46 * flash);
+    sparkle(-13, -78, 19 + 12 * shine + 33 * flash, white, 0.2 * sin(t));
+    sparkle(74, 41, 9 + 11 * (1 - shine));
+    g.restore();
+  }
+
+  // Face space is centered on the bridge of the nose. Eyes follow the sample.
+  function face(t, look, up, smile, surprise) {
+    oval(0, -8, 110, 115, "#451948");
+    for (const s of [-1, 1]) oval(s * 96, 22, 22, 32, "#BE4D58");
+    shape(
+      "M-98 -23 Q-100 -102 3 -97 Q100 -98 99 -8 L92 47 Q79 104 19 117 Q-6 125 -35 109 Q-94 83 -98 14Z",
+      ramp(-15, -55, 20, 110, "#9D2E56", "#CE535A", "#F78F65"),
+    );
+    shape(
+      "M-100 14 Q-100 -26 -66 -40 Q-30 -56 -22 -86 Q-12 -45 36 -33 Q12 -50 7 -72 Q35 -37 94 -32 L96 10 C127 -65 65 -121 -6 -116 Q-132 -109 -100 14",
+      ink,
+    );
+    shape("M-95 -22 Q-80 -52 -52 -64 Q-66 -40 -95 -22 M23 -80 Q65 -76 86 -44 Q58 -51 23 -80", "#792350");
+    const lid = blink(t);
+    for (const s of [-1, 1]) {
+      pose(s * 49, 13, 1, 0);
+      oval(11 * s, 27, 20, 8, "#FF72624F");
+      for (let i = 0; i < 3; i++) disc((6 + i * 7) * s, 26 + 4 * (i % 2), 1.6, "#B84353");
+      pose(0, -30 - 8 * surprise, s, (0.12 - 0.2 * surprise) * s, 1);
+      shape("M-22 0 Q0 -6 25 0", ink, 11);
+      g.restore();
+      pose(0, 0, 1, 0.03 * s, lid * (1 + surprise * 0.2));
+      oval(0, 0, 25, 16, "#FFFBF2");
+      g.save();
+      g.clip();
+      const px = 11 * look,
+        py = up * 6;
+      disc(px, py, 13, "#76337D");
+      disc(px, py - 2, 10, "#37184A");
+      disc(px - 4, py - 5, 3.6, white);
+      g.restore();
+      shape("M-25 -2 Q-17 -19 3 -16 Q20 -15 25 -4", ink, 4);
+      g.restore();
+      g.restore();
+    }
+    shape("M-3 22 L-12 38 Q-8 46 4 43 L10 39Z", "#AC3750");
+    oval(1, 38, 7, 4, "#FFAF81");
+    const mouth = smoothstep(0.09, 0.68, surprise);
+    const w = 18 - 9 * mouth;
+    shape(
+      `M${-w} 74 Q0 ${74 + smile * 24 * (1 - mouth) + 18 * mouth} ${w} 74 Q0 ${74 + smile * 24 * (1 - mouth) - 15 * mouth} ${-w} 74`,
+      "#922647",
+      7,
+    );
+    if (mouth) oval(0, 74, 10 * mouth, 11 * mouth, "#922647");
+  }
+
+  function cloud(x, y, k, color) {
+    pose(x, y, k);
+    shape(
+      "M-283 0 Q-290 -24 -249 -24 L-198 -24 Q-176 -92 -106 -78 C-75 -181 52 -181 90 -102 Q179 -144 211 -56 Q268 -65 268 -19 L322 -19 Q350 -19 340 0Z",
+      color,
+    );
+    bar(-160, 10, 370, 16, color);
+    bar(-238, 10, 64, 16, color);
+    g.restore();
+  }
+  function deckCrew(t) {
+    // Wind pulls the pilot's braid and scarf away from the direction of travel.
+    pose(st.isPortrait ? 428 : 536, -125, 0.78, 0.16 + 0.07 * sin(5 * t));
+    for (let i = 0; i < 5; i++) disc(-68 - 28 * i, -81 + 21 * sin(7 * t - 0.7 * i), 39 - 3 * i, ink);
+    shape("M-49 98 Q-110 128 -87 241 L91 236 Q116 123 54 101Z", "#A02CAA");
+    shape("M-63 118 Q-44 179 75 116 L53 96 L-42 94Z", "#FF8262");
+    shape(`M-20 109 Q-142 44 -250 ${80 + 20 * sin(7 * t)} L-194 108 L-220 139 Q-127 97 -20 133Z`, coral);
+    shape("M70 128 Q142 136 158 166 L194 156", "#EB775F", 32);
+    shape("M69 126 L105 140", pink, 46);
+    face(t, -0.72, -0.3, 0.9, beat(t, 1.64));
+    shape("M-109 -43 Q-43 -122 99 -54 Q81 -113 -2 -119 Q-93 -116 -109 -43", coral);
+    sparkle(51, -92, 17, gold);
+    g.restore();
+    pose(121, -121, 1, 0.07 * sin(4 * t));
+    bar(-106, 0, 212, 174, "#109F95", 40);
+    bar(-123, -63, 246, 157, "#FBA630", 60);
+    bar(-115, -68, 232, 139, gold, 58);
+    bar(-92, -40, 184, 95, "#263557", 45);
+    for (const s of [-1, 1]) oval(23 + s * 37, 4, 13, 23 * blink(t + 0.45), "#8BFFF0");
+    bar(-22, 74, 44, 11, "#FF742B");
+    const lift = spring(t - 1.32, { stiffness: 98, damping: 12 });
+    const y = -140 - 65 * lift;
+    glow(-12, y + 79, 210, "#FFF040", 0.42 + 0.14 * lift);
+    for (const s of [-1, 1]) {
+      shape(`M${104 * s} 89 Q${185 * s} 22 ${82 * s} ${y + 46}`, "#226F83", 36);
+      disc(s * 82, y + 46, 29, "#FF9141");
+    }
+    crystal(0, y, 0.91, 0.07 * sin(t * 3), t, beat(t, 1.63));
+    for (const [a, b, c] of flecks.slice(0, 24)) {
+      const q = wrap(a + 1.2 * t);
+      sparkle((b - 0.5) * 236 - 163 * q, y + 20 - 183 * q, (6 + 14 * c) * sin(PI * q) * lift, "#FFF593");
+    }
+    g.restore();
+  }
+  function launch(t) {
+    pose(0, 0, 1, -0.065 + 0.022 * sin(6 * t));
+    shape("M-683 60 L-660 -107 Q-376 -186 -194 -139 Q-145 -132 -45 44Z", "#377CBB");
+    shape("M-623 -83 Q-544 -107 -491 -103 L-530 -9 L-618 -3Z M-463 -107 L-302 -110 L-232 -17 L-500 -11Z", "#133D67");
+    shape("M-275 -109 L-202 -103 L-113 -20 L-205 -21Z", "#ADFBFF");
+    shape("M-211 -99 L-127 -28", "#E4FFFF", 9);
+    deckCrew(t);
+    shape("M-808 28 L805 37 L590 249 Q286 293 -689 252Z", ramp(0, 0, 0, 235, "#397DA9", "#12547A", "#123A65"));
+    shape("M-752 157 Q304 200 742 95 L613 226 Q8 296 -689 234Z", "#163F6A");
+    shape("M-788 33 L805 33 L775 62 L-771 59Z", foam);
+    shape("M-430 105 L641 91", "#87CAEF", 27);
+    for (let i = 0; i < 3; i++) oval(63 + i * 74, 136, 18, 15, "#4C89AD");
+    shape("M-221 32 L-245 -34 L697 -34 L725 30 M-103 -34 L-85 32 M208 -34 L224 32 M442 -34 L458 32", foam, 13);
+    pose(st.isPortrait ? -558 : -698, 66, 1, 0.12);
+    disc(0, 6, 71, "#064067", 44);
+    disc(0, 0, 71, "#FF8039", 39);
+    for (let i = 0; i < 4; i++) {
+      g.rotate(PI / 2);
+      bar(-18, -91, 36, 41, foam, 4);
+    }
+    g.restore();
+    g.restore();
+  }
+  function sea(t, p) {
+    const { W, H, isPortrait: P } = st;
+    const horizon = H * (P ? 0.475 : 0.51);
+    sky(ramp(0, 0, 0, horizon, "#6AE4F5", "#8EF6F8", "#BBFFFF"));
+    // Broad stepped cloud banks with low, flat trails at the horizon.
+    for (let i = 0; i < 8; i++) {
+      const near = i >= 4;
+      const k = (near ? 1.24 : 0.72) + 0.42 * sin(i * 4);
+      const u = wrap(0.35 + i * 0.269 - t * (near ? 0.044 : 0.019));
+      const x = u * (W + 1280) - 640;
+      const y = horizon * (0.43 + (i % 3) * 0.2) - (P ? 112 : 0);
+      cloud(x + 112, y - 37, k, "#DAFFFF85");
+      cloud(x, y, k, near ? "#F5FFFFE0" : "#E4FFFF8C");
+    }
+    bar(0, horizon, W, H, ramp(0, horizon, 0, H, "#13E3DF", "#56FFE8", "#45FDE2"), 0);
+    bar(0, horizon, W, 6, "#0FCBD8", 0);
+    for (const [a, b, c, d] of flecks.slice(0, P ? 98 : 78)) {
+      const z = b * b;
+      bar(
+        wrap(a - t * (0.1 + z * 0.62)) * (W + 300) - 296,
+        horizon + z * (H - horizon),
+        23 + (81 + 182 * z) * c,
+        7 + 22 * z,
+        d > 0.36 ? "#ECFEFFC5" : "#26DDE195",
+      );
+    }
+    const fast = Easing.easeInCubic((p - 0.83) / 0.17);
+    const size = (P ? 0.598 : 0.828) + (P ? 0.033 : 0.048) * p + (P ? 0.015 : 0.21) * fast;
+    const x = W * (P ? 0.481 : 0.355) + (P ? 19 : 236) * p + (P ? 0 : 48) * Easing.easeOutCubic(p);
+    const y = horizon + (P ? 80 : 26) + 12 * sin(6 * t) + fast * 65;
+    pose(x, y, size);
+    oval(-84, 244, 810, 51, "#0ABCC958");
+    launch(t);
+    // Three overlapping crests travel down the hull, leaving a broad patch of clear water ahead.
+    for (let i = 2; i >= 0; i--) {
+      const phase = t * 7 - i * 1.5;
+      pose(514 - i * 478 - 32 * sin(phase), 253 + i * 33 + 11 * cos(phase),
+        1 - 0.16 * i, 0.02 * sin(phase), (i === 0 ? 1.17 : 0.7) + 0.11 * sin(phase));
+      shape("M112 44 Q32 -16 -54 -58 Q-169 -121 -311 -148 Q-354 -151 -324 -124 L-237 -64 Q-532 -165 -575 -137 Q-607 -117 -429 -43 Q-513 -76 -626 -56 L-582 13 Q-240 78 112 44", foam);
+      shape("M150 64 Q36 -18 -79 -49 Q-273 -125 -298 -125 L-154 -18 Q-482 -127 -554 -126 L-368 -21 L-589 -42 Q-367 122 150 64", ramp(0, -106, 0, 62, "#B8FFF6", "#55FFE8"));
+      g.restore();
+    }
+    for (const [a, b, c] of flecks.slice(0, 25)) {
+      const q = wrap(a + t * (1.15 + b));
+      oval(582 - 1220 * c - q * 362, 265 - 605 * q * (1 - q) * b, 7 + 23 * b, 6, foam, 0, q - 0.23);
+    }
+    g.restore();
+  }
+
+  // Trace a band by its two edges. Adjacent wavelengths share a boundary.
+  function ray(x, y, u, v, width, color) {
+    const normal = new Vector2(y - v, u - x).setLength(width / 2);
+    const { x: dx, y: dy } = normal;
+    poly(
+      [
+        [x - dx, y - dy],
+        [x + dx, y + dy],
+        [u + dx, v + dy],
+        [u - dx, v - dy],
+      ],
+      color,
+    );
+  }
+  function fan(x, y, length, spread, mid, opacity = 1, feather = 0) {
+    if (length < 0.01) return;
+    g.save();
+    g.globalAlpha *= opacity;
+    spectrum.forEach((color, i) => {
+      const top = i / spectrum.length - 0.5;
+      const bottom = (i + 1) / spectrum.length - 0.5;
+      const fill = feather ? ramp(x + length - feather, y, x + length, y, color, color + "00") : color;
+      poly(
+        [
+          [x, y + top * 26],
+          [x + length, y + mid + top * spread],
+          [x + length, y + mid + bottom * spread + 1],
+          [x, y + bottom * 26 + 1],
+        ],
+        fill,
+      );
+    });
+    g.restore();
+  }
+  // A brief reverse angle shows the operator aiming the lab's light source.
+  function opticalBench(t) {
+    const { W, H, isPortrait: P } = st;
+    const aim = spring(t - 0.14, { stiffness: 100, damping: 12 });
+    const pulse = smoothstep(0.94, 1.31, t);
+    sky("#04251F");
+    pose(W / 2, H / 2, 1, 0, 0.46);
+    g.rotate(-PI / 4);
+    const pitch = 371;
+    for (let j = -5; j <= 5; j++) {
+      for (let i = -5; i <= 5; i++) {
+        const n = (i + j * 5 + 138) % 11;
+        pose(i * pitch - 78 * t, j * pitch + 50 * t);
+        bar(-184, -184, 367, 367, ["#08422C", "#073627", "#063327", "#07392D"][n % 4], 3);
+        if (n === 0 || n === 7) {
+          bar(-174, -174, 348, 348, "#0A7336", 10);
+          // Symbols on the optical bench indicate a beam or a converging lens.
+          shape("M0 -128 L134 114 H-134Z", "#CC2246");
+          bar(-13, -55, 26, 87, "#FFD3CA");
+          disc(0, 70, 15, "#FFD3CA");
+        } else if (n % 3 === 0) {
+          oval(0, 0, 40, 114, "#CCAE31", 22);
+          shape("M-127 -60 H-6 L124 0 L-6 60 H-127 M-127 0 H124", "#CCAE31", 16);
+        }
+        g.restore();
+      }
+    }
+    g.restore();
+    sky(gradient(g.createRadialGradient(W / 2, H / 2, 160, W / 2, H / 2, 1130),
+      ["#0A283000", "#051F2068", "#02151BDB"]));
+    pose(W * 0.53 + 39 * t, H * 0.53, (P ? 1.46 : 1.24) * (1 + 0.12 * t));
+    oval(37, 234, 221, 55, "#021726B0", 0, 0.09);
+    for (const s of [-1, 1]) {
+      pose(62 * s, 129, s, -0.21 * s, 1);
+      shape("M0 0 L28 86", "#140B25", 34);
+      shape("M20 94 Q62 84 95 114 Q102 139 30 123 Q0 115 20 94", "#DF3D37");
+      g.restore();
+    }
+    pose(0, 0, 1, 0.08 - 0.14 * aim);
+    shape("M-103 99 C-163 80 -200 34 -186 11 Q-171 -3 -112 16 L-107 -127 Q-108 -250 18 -253 Q127 -248 121 -129 L131 37 Q142 173 3 173 Q-77 169 -103 99", ramp(0, -250, 85, 160, "#130926", "#070719"));
+    shape("M98 -58 Q210 86 149 119 Q88 123 79 40", "#181334");
+    pose(26 + 16 * aim, -154, 1, 0.23 - 0.12 * aim);
+    shape("M-90 -24 L-11 -17 Q-17 32 -56 27 Q-92 25 -90 -24 M38 -19 Q46 -56 64 -32 L72 -13Z", white);
+    shape("M6 5 Q34 -22 93 16 Q104 39 39 40 Q-16 43 6 5", "#FF9B28");
+    g.restore();
+    const lampX = -205 - 47 * aim;
+    const lampY = -60 - 141 * aim + 8 * sin(5 * t);
+    const wing = "M-72 -22 Q-191 76 " + lampX + " " + lampY;
+    shape(wing, "#71DC56", 113);
+    shape(wing, "#121437", 106);
+    pose(lampX, lampY, 1, 0.4 - 0.56 * aim);
+    bar(-19, -18, 38, 82, "#3237AE");
+    bar(-56, -55, 112, 68, "#5555D4", 27);
+    oval(0, -48, 55, 33, "#8F9BFF");
+    oval(0, -53, 30, 18, "#FFFF88");
+    glow(0, -55, 93 + 226 * pulse, "#FBFF66", 0.65 + 0.35 * pulse);
+    if (pulse) {
+      ray(0, -54, -1130 * pulse, -54, 59, "#6CFF83");
+      ray(0, -54, -1130 * pulse, -54, 17, white);
+      sparkle(0, -55, pulse * 108);
+    }
+    g.restore();
+    g.restore();
+    g.restore();
+  }
+
+  function lab(t, p) {
+    if (t >= 3.14) return opticalBench(t - 3.14);
+    const { W, H, isPortrait: P } = st;
+    const desk = H * (P ? 0.674 : 0.707);
+    const on = smoothstep(1.01, 1.18, t);
+    const push = ease(t, 2.79, 3.19);
+    const k = (P ? 0.894 : 1.064) * (1 + 0.082 * p + (P ? 0.105 : 0.075) * push);
+    const x = W * 0.5 + (P ? 0 : 45 * (1 - p));
+    sky(ramp(0, 0, 0, desk, "#0B2C26", "#102F27", "#030E0E"));
+    glow(W * 0.49, desk - 416, P ? 940 : 1084, "#3BAA92", 0.92);
+    sky(ramp(0, 0, W, 0, "#010E0DC0", "#03272100", "#03272100", "#010C0ED9"));
+    bar(0, desk, W, H, ramp(0, desk, 0, H, "#174D44", "#05130F", "#020407"), 0);
+    pose(W / 2, desk + 58, 1, 0, 0.28);
+    glow(0, 24, 952, "#73FA8D", 0.92);
+    g.restore();
+    pose(x, desk + push * (P ? 56 : 16), k);
+    // A sheaf of optics sketches, shaded under the laptop.
+    for (let i = 0; i < 3; i++) {
+      pose((P ? -228 : -537) - i * 23, (P ? 222 : 82) + i * 17, 1, i * 0.16 - 0.11, 0.43);
+      bar(-172, -131, 371, 266, i === 2 ? "#A8DDA8" : "#71BB94", 8);
+      shape("M-122 49 L-52 -65 L9 49Z M-153 2 L-56 -1 L20 22", "#247B64", 8);
+      for (let j = 0; j < 6; j++) bar(48, -82 + j * 26, 96 + 22 * cos(j), 9, "#599E78");
+      g.restore();
+    }
+    pose(P ? 306 : 584, P ? 223 : 100, 1, 0.22, 0.65);
+    oval(0, 22, 108, 73, "#020D18");
+    oval(0, 0, 103, 72, "#154977");
+    oval(-9, -16, 91, 58, "#256995");
+    shape("M-96 -22 Q-61 -96 62 -49 Q-30 -47 -96 -22", "#59D2CC");
+    bar(-25, -60, 19, 38, "#0E4F67");
+    g.restore();
+    oval(0, 111, 521, 28, "#010F16");
+
+    // The operator ducks behind the hinge and reaches around the bezel.
+    const lean = spring(t - 0.72) * 0.65 + 0.16 * sin(t * 2);
+    pose(P ? -158 : -345, (P ? -551 : -453) + 18 * lean, P ? 0.98 : 1.06, 0.25 + 0.11 * lean);
+    shape("M-127 14 C-201 -90 -62 -173 55 -125 L166 -110 C264 -167 431 -154 479 -63 L332 135 L212 417 L-77 328 Q-91 184 -86 71Z",
+      ramp(0, -126, 0, 331, "#1D063A", "#32115B", "#621FA0"));
+    oval(16, -59, 53, 35 * blink(t + 0.9), white, 0, 0.14);
+    shape("M-112 -3 Q-92 -43 -51 -14 Q-30 1 -74 64 Q-117 98 -133 59 Q-140 43 -112 -3", gold);
+    shape("M-132 54 Q-99 43 -54 13 Q-56 60 -99 76 Q-123 79 -132 54", "#FFA136");
+    g.restore();
+
+    const screen = "M-373 -10 L-315 -382 Q-309 -415 -274 -415 L274 -415 Q310 -415 315 -382 L373 -10Z";
+    shape(screen, "#123F50", 30);
+    shape(screen, "#88FFE0", 16);
+    shape(screen, ramp(0, -410, 0, 0, "#120831", "#3D1662", "#A72281", "#ED278F"));
+    g.save();
+    g.clip(new Path2D(screen));
+    glow(0, -91, 226, "#FF5296", 0.87);
+    for (const [a, b, c] of flecks.slice(0, 100)) {
+      disc(a * 731 - 365, -398 + 383 * wrap(b - t * 0.05), 0.5 + c * 2, "#FFB1D485");
+    }
+    // Two suspended lenses and a bright projection in the center.
+    const h = -168 + 8 * sin(2 * t);
+    for (const s of [-1, 0, 1]) {
+      pose(s * 171, s ? -234 + 10 * sin(t * 3 + s) : h, s ? 0.76 : 1);
+      pose(0, s ? 104 : 96, 1, 0, 0.16);
+      glow(0, 0, 124, s ? "#FEE5FF" : "#FFEB70", 0.97);
+      g.restore();
+      const color = s < 0 ? "#FF469A" : s ? "#18CFF2" : "#61FFAF";
+      shape("M-80 0 L-34 -259 H34 L80 0Z", ramp(0, -37, 0, -161, "#FB72D07D", "#D95CDB00"));
+      for (const [a, b, c] of flecks.slice(0, 15)) {
+        const q = wrap(c + t * (b + 0.3));
+        bar((a - 0.5) * 81, -50 - q * 116, 4, 5 + 25 * b, withAlpha("#FF3E9F", (1 - q) * 0.8));
+      }
+      if (s) {
+        glow(0, 14, 104, color, 0.66);
+        disc(0, 6, 56, color);
+        disc(0, -7, 47, "#26083C");
+        disc(0, -10, 34, "#0C0B2A");
+        glow(-6, -14, 29, color, 0.8);
+        oval(-8, -13, 10, 17, white);
+        oval(0, 0, 60, 50, "#FBFCFF77", 3, 0.48 * s);
+      } else {
+        disc(0, -8, 82, "#2B0D48");
+        disc(0, -8, 84, color, 7);
+      }
+      g.restore();
+    }
+    if (on) {
+      ray(-170, -225, lerp(-170, 0, on), h, 11, white);
+      const length = 373 * smoothstep(1.51, 2.1, t);
+      fan(0, h, length, length * 0.36, length * 0.16);
+    }
+    crystal(0, h, 0.71, 0.065 * sin(3 * t), t, beat(t, 1.47));
+    g.restore();
+    // The far wing curls over the top of the display.
+    pose(P ? -95 : -72, -420, 1, 0.05 + 0.04 * sin(3 * t));
+    shape("M-35 0 Q-11 -144 97 -125 C148 -140 282 -124 297 -55 Q306 16 224 -1 Q137 -25 100 -5Z", "#7EF9E3", 6);
+    shape("M-35 0 Q-11 -144 97 -125 C148 -140 282 -124 297 -55 Q306 16 224 -1 Q137 -25 100 -5Z", "#270946");
+    g.restore();
+    shape("M-390 0 L390 0 L498 104 Q498 122 465 122 L-465 122 Q-498 122 -498 104Z", "#0F4463");
+    shape("M-371 -12 L371 -12 L498 104 L-498 104Z", ramp(0, -12, 0, 104, "#42DFB0", "#26899A"));
+    for (let j = 0; j < 4; j++)
+      for (let i = 0; i < 12; i++) {
+        const w = 49 + 3 * j;
+        bar((i - 6) * w + 3, j * 19 + 1, w - 7, 14, "#16668A", 6);
+        bar((i - 6) * w + 3, j * 19, w - 7, 10, i === 2 && on ? gold : j < 2 ? "#9BF86D" : "#57CBA7", 6);
+      }
+    bar(-118, 80, 236, 14, "#135D77");
+    // The wing hits the key before the beam turns on.
+    const press = beat(t, 1.07, 7);
+    const shoulder = P ? -356 : -438;
+    const tap = ease(t, 0.48, 1.05) - ease(t, 1.16, 1.71);
+    const reach = `M${shoulder} -272 C${shoulder - 86} -129 ${shoulder + 5} -103 ${lerp(P ? -348 : -385, -182, tap)} ${-88 + tap * 69 + 52 * press}`;
+    shape(reach, "#8EF7DC", 113);
+    shape(reach, ramp(-325, -280, -339, 60, "#2A0B4A", "#641CBB"), 103);
+    g.restore();
+    label("White light", t, 1.54, 2.98, foam);
+  }
+
+  // The same pressure suit is lit by the sea, the beam and the sky.
+  const shell =
+    "M-253 -63 C-258 -170 -143 -226 1 -222 C166 -222 286 -149 249 -29 C215 95 130 208 15 215 C-117 224 -226 104 -253 -63Z";
+  const glass =
+    "M-182 -47 C-196 -135 -101 -175 3 -174 C117 -171 205 -124 187 -38 C155 86 85 162 7 165 C-89 171 -156 85 -182 -47Z";
+  function patch(x, y) {
+    pose(x, y, 0.94, -0.28);
+    disc(0, 0, 38, "#234B65");
+    disc(0, 0, 31, "#46CABC");
+    oval(0, 0, 41, 11, "#F5FFBF", 5);
+    shape("M-29 -6 Q-10 -46 24 -19 L29 -5Z", "#6BF184");
+    shape("M-26 16 L23 16 Q0 43 -26 16", "#3B84AD");
+    sparkle(12, -15, 11);
+    g.restore();
+  }
+  function astronaut(x, y, size, angle, t, look, up, smile, surprise, { reach = 0, tint = 0, yaw = 0 } = {}) {
+    pose(x, y, size, angle);
+    // A flexible waist and articulated knees remain visible in the tall master.
+    for (const s of [-1, 1]) {
+      pose(98 * s, 514, s, -s * 0.055, 1);
+      bar(-95, -40, 183, 765, "#397684", 72);
+      bar(-75, -34, 145, 380, "#58A697", 65);
+      bar(-88, 129, 166, 89, "#304B65", 27);
+      bar(-79, 143, 148, 19, "#69CAAD");
+      g.restore();
+    }
+    bar(-229, 110, 412, 415, "#3D727C", 86);
+    bar(-253, 127, 83, 267, "#609A9F", 32);
+    shape(
+      "M-175 117 C-187 194 -228 339 -191 558 L187 558 Q220 297 160 144Z",
+      ramp(-180, 131, 132, 467, "#88D8B4", "#58A697", "#397684"),
+    );
+    shape("M-170 138 Q-120 300 36 273 Q118 262 165 164Z", "#326779");
+    bar(-148, 387, 300, 140, "#304B65", 61);
+    bar(-125, 401, 253, 67, "#55D9B0", 34);
+    bar(-182, 485, 367, 69, "#2E5E6C", 19);
+    bar(-69, 477, 138, 83, "#5CA598", 24);
+    bar(-49, 495, 98, 45, "#214855", 15);
+    for (let i = 0; i < 4; i++) bar(-89 + i * 50, 421, 32, 12, i === 3 ? gold : "#268477");
+    for (const s of [-1, 1]) {
+      pose(174 * s, 206 - 34 * s * yaw, s, 0, 1);
+      const extension = s < 0 ? reach : 0;
+      const dx = 70 + 337 * extension;
+      const dy = 428 - 370 * extension;
+      shape(`M0 10 Q${dx * 0.9} ${dy * 0.32} ${dx} ${dy}`, "#296D76", 119);
+      shape(`M0 10 Q${dx * 0.9} ${dy * 0.32} ${dx} ${dy}`, ramp(0, 0, 50, 310, "#60B5A0", "#2B8081"), 100);
+      pose(dx, dy, 1, -0.19 + 0.95 * extension);
+      bar(-66, -33, 132, 77, "#285D6A", 20);
+      bar(-61, -21, 122, 16, mint);
+      bar(-50, 40, 105, 134, "#34797B", 44);
+      bar(-63, 40, 38, 78, "#449089", 18);
+      g.restore();
+      oval(7, 7, 74, 72, mint);
+      oval(20, 24, 59, 52, "#43968D", 0, -0.41);
+      bar(-35, -47, 42, 19, "#FCFF65");
+      g.restore();
+    }
+    const side = yaw < 0 ? -1 : 1;
+    patch(side * 110, 303);
+    pose(0, 0, side, 0, 1);
+    bar(-120, 300, 88, 22, "#326779");
+    bar(-113, 306, 53, 8, "#8CFFB0");
+    bar(-125, 338, 145, 10, "#67C9AF");
+    g.restore();
+    pose(0, 0, 1, 0.035 * sin(t * 2.8));
+    shape(shell, "#40757A", 7);
+    shape(shell, ramp(0, -170, 64, 222, "#A5DDBF", "#81C4B2", "#639C9A", "#396D7B"));
+    g.save();
+    g.clip(new Path2D(shell));
+    shape("M-265 -32 Q-186 -182 -23 -180 Q147 -190 278 -47 L269 -269 L-268 -270Z", "#BFE9BE");
+    shape("M-182 -153 C-189 -213 -61 -236 55 -208 Q181 -181 174 -142 L149 -109 L-127 -115Z",
+      ramp(-166, -164, 159, -178, "#619F97", "#37787F", "#60A495"));
+    shape("M-238 14 Q-211 85 -103 111 L-127 207 L-274 94Z", "#67A4A1");
+    shape("M130 -176 Q285 -128 244 38 L189 117 L156 81Z", "#75BBA2");
+    shape("M-226 28 Q-116 168 35 164 Q170 165 238 4 Q213 211 16 242 Q-157 242 -226 28", "#2C697744");
+    shape("M116 -206 Q265 -151 242 -37 Q243 16 171 119", "#FAFF91", 13);
+    if (tint) {
+      g.globalAlpha *= tint;
+      shape(shell, ramp(-164, 39, 202, -29, "#FDA48B00", "#E37CCC69", "#623389B8"));
+    }
+    g.restore();
+    for (const s of [-1, 1]) {
+      pose(s * 220, -38, s * (1 - s * yaw * 0.44), -0.03 - 0.23 * s, 1 - s * yaw * 0.18);
+      oval(0, 0, 53, 80, "#86CBB0");
+      oval(5, 0, 40, 59, "#509496");
+      oval(4, -2, 32, 47, "#31596B");
+      oval(-3, -6, 29, 37, "#477D88");
+      bar(-19, 62, 34, 8, "#A6F9CB");
+      g.restore();
+    }
+    pose(43 * yaw + 6 * look, -1, 1 - Math.abs(yaw) * 0.046, 0, 1);
+    shape(glass, seal, 21);
+    shape(glass, ramp(-35, -130, 42, 146, "#FFFFFF", "#FCFFD9", "#FFF969"));
+    g.save();
+    g.clip(new Path2D(glass));
+    shape("M-116 -48 Q-133 -150 -9 -154 Q121 -159 119 -52 L94 51 H-103Z", "#58A87A");
+    shape("M-117 -12 Q-120 -86 -36 -90 L34 -90 Q116 -88 114 -13 Q110 126 10 135 Q-101 141 -117 -12", "#306574");
+    pose(look * 7 + 6 * yaw, up * 8 + 19, 0.902);
+    face(t, look, up, smile, surprise);
+    g.restore();
+    shape("M-183 -70 Q-95 -193 13 -170 Q-114 -137 -140 51Z", "#FFFFFF63");
+    shape("M60 -161 Q121 -90 105 70 Q191 -32 190 -109Z", "#FFFFFF35");
+    shape("M-167 8 Q-33 96 167 12 L134 147 L-118 181Z", "#FFB85219");
+    if (tint) {
+      g.globalAlpha *= tint;
+      shape(glass, ramp(-135, -55, 156, -84, "#FA72AE00", "#FF77B344", "#FE85CBAA"));
+      shape("M67 142 Q100 47 187 46 L129 148Z", "#FFBF4E");
+    }
+    shape("M-165 23 Q-164 112 -51 146 L-102 155Z", "#FFE08F");
+    g.restore();
+    shape("M-162 -92 Q-134 -140 -64 -146", white, 10);
+    oval(-34, -150, 12, 5, white);
+    shape("M155 11 Q123 102 65 128", "#FFFED5", 8);
+    g.restore();
+    g.restore();
+    g.restore();
+  }
+  function robot(x, y, k, angle, t, look, awake) {
+    pose(x, y, k, angle);
+    for (const s of [-1, 1]) {
+      bar(s * 94 - 42, 129, 84, 919, "#124F5B", 38);
+      bar(s * 94 - 39, 315, 78, 212, "#257783", 35);
+      bar(s * 94 - 50, 497, 100, 109, "#224F6E", 30);
+      bar(s * 94 - 50, 518, 100, 18, "#50ACAC");
+      disc(s * 94, 568, 14, gold);
+      shape(`M${165 * s} 49 Q${290 * s} 181 ${(249 + 28 * sin(t * 2)) * s} 523`, "#402478", 85);
+      shape(`M${165 * s} 49 Q${290 * s} 181 ${(249 + 28 * sin(t * 2)) * s} 523`, "#7448C4", 64);
+      const wrist = (249 + 28 * sin(t * 2)) * s;
+      bar(wrist - 53, 476, 106, 68, "#402478", 21);
+      bar(wrist - 46, 487, 92, 13, "#AD82FF");
+      bar(wrist - 44, 537, 88, 127, "#49378E", 41);
+      bar(wrist - 29 - 25 * s, 532, 51, 83, "#8153D9");
+      disc(193 * s, 89, 54, "#4B3A88");
+      disc(193 * s, 89, 33, "#9C70DF");
+      disc(193 * s, 89, 13, "#E9AFFF");
+    }
+    bar(-149, 99, 298, 198, "#267986", 65);
+    bar(-101, 181, 202, 70, "#78D381", 33);
+    for (let i = 0; i < 5; i++) bar(-71 + i * 32, 196, 13, 37, "#469C84");
+    pose(0, 0, 1, 0.058 * sin(t * 2));
+    shape(
+      "M-212 61 Q-242 -133 -64 -167 Q132 -217 199 -71 Q254 42 175 137 Q141 182 50 166 Q-97 133 -158 162 Q-214 157 -212 61",
+      ramp(-16, -172, 60, 163, "#A2DFC4", "#6495A1", "#376576"),
+    );
+    for (const s of [-1, 1]) {
+      disc(s * 191, -1, 19, "#326179");
+      disc(s * 191, -1, 12, "#F8FD55");
+      bar(s * 184 - 8, 29, 16, 27, "#94D8BC");
+    }
+    pose(look * 36, -14, 0.745, 0.04);
+    shape(glass, seal, 31);
+    shape(glass, ramp(0, -127, 0, 160, "#FFFFF7", "#FFFFAB", "#FFF021"));
+    shape("M-177 -81 Q-101 -203 65 -161 Q-53 -198 -159 -80Z", "#FFD957");
+    for (const s of [-1, 1]) {
+      pose(s * 83 + 12 * look, -9, 1, s * (0.13 - 0.25 * awake), blink(t + 0.69));
+      bar(-46, -20, 92, 54 + awake * 6, lerpColor("#50ABB5", "#FF9D0D", awake));
+      bar(-40, -20, 62, 11, "#FFFFFF65");
+      g.restore();
+    }
+    shape("M-156 -89 Q-116 -141 -36 -147", white, 12);
+    g.restore();
+    g.restore();
+    g.restore();
+  }
+
+  function visor(t, p) {
+    const { W, H, isPortrait: P } = st;
+    const track = ease(t, 0.52, 2.4);
+    const look = ease(t, 0.65, 1.74);
+    const x = W * (P ? 0.52 : 0.401) + track * (P ? 14 : 124);
+    const y = H * (P ? 0.435 : 0.385);
+    sky(ramp(0, 0, 0, H, "#CFFFF4", "#50FFF8", "#41EDE6"));
+    for (const [a, b, c] of flecks.slice(0, 9)) {
+      cloud(wrap(a - 0.25 * t) * (W + 880) - 440, b * H, 0.2 + 0.63 * c, "#FFFFFF4C");
+    }
+    st.useCamera({ zoom: 1 + 0.096 * track + 0.026 * p, y: -40 * track }, () => {
+      pose(x, y, 1, -0.13);
+      ray(-1900, 49, 1600, -132, 23, white);
+      ray(-1900, 85, 1600, -93, 8, "#C8FFFF");
+      g.restore();
+      const k = P ? 1.7 : 1.61;
+      astronaut(x, y, k, 0.19 - 0.24 * track, t,
+        lerp(-0.72, 0.79, look), 0.53, -0.25, beat(t, 1.76, 2.6),
+        { reach: 0.69 + 0.31 * track, yaw: 0.48 + 0.52 * track });
+      // Hold just above the brows, cross them quickly, then fall away below the helmet.
+      const drop = smoothstep(1.8, 2.28, t);
+      const sy = y + k * (-99 + 53 * ease(t, 0.38, 1.52) + 220 * drop + 152 * ease(t, 2.26, 3.84));
+      pose(W / 2, sy, 1, 0.083 - 0.15 * p);
+      g.globalAlpha *= smoothstep(0, 0.53, t) * (1 - 0.75 * beat(t, 2, 9) - smoothstep(2.63, 3.64, t));
+      bar(-W, -111, W * 2, 222, ramp(0, -111, 0, 111, "#56FF7100", "#8CFF7DBD", "#56FF7100"), 0);
+      const tip = lerp(-W * 0.65, W * 0.71, smoothstep(0, 0.72, t));
+      g.beginPath();
+      g.rect(-W, -123, W + tip, 246);
+      g.clip();
+      for (const [a, b, c] of flecks.slice(0, 16)) {
+        const px = wrap(a - t * (0.36 + c)) * (W + 1290) - W / 2 - 870;
+        pose(px, b * 67 - 31, 0.53 + c, 0.055 * sin(5 * t + a * 62));
+        shape("M-91 12 Q0 -43 234 1 L389 3 Q81 40 -91 12", "#6BFF90AB");
+        g.restore();
+      }
+      ray(-W, 0, tip, 0, 24, "#68FC77D1");
+      ray(-W, -6, tip, -6, 9, "#C8FF8E");
+      glow(tip, 0, 151, "#FFFF6B", 1);
+      g.restore();
+      glow(x + 231, y + 226, 534, "#DAFF7F", 0.34);
+    });
+    bar(0, H * 0.59, W, H * 0.41, ramp(0, H * 0.59, 0, H, "#57F9ED00", "#68FEFADB"), 0);
+  }
+
+  function glove(x, y, k, t, turn, split) {
+    pose(x, y, k, turn);
+    shape(
+      "M-178 766 Q-169 443 -152 360 Q-119 263 -141 183 Q-169 38 -104 32 Q-38 14 115 107 L110 231 L56 341 L43 766Z",
+      ramp(-157, 99, 85, 275, "#327777", "#214855"),
+    );
+    bar(-138, 269, 234, 97, "#438984", 32);
+    bar(-130, 289, 213, 26, "#89CDA6");
+    bar(-91, 295, 75, 13, "#FBFF8D");
+    shape("M-124 109 L-80 22 Q8 -32 61 -41 Q135 -63 134 9 L126 157 Q124 215 67 222 L-57 209Z",
+      ramp(-42, -23, 63, 186, "#73BFAC", "#33666B", "#2E7273"));
+    oval(91, -5, 38, 43, "#478986", 0, -0.63);
+    shape("M-103 24 Q-93 -17 -35 -4 L45 23 Q75 59 11 102 L-83 92Z", "#21585C");
+    pose(0, 6, 1, 0, 0.84 + 0.16 * split);
+    crystal(0, 0, 1.04, -0.13 + 0.11 * split, t, beat(t, 0.66) + 0.6 * beat(t, 2.2));
+    g.restore();
+    shape("M-139 160 Q-185 12 -111 0 Q-69 -1 -75 49 Q-78 68 -64 94 Q-31 144 -66 173Z", "#316F73");
+    shape("M-146 58 Q-145 1 -106 1 Q-71 1 -76 52 Q-112 56 -120 94Z", "#4E948F");
+    for (let i = 0; i < 3; i++) {
+      pose(49 + i * 24 - 14 * split, 66 + i * 51 - 7 * split, 1, -0.35 + 0.05 * i + 0.23 * split);
+      bar(-60, -33, 159 - i * 17, 83, ["#64B9A9", "#41988F", "#317C7C"][i], 42);
+      bar(-39, -22, 56, 10, "#CCFFD842");
+      g.restore();
+    }
+    g.restore();
+  }
+  function refraction(t, p) {
+    const { W, H, isPortrait: P } = st;
+    sky(ramp(0, 0, 0, H, "#F6FFFA", "#D1FCF1", "#F7B6F0"));
+    glow(W * 0.54, H * 0.45, 685, white, 0.86);
+    const lift = spring(t - 0.12, { stiffness: 48, damping: 11 });
+    const split = ease(t, 1.77, 2.63);
+    const x = W * (P ? 0.46 : 0.504) + 19 * sin(2 * t) * (1 - split);
+    const y = (P ? 1285 : 569) + 203 * (1 - lift) + 9 * sin(3 * t);
+    const k = P ? 1.52 : 1.29;
+    const turn = (P ? 0.119 : 0.19) * (1 - split) + 0.025 * sin(2 * t);
+    const zoom = 1.028 + 0.096 * ease(t, 0.26, 1.71) - 0.109 * ease(t, 2.3, 3.61) + 0.078 * ease(t, 4.37, 5.63);
+    st.useCamera({ zoom, y: P ? 65 : 0 }, () => {
+      astronaut(
+        W * (P ? 0.245 : 0.178),
+        P ? 742 : 390,
+        P ? 1.24 : 1.79,
+        0.072 + 0.048 * split,
+        t,
+        0.69 + 0.24 * split,
+        0.81 - 0.51 * split,
+        -0.1 + 0.96 * split,
+        beat(t, 2.27, 3),
+        { tint: 0.81, yaw: 0.29 + 0.17 * split },
+      );
+      robot(W * (P ? 0.79 : 0.851), P ? 885 : 635, P ? 1.09 : 1.61, -0.23 + 0.14 * split, t, -1, split);
+      // Bounce the spectrum back onto the visor before the wide cut.
+      glow(W * 0.14, P ? 632 : 426, 535, "#FF67AC", 0.23 * split);
+      glow(W * 0.91, y + 157, 538, "#E569FF", 0.23 + 0.3 * split);
+      glow(x, y, 240, "#FFFBCE", 0.83);
+      glove(x, y, k, t, turn, split);
+      const enter = smoothstep(0.64, 1.44, t);
+      const hit = x - 55 * k;
+      const out = x + 55 * k;
+      const end = lerp(-232, hit, enter);
+      const startY = y + (P ? 131 : 264) + 52 * sin(t * 1.14);
+      if (enter > 0) {
+        const endY = lerp(startY, y - 7, (end + 290) / (hit + 290));
+        ray(-290, startY, end, endY, 31, "#FFEE8CA6");
+        ray(-290, startY, end, endY, 15, white);
+        glow(end, endY, 101, "#FFFFAB", enter);
+      }
+      if (t > 1.44) {
+        const inside = smoothstep(1.44, 1.77, t);
+        ray(hit, y - 7, lerp(hit, out, inside), y - 7 + inside * 16, 23, white);
+        const length = (W + 300 - out) * smoothstep(1.77, 2.3, t);
+        const mid = length * (P ? 0.26 : 0.392 + 0.042 * sin(t * 2));
+        fan(out, y + 9, length, 22 + length * (0.08 + 0.25 * split), mid, 0.91, Math.min(255, length));
+        glow(out + length, y + 9 + mid, 204, "#FFEA89", 0.73 * inside);
+        glow(out, y + 9, 110, white, inside);
+        sparkle(out, y + 9, inside * (28 + 26 * beat(t, 2.2)));
+      }
+    });
+    label("Dispersion", t, 2.6, 5.26, ink);
+  }
+
+  // A small, immutable field of nested sine waves supplies the liquid sky.
+  // It moves behind the independently animated planet and foreground figures.
+  function marbleField() {
+    const tile = document.createElement("canvas");
+    tile.width = tile.height = 640;
+    const c = tile.getContext("2d");
+    const image = c.createImageData(640, 640);
+    const colors = [
+      "#182477", "#304692", "#667DC5", "#82CCCA", "#B8D3DC", "#A4AEDA",
+      "#4F418E", "#8373BB", "#CC99C9", "#F493B4", "#F8BA87", "#FC7E87",
+      "#CA2868", "#A3458E", "#6853AC", "#B0BBDE", "#9CE8D9",
+    ];
+    const grain = createRng("nebula");
+    const rgb = colors.map((col) => col.match(/\w\w/g).map((s) => parseInt(s, 16)));
+    for (let j = 0; j < 640; j++)
+      for (let i = 0; i < 640; i++) {
+        const x = i / 25, y = j / 34;
+        const u = x + 0.97 * sin(y * 0.85 + 1.4 * cos(x * 0.74)) + 0.64 * cos(y * 1.7 + x);
+        const v = y + 0.95 * sin(u * 0.95 + 2 * sin(y * 0.48)) + 0.47 * cos(u * 2 + y * 0.8);
+        const fold = 0.22 * cos(1.76 * v + u) + 0.12 * sin(1.71 * u - v);
+        const f = sin(v * 1.21 + 0.57 * cos(u + v) + fold) + 0.47 * cos(u - v * 0.5) + 0.51 * sin(v * 0.55 + u * 0.49);
+        const index = clamp(0.46 + 0.24 * f) * (rgb.length - 1);
+        const a = Math.min(rgb.length - 2, Math.floor(index));
+        const offset = (j * 640 + i) * 4;
+        const speck = (grain() - 0.5) * 5;
+        for (let k = 0; k < 3; k++) image.data[offset + k] = lerp(rgb[a][k], rgb[a + 1][k], index - a) + speck;
+        image.data[offset + 3] = 255;
+      }
+    c.putImageData(image, 0, 0);
+    return tile;
+  }
+  const marble = marbleField();
+  function planet(x, y, r, t) {
+    pose(x, y, r, -0.31);
+    glow(0, 0, 1.55, "#FFF2AD", 0.8);
+    oval(0, 0, 1.74, 0.31, "#FFE189", 0.12);
+    disc(0, 0, 1.03, "#FFE9A3");
+    disc(0, 0, 1, ramp(0, -1, 0, 1, "#FFDA52", "#FF7857", "#DB2284"));
+    g.save();
+    g.clip();
+    for (let i = 0; i < 12; i++) {
+      const y = i * 0.166 - 0.92;
+      const a = wrap(0.1 * t + i * 0.37) * 2.8 - 1.4;
+      shape(
+        `M-1.2 ${y} Q0 ${y + 0.43} 1.2 ${y}`,
+        [coral, "#FFA943", "#FFCB69", "#F03E74"][i % 4],
+        0.07 + (i % 3) * 0.029,
+      );
+      bar(a, y + 0.11 - 0.16 * a * a, 0.33, 0.042, "#FFED9B");
+    }
+    shape("M.26 -1 Q1 .46 -.62 .93 L.38 1.31 L1.35 .41 L1.22 -1.25Z", "#A832887A");
+    g.restore();
+    for (const [rx, ry, w, c] of [
+      [1.74, 0.31, 0.12, "#FFE189"],
+      [1.95, 0.37, 0.029, "#FFF9DB"],
+    ]) {
+      g.beginPath();
+      g.ellipse(0, 0, rx, ry, 0, 0, PI);
+      paint(c, w);
+    }
+    disc(1.45, 0.25, 0.13, "#ED278F");
+    disc(1.42, 0.22, 0.097, "#FF9F8C");
+    g.restore();
+  }
+  function skyReveal(t, p) {
+    const { W, H, isPortrait: P } = st;
+    const pull = Easing.easeOutCubic(t / 2.7);
+    const rise = smoothstep(0.86, 3.48, t);
+    const settle = ease(t, 3.74, 5.56);
+    const burst = smoothstep(1.64, 2.64, t);
+    const x = W * 0.497;
+    const y = H * (P ? 0.484 : 0.537) - (P ? 120 : 73) * pull - 82 * burst;
+    // The sky slides more slowly than the crew. Keep its swirls round in either frame.
+    const width = W * (P ? 2.09 : 1.25);
+    const height = H * (P ? 1.27 : 1.45);
+    g.drawImage(marble, -width * (0.085 + 0.065 * p), -height * (0.19 - 0.115 * rise - 0.037 * p), width, height);
+    glow(x, y + 21, 696, "#FFEDD7", 0.36 + 0.36 * beat(t, 1.71, 4));
+
+    const planetK = 1 - (P ? 0.42 : 1) * smoothstep(1.68, 2.86, t);
+    if (planetK > 0) {
+      const r = (P ? 167 : 138) * (0.47 + 0.53 * pull) * planetK;
+      planet(W * (P ? 0.63 : 0.762) + 56 * (1 - pull), (P ? 289 : 176) + 92 * (1 - pull), r, t);
+    }
+    for (const [a, b, c, d] of flecks) {
+      const px = wrap(a + t * 0.012 * d) * W;
+      const py = wrap(b + rise * 0.14 - t * 0.024 * d) * H;
+      const size = (2 + 9 * c * c) * (0.76 + 0.24 * sin(t * 3 + a * 42));
+      if (c > 0.86) sparkle(px, py, size, foam);
+      else disc(px, py, size * 0.62, "#FFFDCDC6");
+    }
+    // Match the entering beam to the glove shot. The spectrum opens and scatters into motes.
+    if (burst < 1) {
+      const k = (P ? 1.7 : 1.97) + 1.08 * (1 - pull);
+      const spread = W * (0.38 + 0.52 * burst);
+      pose(x, y, 1, -0.064 + 0.105 * sin(1.94 * t));
+      g.globalAlpha *= 1 - burst;
+      ray(-W, 0.19 * W, -44, 0, 47, "#FFFCDF");
+      ray(-W, 0.19 * W, -44, 0, 25, white);
+      fan(44, 5, W, spread, W * 0.19, 0.97);
+      crystal(0, 0, k * (1 - burst * 0.89), 0.07 * sin(t * 2), t, beat(t, 1.7));
+      glow(0, 0, 123 + 680 * burst, white, 0.74);
+      sparkle(34, 4, 42 + 156 * beat(t, 1.95, 3.9));
+      g.restore();
+    }
+
+    // A reaction two-shot replaces the diagram as their gaze follows its falling light.
+    const fall = smoothstep(2.89, 4.24, t);
+    const look = lerp(-0.51, 0.83, fall) - 0.81 * settle;
+    const bob = sin(2 * t);
+    const offset = (1 - rise) * H * 0.98;
+    st.useCamera({ zoom: 1.084 - 0.084 * rise + 0.048 * settle }, () => {
+      robot(W * (P ? 0.256 : 0.263), H * (P ? 0.603 : 0.575) + offset + 13 * bob,
+        P ? 1.115 : 1.29, 0.21 - 0.085 * settle, t, 0.88, 1);
+      astronaut(
+        W * (P ? 0.711 : 0.753) - 24 * settle,
+        H * (P ? 0.415 : 0.456) + offset - 14 * bob,
+        P ? 0.984 : 1.22,
+        -0.168 + 0.12 * settle,
+        t, -0.81, look, 0.04 + 0.91 * settle, beat(t, 3.65, 2.44),
+        { yaw: -0.91 + 0.36 * settle },
+      );
+    });
+    if (burst) {
+      for (const [a, b, c, d] of flecks.slice(0, 132)) {
+        const q = clamp((t - 1.56 - b * 0.75) / (2.6 + 2 * d));
+        if (q <= 0 || q >= 1) continue;
+        const travel = Easing.easeOutQuad(q);
+        const px = x + W * (a - 0.5) * 1.55 * travel + 32 * sin(5 * q + b * TAU);
+        const py = y + (H * (1.34 * q - 0.92 + b * 0.86)) * travel;
+        const r = (1.85 + c * c * 7.1) * sin(PI * q) ** 0.67;
+        if (d < 0.18) sparkle(px, py, r * 2.28, "#FFFBC8");
+        else disc(px, py, r, d > 0.55 ? "#FFFCC8CC" : "#BAFFF3B5");
+      }
+    }
+  }
+
+  const shots = [sea, lab, visor, refraction, skyReveal];
+  st.start((t) => {
+    const { index, localT, progress } = resolveScene(t, chapters);
+    g.save();
+    g.lineCap = "round";
+    g.lineJoin = "round";
+    shots[index](localT, progress);
+    g.restore();
+  });
+</script>
+</body>
+</html>

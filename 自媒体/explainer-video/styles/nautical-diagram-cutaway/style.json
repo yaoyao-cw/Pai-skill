@@ -1,0 +1,53 @@
+{
+  "id": "nautical-diagram-cutaway",
+  "station": "06-science-3d",
+  "stationTitleEn": "How Things Work & 3D Cutaways",
+  "stationTitleZh": "万物原理与三维视觉奇观",
+  "order": 109,
+  "titleEn": "Nautical Engineering Cutaways",
+  "titleZh": "航海工程矢量剖视图解",
+  "taglineEn": "Follow a trimaran from overhead to the waterline and see how a small float can right a leaning ship.",
+  "taglineZh": "从俯视图切到水线下的剖面，看小小的侧船体如何帮三体船回正。",
+  "palette": [
+    "#04224A",
+    "#007ACE",
+    "#67E5FF",
+    "#F6FBFF",
+    "#FF9827",
+    "#FF303A",
+    "#B5FF32"
+  ],
+  "bgm": "editorial_pulse",
+  "demoTitleEn": "Why Three Hulls?",
+  "demoTitleZh": "为什么要用三个船体？",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js orthographic projection",
+    "Canvas 2D hull lofts",
+    "Animated section planes",
+    "Buoyancy vectors"
+  ],
+  "bestForEn": [
+    "Ship design and naval architecture",
+    "Buoyancy and stability lessons",
+    "Marine engineering comparisons"
+  ],
+  "bestForZh": [
+    "船型设计与船舶构造",
+    "浮力与稳性教学",
+    "海洋工程方案对比"
+  ],
+  "benchmarkChannel": {
+    "name": "Casual Navigation",
+    "handle": "@CasualNavigation",
+    "url": "https://www.youtube.com/@CasualNavigation",
+    "subscribers": 634000,
+    "subscribersDisplay": "634K",
+    "referenceVideo": "https://www.youtube.com/watch?v=eDBbQhUuMjU",
+    "referenceTitle": "What’s the Advantage of Three Hulls?"
+  }
+}

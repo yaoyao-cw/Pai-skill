@@ -1,0 +1,55 @@
+{
+  "id": "rich-vs-broke-cashflow",
+  "station": "05-finance-maps",
+  "stationTitleEn": "Business, Money & Global Maps",
+  "stationTitleZh": "商业拆解、财富逻辑与全球地图",
+  "order": 58,
+  "titleEn": "Dual-Path Cashflow Diagram",
+  "titleZh": "双路径现金流图解",
+  "taglineEn": "One paycheck splits between car payments and shares that can pay dividends.",
+  "taglineZh": "一份工资，两条路径。跟着金币看车贷还款和股票分红怎样改变现金流。",
+  "palette": [
+    "#60275F",
+    "#FFD51B",
+    "#FFFFFF",
+    "#504B92",
+    "#EB1764",
+    "#14345A",
+    "#27D699"
+  ],
+  "bgm": "docu_drone",
+  "bestForEn": [
+    "Household cashflow",
+    "Creator income models",
+    "Reinvestment explainers"
+  ],
+  "bestForZh": [
+    "家庭现金流",
+    "创作者收入",
+    "再投资机制"
+  ],
+  "demoTitleEn": "Two routes for one paycheck",
+  "demoTitleZh": "同一份工资的两条路径",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Articulated vector portraits and layered city parallax",
+    "Two-weight geometric lettering",
+    "Three.js perspective projection with shaded coin relief",
+    "Open payment chute and rotating dividend wheel"
+  ],
+  "fps": 30,
+  "benchmarkChannel": {
+    "name": "Escaping Ordinary (B.C Marx)",
+    "handle": "@escaping.ordinary",
+    "url": "https://www.youtube.com/@escaping.ordinary",
+    "subscribers": 1760000,
+    "subscribersDisplay": "1.76M",
+    "referenceVideo": "https://www.youtube.com/watch?v=eDa1U9qJKxo",
+    "referenceTitle": "Rich Dad Poor Dad by Robert Kiyosaki (Detailed Summary)"
+  },
+  "darkHorses": []
+}

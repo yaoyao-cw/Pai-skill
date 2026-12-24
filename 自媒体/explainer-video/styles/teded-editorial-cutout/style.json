@@ -1,0 +1,59 @@
+{
+  "id": "teded-editorial-cutout",
+  "station": "08-creative-brand",
+  "stationTitleEn": "Cinematic Essays & Visual Craft",
+  "stationTitleZh": "电影感视觉随笔与先锋美学",
+  "order": 131,
+  "titleEn": "Storybook Paper-Cut Animation",
+  "titleZh": "绘本插画与纸艺动画",
+  "taglineEn": "A breeze turns a dandelion's white filaments into a tiny traveler's parachute.",
+  "taglineZh": "一阵风把蒲公英的白绒毛撑成了小旅客的降落伞。",
+  "palette": [
+    "#86AEA2",
+    "#5FB7A5",
+    "#A5AF9D",
+    "#5C6D45",
+    "#F4AC9C",
+    "#D76343",
+    "#B5DAE3",
+    "#DACD7E",
+    "#F3AF45",
+    "#272849",
+    "#321F19"
+  ],
+  "bgm": "minimal_pad",
+  "bestForEn": [
+    "Natural history",
+    "Wordless science stories",
+    "Visual metaphors"
+  ],
+  "bestForZh": [
+    "自然史",
+    "无对白科普故事",
+    "视觉隐喻"
+  ],
+  "demoTitleEn": "A One-Way Ticket on the Wind",
+  "demoTitleZh": "一张乘风的单程票",
+  "duration": 24,
+  "fps": 30,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Canvas 2D",
+    "Articulated cutouts",
+    "Seeded paper grain",
+    "Multiplane parallax",
+    "Bézier flight paths"
+  ],
+  "benchmarkChannel": {
+    "name": "TED-Ed",
+    "handle": "@TEDEd",
+    "url": "https://www.youtube.com/@TEDEd",
+    "subscribers": 21000000,
+    "subscribersDisplay": "21M",
+    "referenceVideo": "https://www.youtube.com/watch?v=1IVlILdETAw",
+    "referenceTitle": "What happens if you accidentally eat moldy food? - Josephine Wee"
+  }
+}

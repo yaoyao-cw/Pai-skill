@@ -1,0 +1,42 @@
+{
+  "id": "quantum-fluid-shader",
+  "station": "08-creative-brand",
+  "stationTitleEn": "Cinematic Essays & Visual Craft",
+  "stationTitleZh": "电影感视觉随笔与先锋美学",
+  "order": 127,
+  "titleEn": "Iridescent Wavefield",
+  "titleZh": "流光干涉场品牌视觉",
+  "taglineEn": "Domain-warped liquid shader resolving from organic turbulence into coherent wave interference.",
+  "taglineZh": "流体片元着色器从有机湍流平滑收敛为双源相干波纹，配大字视觉标题。",
+  "palette": [
+    "#0F1117",
+    "#1B1F2A",
+    "#38BDF8",
+    "#E2E8F0",
+    "#F59E0B"
+  ],
+  "bgm": "minimal_zen",
+  "bestForEn": [
+    "Frontier AI & foundation model launches",
+    "Quantum computing & research keynotes",
+    "Luxury deep-tech brand anthem films"
+  ],
+  "bestForZh": [
+    "前沿大模型与推理引擎官宣片",
+    "量子计算与科研突破发布会",
+    "高定科技品牌概念视觉短片"
+  ],
+  "demoTitleEn": "Frontier Model v4 — Quantum Wave Architecture",
+  "demoTitleZh": "Frontier v4 旗舰模型发布：液态流光与量子相干",
+  "duration": 20,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js Physical World",
+    "Instanced silver beads",
+    "Radial standing-wave nodes",
+    "Machined steel and brass"
+  ]
+}

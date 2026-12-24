@@ -1,0 +1,645 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Voyager 1 · Astrum Deep Space Planetary Visualizer</title>
+  <script type="importmap">{"imports":{"three":"../../vendor/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from "three";
+import { ExplainerStage } from "../../runtime/stage.js";
+import { TAU, clamp, smoothstep, createRng } from "../../runtime/motion.js";
+
+const chapters = [
+  { start: 0, end: 5, title: "Jupiter" },
+  { start: 5, end: 10, title: "Saturn" },
+  { start: 10, end: 15, title: "High-gain antenna" },
+  { start: 15, end: 19.5, title: "The return signal" },
+  { start: 19.5, end: 24, title: "Interstellar space" },
+];
+const st = new ExplainerStage({
+  id: "astrum-space-odyssey", title: "Voyager 1 · Into Interstellar Space",
+  bg: "#04060A", duration: 24, fps: 30, chapters,
+  events: [{ t: 5, sfx: "sub_drop" }, { t: 15.45, sfx: "radar_ping" }, { t: 20, sfx: "chime" }],
+});
+st.meta.bgm = "docu_drone";
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 200);
+function resize(w, h) {
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+resize(st.W, st.H);
+st.onResize(resize);
+
+// Fixed sky plates. Each star has a subpixel core and a much fainter seeing disk.
+function plate(size, data) {
+  const tex = new THREE.DataTexture(data, size, size);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
+  tex.needsUpdate = true;
+  return tex;
+}
+function stars() {
+  const rng = createRng("carina");
+  const size = 2048;
+  const data = new Uint8Array(size * size * 4);
+  for (let i = 0; i < 22000; i++) {
+    const x = rng() * size, y = rng() * size;
+    const power = rng() ** 9;
+    const r = 0.44 + 0.56 * rng() + power ** 9 * 1.35;
+    const reach = Math.ceil(r * (power > 0.72 ? 9 : 2));
+    const tone = rng();
+    const red = 0.6 + 0.63 * tone, blue = 1.55 - 0.86 * tone;
+    for (let j = -reach; j <= reach; j++) {
+      for (let k = -reach; k <= reach; k++) {
+        const a = Math.floor(x) + k, b = Math.floor(y) + j;
+        const d = ((a - x) ** 2 + (b - y) ** 2) / (r * r);
+        const flux = (43 + 385 * power) * Math.exp(-d) + 29 * power ** 5 * Math.exp(-d * 0.064);
+        const l = 4 * ((a & 2047) + size * (b & 2047));
+        data[l] = Math.min(255, data[l] + red * flux);
+        data[l+1] = Math.min(255, data[l+1] + flux);
+        data[l+2] = Math.min(255, data[l+2] + blue * flux);
+        data[l+3] = 255;
+      }
+    }
+  }
+  return plate(size, data);
+}
+const rng = createRng(731);
+const grain = plate(256, Uint8Array.from({ length: 256 * 256 * 4 }, () => rng() * 256));
+const uniforms = {
+  res: { value: new THREE.Vector2() }, center: { value: new THREE.Vector2() },
+  drift: { value: new THREE.Vector2() }, radius: { value: 1 }, roll: { value: 0 },
+  moon: { value: new THREE.Vector2() },
+  shot: { value: 0 }, phase: { value: 0 },
+  field: { value: stars() }, grain: { value: grain },
+  baking: { value: false }, atlas: { value: null },
+};
+
+// Parallel rays for the very distant planets. Intersect both a spheroid and
+// the equatorial plane, sorting along the sightline before compositing.
+const backdrop = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+  uniforms, depthWrite: false, depthTest: false,
+  vertexShader: `void main() { gl_Position = vec4(position.xy, 0., 1.); }`,
+  fragmentShader: `
+  uniform vec2 res, center, drift, moon;
+  uniform float radius, roll, phase;
+  uniform int shot;
+  uniform sampler2D field, grain, atlas;
+  uniform bool baking;
+  const mat2 turn = mat2(0.8, 0.6, -0.6, 0.8);
+
+  mat2 rot(float a) {
+    float c = cos(a), s = sin(a);
+    return mat2(c,s,-s,c);
+  }
+  vec2 noisePair(vec2 p) {
+    vec2 f = fract(p);
+    return texture2D(grain, (floor(p) + f*f*(3.-2.*f) + .5) / 256., -8.).rg - .5;
+  }
+  float n(vec2 p) { return noisePair(p).x; }
+  float fbm(vec2 p) {
+    float v = 0., gain = .97;
+    for (int i=0; i<7; ++i) {
+      v += gain * n(p);
+      p = turn * p * 2.07 + 13.7;
+      gain *= .56;
+    }
+    return v;
+  }
+  float bell(float x) { return exp(-x*x); }
+
+  // The plate stores the scattered light, not the point sources. Backlit
+  // filaments can be nearly white while intervening dust stays opaque.
+  vec3 nebula(vec2 p) {
+    vec2 q = p*2.9 + vec2(shot == 4 ? 4.4 : -1.2, .35);
+    vec2 w = vec2(fbm(q), fbm(q+15.3));
+    float strands = fbm(q*1.95 + 1.3*w);
+    float dust = fbm(4.7*q + w + 1.5*strands);
+    float grit = fbm(18.*q + 1.8*strands);
+    if (shot == 2) {
+      float cloud = .96 + .38*w.x + .34*strands + .23*dust + .11*grit + .17*p.y;
+      return vec3(.25,.294,.344)*cloud + vec3(.034,.009,-.012)*w.y;
+    }
+    float opacity = smoothstep(-.56,.42,dust + .34*strands + .09*grit);
+    vec2 v = p + .16*w + .065*strands;
+    if (shot == 3) {
+      // A broken blue shell around the dark central star cluster.
+      float arc = length((v-vec2(-.14,.05))*vec2(1.,.74));
+      float shell = bell((arc-.43)*6.) + .53*bell((arc-.72)*7.);
+      float gas = max(0.,shell*(.85+.72*strands+.48*w.x+.26*grit));
+      return vec3(.036,.056,.096)*(.82+w.y) +
+        (vec3(.191,.287,.476)*gas + vec3(.52,.58,.67)*gas*gas*.30)*(.28+.72*opacity);
+    }
+    // Warm emission front curling around a cavity. A cooler knot of
+    // reflected starlight cuts across the inner edge.
+    vec2 d = v-vec2(.185,.09);
+    float arc = length(d*vec2(1.,.77));
+    float ridge = bell((arc-.246)*7.7) * (1.-smoothstep(-.03,.26,d.x));
+    float filigree = max(0.,.66+.5*w.y+.57*strands+.44*dust+.31*grit);
+    float outer = (.26+.72*bell((arc-.38)*3.2))*filigree;
+    float inner = ridge*(.39+filigree);
+    float hot = inner*bell((d.y+.075)*4.2);
+    vec3 gas = mix(vec3(.42,.144,.091),vec3(.49,.34,.14),opacity);
+    vec3 core = mix(vec3(.70,.205,.12),vec3(.37,.283,.78),smoothstep(-.31,.04,d.y+w.x*.29));
+    return (.28+.72*opacity)*(gas*outer + inner*core + hot*hot*vec3(.28,.47,.68));
+  }
+  vec3 sky(vec2 pos) {
+    vec2 p = pos + drift;
+    vec3 lights = texture2D(field, p * .527 + .5).rgb;
+    if (shot == 0) {
+      float wash = .58 - .44*p.x - .43*p.y + .13*fbm(p*3.);
+      vec3 blue = mix(vec3(.029,.055,.156),vec3(.113,.324,.541),clamp(wash,0.,1.));
+      return blue + .75*lights;
+    }
+    if (shot == 1) return vec3(.059,.056,.06) + .16*lights;
+    vec3 gas = 2.*texture2D(atlas,p/2.25+.5).rgb;
+    if (shot == 2) return gas + .135*lights;
+
+    vec2 focus = shot == 3 ? vec2(-.152,.085) : vec2(.196,.092);
+    vec2 delta = p-focus;
+    float cluster = bell(3.95*length(delta)) + 1.3*bell(17.*length(delta+vec2(.02,.012)));
+    vec3 dust = texture2D(field,turn*p*1.29+.17).rgb;
+    vec3 knots = texture2D(field,.275*p+.754).rgb;
+    vec3 spark = vec3(1.23,1.06,1.64)*(lights+1.35*dust) + 1.16*knots;
+    if (shot == 3) {
+      vec3 bright = texture2D(field,p*.129+.056).rgb;
+      spark += 2.8*cluster*bright*vec3(1.21,1.18,1.);
+    }
+    vec3 c = vec3(.009,.008,.017) + gas + (.48+.93*cluster)*spark;
+    c += cluster*vec3(.044,.032,.121);
+    if (shot == 4) {
+      // Dissolve into the quiet, fine-grained star plate behind the name.
+      float cloud = n(5.*p)+.48*n(21.*p)+.33*n(61.*p);
+      vec3 slate = vec3(.085,.114,.145)*(.99+.52*cloud);
+      slate += .44*dust + .33*lights + .21*texture2D(field,p*.941-.48).rgb;
+      c = mix(c,slate,smoothstep(.085,.355,phase));
+    }
+    return c;
+  }
+
+  vec3 jupiter(vec2 uv) {
+    // Jet streams are sheared around an oval anticyclone in the southern belt.
+    vec2 eye = (uv - vec2(-.28,-.356))*vec2(4.55,9.9);
+    float d = length(eye);
+    vec2 curl = rot(2.8*exp(-.71*d*d))*eye;
+    vec2 flow = curl/vec2(4.55,9.9) + vec2(-.28,-.356);
+    float broad = fbm(flow*vec2(3.,12.));
+    vec2 shear = flow*vec2(8.,39.) + broad*1.5;
+    float detail = fbm(shear + noisePair(shear*1.6));
+    float wisps = fbm(shear*4. + detail);
+    float y = flow.y + .034*broad + .019*detail + .004*wisps;
+    float belt = .92*bell((y-.205)/.060) + bell((y+.215)/.079)
+               + .62*bell((y-.434)/.044) + .54*bell((y+.51)/.042);
+    float stripe = .044*sin(82.*y+3.*broad) + .022*sin(256.*y) + .015*sin(635.*y);
+    vec3 cream = mix(vec3(1.06,.944,.693),vec3(.625,.594,.56),smoothstep(.31,1.,abs(y)));
+    vec3 ochre = vec3(.75,.305,.083) + vec3(.13,.19,.2)*detail;
+    // Broad painted contours give way to fine turbulence on the approach.
+    float bands = clamp(belt*(1.+broad*.5)+stripe,0.,1.);
+    float contours = .45*smoothstep(.19,.26,bands) + .55*smoothstep(.52,.63,bands);
+    vec3 c = mix(cream,ochre,mix(bands,contours,.55));
+    float r = d + detail*.1 + .045*wisps;
+    c = mix(c, vec3(.98,.855,.674), .76*bell((r-1.)/.17));
+    vec3 vortex = mix(vec3(.73,.25,.101),vec3(.989,.58,.305),.42+.31*sin(r*18.+detail*4.));
+    c = mix(c,vortex,1.-smoothstep(.68,1.,r));
+    return c + .092*broad + .077*detail + .043*wisps + .74*stripe;
+  }
+
+  vec3 saturn(vec2 uv) {
+    float y = uv.y + .009*fbm(uv*vec2(8.,32.));
+    float f = fbm(vec2(1.2*uv.x, 21.*y));
+    float bands = .043*f + .011*sin(y*82.) + .006*sin(y*417.+2.*f);
+    vec3 c = mix(vec3(.705,.663,.508), vec3(.352,.404,.393),smoothstep(.07,1.13,abs(y)));
+    c -= vec3(.048,.065,.082)*bell((abs(y)-.34)/.083);
+    return c + bands;
+  }
+
+  // Optical depths of the C, B and A rings, including two narrow divisions.
+  float rings(float r) {
+    float a = .31*smoothstep(1.19,1.42,r) + .66*smoothstep(1.51,1.54,r);
+    a *= 1.-smoothstep(1.93,1.95,r);
+    a += .76*smoothstep(2.01,2.035,r)*(1.-smoothstep(2.258,2.27,r));
+    a *= 1.-.8*bell((r-2.216)/.008);
+    return a * (.94 + .05*sin(141.*r) + .026*sin(370.*r) + .092*n(vec2(r*430.,.7)));
+  }
+
+  vec3 planet(vec3 bg, vec2 pixel) {
+    bool sat = shot == 1;
+    vec2 p = rot(roll)*(pixel-center)/radius;
+    float tilt = sat ? .576-.060*phase : .068;
+    vec3 axis = vec3(0.,sqrt(1.-tilt*tilt),tilt);
+    vec3 sun = sat ? normalize(vec3(.91,.31,.39)) :
+      normalize(vec3(-.49,res.y>res.x ? -.37 : .27,.86));
+    float k = sat ? .20 : .133;
+    float a = 1.+k*tilt*tilt, b = k*axis.y*tilt*p.y;
+    float disc = b*b - a*(dot(p,p)+k*axis.y*axis.y*p.y*p.y-1.);
+    float z = (-b + sqrt(max(disc,0.)))/a;
+    vec3 hit = vec3(p,z);
+    vec3 normal = normalize(hit+k*axis*dot(axis,hit));
+    float mu = dot(normal,sun);
+    float edge = abs(disc);
+    vec3 haze = sat ? vec3(.89,.83,.653) : vec3(.58,.781,1.);
+    vec3 glow = haze * smoothstep(-.14,.94,mu) * (sat ? .41 : 1.);
+    bg += glow*(.30*exp(-edge*118.)+.076*exp(-edge*18.));
+    if (disc > 0.) {
+      float lat = dot(axis,hit);
+      float lon = atan(hit.x, dot(hit,vec3(0.,-tilt,axis.y))) - .34*(phase-.5);
+      // Collapse longitude into a continuous Cartesian coordinate at the
+      // visible pole, where the two sides of atan meet.
+      float polarX = sin(lon)*sqrt(max(0.,1.-lat*lat));
+      vec2 uv = vec2(mix(lon,polarX,smoothstep(.60,.815,abs(lat))),lat);
+      vec3 albedo = 1.25*texture2D(atlas,uv/vec2(4.,2.)+.5).rgb;
+      float light = pow(max(0.,mu+.036),.49);
+      if (sat) {
+        float distanceToPlane = -lat/dot(axis,sun);
+        if (distanceToPlane>0.) light *= 1.-.72*rings(length(hit+distanceToPlane*sun));
+      } else {
+        vec2 shadow = p - rot(roll)*moon.xy + sun.xy*(1.96-.92*phase);
+        float umbra = length(shadow*vec2(1.12,1.));
+        light *= .99-.91*(1.-smoothstep(.101,.135,umbra));
+      }
+      vec3 surface = sat ? albedo*(vec3(.163,.187,.199) + light*.784)
+                         : albedo*(vec3(.18,.18,.221) + light*.845);
+      if (!sat) surface += vec3(.041,.092,.18)*(1.-light);
+      surface += glow*(.445*exp(-edge*111.)+.155*exp(-edge*11.));
+      bg = mix(bg,surface,smoothstep(0.,3./radius,disc));
+    }
+    if (sat) {
+      vec3 ringHit = vec3(p,-p.y*axis.y/tilt);
+      float r = length(ringHit);
+      if (r>1.19 && r<2.28 && (disc<0. || ringHit.z>z)) {
+        float along = dot(sun,ringHit);
+        float lit = along<0. ? smoothstep(.91,1.04,r*r-along*along) : 1.;
+        // Integrate across the projected pixel where the rings turn edge-on.
+        float footprint = length(vec2(p.x,p.y/(tilt*tilt))) / (r*radius);
+        float depth = (rings(r-.34*footprint)+rings(r)+rings(r+.34*footprint))/3.;
+        float fine = 1.-smoothstep(.001,.004,footprint);
+        float striae = .046*sin(88.*r)+fine*(.087*n(vec2(980.*r,1.))+.036*sin(856.*r));
+        vec3 dust = mix(vec3(.393,.405,.398),vec3(.797,.758,.685),depth);
+        bg = mix(bg,(dust+striae)*(.112+.66*lit),clamp(depth*1.32,0.,1.));
+      }
+    } else {
+      vec2 m = (p-rot(roll)*moon)/.162;
+      float h = 1.-dot(m,m);
+      if (h>0.) {
+        vec3 v = vec3(m,sqrt(h));
+        float rock = fbm(v.xy*3.4+v.z)+.26*fbm(m*14.);
+        vec3 sulphur = mix(vec3(.47,.233,.146),vec3(1.08,.899,.457),smoothstep(-.45,.06,rock));
+        sulphur = mix(sulphur,vec3(1.,.961,.798),smoothstep(.12,.23,rock));
+        vec3 io = sulphur*(.235+.81*sqrt(max(0.,dot(sun,v)))) + vec3(.16,.22,.28)*exp(-h*8.);
+        bg = mix(bg,io,smoothstep(0.,.035,h));
+      }
+    }
+    return bg;
+  }
+
+  void main() {
+    vec2 pixel = gl_FragCoord.xy;
+    if (baking) {
+      vec2 uv = pixel/res-.5;
+      if (shot < 2) {
+        uv *= vec2(4.,2.);
+        gl_FragColor = vec4((shot == 0 ? jupiter(uv) : saturn(uv))/1.25,1.);
+      } else {
+        gl_FragColor = vec4(nebula(uv*2.25)*.5,1.);
+      }
+      return;
+    }
+    vec2 pos = (pixel-.5*res)/1080.;
+    vec3 color = sky(pos);
+    if (shot<2) color = planet(color,pixel);
+    color *= 1.-(shot==0 ? .12 : .236)*dot(pos,pos);
+    color += .032*(texture2D(grain,pixel/256.).b-.5);
+    gl_FragColor = vec4(color,1.);
+  }`,
+}));
+backdrop.frustumCulled = false;
+backdrop.renderOrder = -100;
+scene.add(backdrop);
+
+// A single reusable texture, keyed only by shot. No frame history enters
+// the bake, so a seek across a cut rebuilds exactly the same map.
+const cache = new THREE.WebGLRenderTarget(2048,1024,{depthBuffer:false});
+let cachedShot = -1;
+function prepareAtlas(id) {
+  if (cachedShot === id) return;
+  if (id < 2) cache.setSize(2048,1024);
+  else cache.setSize(1280,1280);
+  uniforms.shot.value = id;
+  uniforms.res.value.set(cache.width,cache.height);
+  uniforms.atlas.value = null;
+  uniforms.baking.value = true;
+  probe.visible = false;
+  renderer.setRenderTarget(cache);
+  renderer.render(scene,camera);
+  renderer.setRenderTarget(null);
+  uniforms.baking.value = false;
+  uniforms.atlas.value = cache.texture;
+  cachedShot = id;
+}
+
+// Voyager study. The optical axis of the reflector is local +Z.
+// All dimensions below are in dish radii.
+const probe = new THREE.Group();
+scene.add(probe);
+const material = (color, metalness=.38, roughness=.42) =>
+  new THREE.MeshStandardMaterial({ color, metalness, roughness, side: THREE.DoubleSide });
+const enamel = material(0xe2efff,.055,.56);
+// Slightly different reflectance in each radial panel. Mipmaps keep the
+// narrow joints from flickering as the dish recedes.
+function reflectorFinish() {
+  const rng = createRng(214);
+  const data = new Uint8Array(768*768*4);
+  const shade = Array.from({length:24},()=>241+12*rng());
+  for (let y=0;y<768;y++) {
+    for (let x=0;x<768;x++) {
+      const seam = x%32===0 || y===486 || y===729;
+      const fastener = y%103<3 && (x%32===2 || x%32===29);
+      const level = shade[x>>5] - (seam ? 29 : 0) - (fastener ? 68 : 0) - 6*rng();
+      const i = (y*768+x)*4;
+      data[i] = data[i+1] = data[i+2] = level;
+      data[i+3] = 255;
+    }
+  }
+  const finish = enamel.clone();
+  finish.map = plate(768,data);
+  // The concave side is the back face of the lathe. Cull that side in
+  // the shadow pass so the reflector doesn't shadow its own surface.
+  finish.shadowSide = THREE.FrontSide;
+  return finish;
+}
+const alloy = material(0xaab4c4), edge = material(0xeeeeec,.25,.23);
+const basalt = material(0x252931,.28,.53), carbon = material(0x0d1016,.12,.64);
+const brass = material(0xc99647,.48,.39), foil = material(0xe6ba6c,.58,.29);
+const Y = new THREE.Vector3(0,1,0);
+const vec = a => new THREE.Vector3(...a);
+const cube = new THREE.BoxGeometry();
+const rod = new THREE.CylinderGeometry(1,1,1,10);
+function mesh(geometry, mat, at) {
+  const m = new THREE.Mesh(geometry,mat);
+  m.position.set(...at);
+  m.castShadow = m.receiveShadow = true;
+  probe.add(m);
+  return m;
+}
+function box(at, sizes, mat) {
+  const m = mesh(cube, mat, at);
+  m.scale.set(...sizes);
+  return m;
+}
+function tube(a,b,r,mat) {
+  const delta = vec(b).sub(vec(a));
+  const m = mesh(rod,mat,vec(a).lerp(vec(b),.5).toArray());
+  m.scale.set(r,delta.length(),r);
+  m.quaternion.setFromUnitVectors(Y,delta.normalize());
+  return m;
+}
+function drum(z,r,h,mat,sides=48) {
+  const m = mesh(new THREE.CylinderGeometry(r,r,h,sides),mat,[0,0,z]);
+  m.rotation.x = Math.PI/2;
+  return m;
+}
+function hoop(r,z,width,mat) {
+  return mesh(new THREE.TorusGeometry(r,width,6,128),mat,[0,0,z]);
+}
+const polar = (a,r,z) => [Math.cos(a)*r,Math.sin(a)*r,z];
+const profile = Array.from({length:41},(_,i)=>{
+  const r = .092+.908*i/40;
+  return new THREE.Vector2(r,.232*r*r);
+});
+mesh(new THREE.LatheGeometry(profile,160),reflectorFinish(),[0,0,0]).rotation.x = Math.PI/2;
+hoop(1,.232,.012,edge);
+hoop(.99,.212,.011,alloy);
+hoop(.967,.218,.002,alloy);
+hoop(.68,.1075,.0014,alloy);
+hoop(.42,.041,.0012,alloy);
+// Flared central feed, retaining rings, struts and the offset secondary.
+drum(.048,.127,.165,carbon);
+drum(.136,.114,.022,basalt);
+drum(.157,.074,.024,carbon);
+hoop(.105,.148,.003,alloy);
+drum(.174,.042,.018,brass);
+drum(.188,.031,.012,carbon);
+drum(.518,.042,.135,basalt);
+drum(.587,.145,.018,alloy);
+drum(.601,.142,.012,enamel);
+hoop(.143,.606,.0028,edge);
+drum(.62,.023,.03,brass);
+drum(.639,.014,.008,edge);
+for (let i=0;i<24;i++) {
+  const a = TAU*i/24;
+  tube(polar(a,.31,-.147),polar(a,.998,.218),.009,alloy);
+  if (i%2 === 0) {
+    const lug = box(polar(a,.997,.234),[.025,.038,.017],edge);
+    lug.rotation.z = a;
+    tube(polar(a,.123,.606),polar(a,.123,.61),.0032,basalt);
+  }
+  if (i%8 === 0) {
+    for (const sign of [-1,1]) {
+      const foot = a+sign*.24;
+      tube(polar(foot,.516,.061),polar(a,.127,.581),.0038,basalt);
+      tube(polar(foot,.516,.062),polar(a,.095,.092),.0019,alloy);
+      tube(polar(foot,.516,.061),polar(foot,.516,.069),.012,alloy);
+    }
+  }
+}
+
+// Faceted equipment bus, thermal blankets, louvers and camera platform.
+drum(-.276,.485,.318,basalt,10);
+drum(-.113,.478,.026,alloy,10);
+drum(-.449,.481,.03,brass,10);
+drum(-.491,.361,.068,carbon,10);
+for (let i=0;i<10;i++) {
+  const a=i*TAU/10;
+  const panel = box(polar(a,.466,-.277),[.029,.269,.255],i%3 ? carbon : brass);
+  panel.rotation.z = a;
+  for (let j=0;j<6;j++) {
+    box(polar(a,.487,-.38+.039*j),[.018,.24,.012],i%3 ? alloy : foil).rotation.z = a;
+  }
+}
+box([0,-.52,-.36],[.37,.17,.23],basalt);
+for (const x of [-.14,.14]) {
+  tube([x,-.41,-.31],[x*1.85,-.84,-.56],.012,edge);
+  tube([x,-.41,-.31],[-x*1.85,-.84,-.56],.009,alloy);
+}
+box([0,-.79,-.55],[.57,.123,.19],basalt);
+for(let i=-7;i<=7;i++) box([i*.035,-.86,-.55],[.012,.022,.176],alloy);
+// Three finned power units opposite an open triangular instrument truss.
+tube([-.38,0,-.3],[-2.07,0,-.3],.036,alloy);
+for (const x of [-1.12,-1.52,-1.92]) {
+  tube([x-.184,0,-.30],[x+.184,0,-.30],.109,basalt);
+  for (let i=0;i<8;i++) {
+    const a = TAU*i/8;
+    box([x,.122*Math.cos(a),-.30+.122*Math.sin(a)],[.323,.102,.013],alloy).rotation.x=a;
+  }
+  for (const s of [-1,1]) tube([x+.16*s,0,-.30],[x+.176*s,0,-.30],.127,brass);
+}
+function spar(i,j) {
+  const a = j*TAU/3;
+  const r = .132-.007*i;
+  return [.405+.223*i,Math.cos(a)*r,-.33+Math.sin(a)*r];
+}
+for(let j=0;j<3;j++){
+  tube(spar(0,j),spar(9,j),.013,alloy);
+  for(let i=0;i<9;i++) tube(spar(i,j),spar(i+1,(j+1)%3),.009,i%2?brass:edge);
+}
+box([2.44,0,-.34],[.33,.31,.29],carbon);
+box([2.56,.17,-.34],[.215,.09,.32],foil);
+for(const x of [2.36,2.548]) {
+  tube([x,-.1,-.34],[x,-.39,-.34],.084,alloy);
+  tube([x,-.36,-.34],[x,-.45,-.34],.089,carbon);
+}
+tube([.16,.34,-.35],[2.1,3.6,-.63],.011,edge);
+tube([.26,.34,-.35],[2.1,3.6,-.63],.009,brass);
+for (let i=1;i<=4;i++) box([.16+.485*i,.34+.815*i,-.35-.07*i],[.067,.086,.08],basalt);
+for(const sign of [-1,1]) {
+  tube([sign*.32,-.28,-.45],[sign*2.13,-3.62,-1.15],.005,edge);
+}
+
+const sun = new THREE.DirectionalLight(0xfffcf7,1.64);
+sun.position.set(2,2.5,10);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024,1024);
+Object.assign(sun.shadow.camera,{left:-2.8,right:2.8,bottom:-2.8,top:2.8,near:6,far:18});
+sun.shadow.camera.updateProjectionMatrix();
+sun.shadow.bias = -.00028;
+sun.shadow.normalBias = .003;
+const rim = new THREE.DirectionalLight(0xc0d8ff,2.1);
+rim.position.set(-4,1,-3);
+const bounce = new THREE.DirectionalLight(0xe1eeff,2.55);
+bounce.position.set(-8,-4,3);
+scene.add(sun,rim,bounce,new THREE.HemisphereLight(0xc8dfff,0x858da2,.94));
+
+// Radio wavefronts travel down the real antenna axis. Their inclination and
+// occlusion are consequences of the same camera projection as the dish.
+const waves = Array.from({length:4}, () => {
+  const m = new THREE.Mesh(new THREE.RingGeometry(.986,1,160),
+    new THREE.MeshBasicMaterial({color:0xd5eefd, transparent:true, depthWrite:false, side:THREE.DoubleSide}));
+  probe.add(m);
+  return m;
+});
+
+function orbit(x,y,scale,azimuth,elevation,bank) {
+  const distance = st.H / (2 * Math.tan(camera.fov * TAU / 720) * scale);
+  camera.position.setFromSphericalCoords(distance,Math.PI/2-elevation,azimuth);
+  camera.lookAt(0,0,0);
+  camera.setViewOffset(st.W,st.H,st.W/2-x,st.H/2-y,st.W,st.H);
+  probe.rotation.z = bank;
+}
+
+function frame(id,p,s) {
+  const { W:w, H:h, isPortrait:tall } = st;
+  const u = uniforms;
+  u.res.value.set(w,h);
+  u.shot.value = id;
+  u.phase.value = p;
+  probe.visible = id >= 1 && id <= 3;
+  waves.forEach((wave,i)=>{
+    const f = (s+.13-i*.77)/2.29;
+    wave.visible = id===3 && f>=0 && f<1;
+    if (!wave.visible) return;
+    wave.position.z = 1.06+f*(tall ? 4.8 : 6.2);
+    wave.scale.setScalar(.76+f*1.34);
+    wave.material.opacity = .78*smoothstep(0,.14,f)*(1-smoothstep(.34,1,f));
+  });
+  switch(id) {
+    case 0: {
+      // Hold the comparative view until both names have read, then push
+      // through the transit. The moon vector also anchors its label.
+      const push = p*p*p;
+      u.center.value.set(tall ? 635-94*p : 1230-140*p,tall ? 1188-178*p : 580-32*p);
+      u.radius.value = tall ? 350+92*p+170*push : 335+117*p+154*push;
+      if (tall) u.moon.value.set(-1.18+.6*p,-1.41+1.06*p);
+      else u.moon.value.set(-1.98+.91*p+.39*p*p,.117-.08*p);
+      u.roll.value = -.09+.047*p;
+      u.drift.value.set(.048*(p-.5),.012*p);
+      break;
+    }
+    case 1:
+      u.center.value.set(tall ? 198+161*p : 148+357*p,tall ? 623+136*p : 146+170*p);
+      u.radius.value = tall ? 572-171*p : 880-316*p;
+      u.roll.value = tall ? .81-.23*p : .13-.15*p;
+      u.drift.value.set(.15-.06*p,.017*p);
+      orbit(tall ? 753-214*p : 1084-48*p,tall ? 1020-246*p : 548-58*p,
+        40+47*p,-.93+.385*p,-.2+.075*p,-.54-.98*p);
+      break;
+    case 2:
+      u.drift.value.set(.12+.08*p,-.025*p);
+      orbit(tall ? 505+21*p : 1036+117*p,tall ? 1140-86*p : 490+39*p,
+        tall ? 397-68*p : 489-96*p,-.545+.28*p,-.125+.06*p,-1.52-.29*p);
+      break;
+    case 3:
+      u.drift.value.set(.063-.089*p,.034*p);
+      orbit(tall ? 609+39*p : 1144+143*p,tall ? 981+24*p : 482+44*p,
+        tall ? 142-42*p : 140-34*p,.965-.21*p,-.21-.08*p,tall ? -.12-.16*p : -.84-.23*p);
+      break;
+    case 4:
+      u.drift.value.set(.039+.073*p,.033*p);
+      break;
+  }
+}
+
+const sans = '"Avenir Next", Avenir, "Helvetica Neue", Arial, sans-serif';
+function lettering(id,s,duration) {
+  const { W:w, H:h, safe, isPortrait:tall } = st;
+  const fade = smoothstep(.065,.48,s)*(1-smoothstep(duration-.74,duration-.12,s));
+  const type = {
+    family:sans, weight:400, color:"#F5FCFD", baseline:"middle", align:"center",
+    shadowColor:"rgba(0,0,0,.85)", shadowBlur:6, strokeColor:"rgba(0,0,0,.78)", strokeWidth:2,
+  };
+  if (id === 0) {
+    const {center,moon,radius} = uniforms;
+    const {x,y} = center.value, r = radius.value;
+    const label = {
+      ...type, size:tall ? 46 : 37, letterSpacing:1.25, maxWidth:260, role:"subject",
+      alpha:fade*(1-smoothstep(2.14,2.72,s)),
+    };
+    st.drawText("Jupiter",x,h-y+.94*r+42,label);
+    st.drawText("Io",x+moon.value.x*r,h-y-moon.value.y*r+.162*r+43,label);
+  } else if (id === 1 || id === 2) {
+    const x = tall ? w/2 : id===1 ? safe.right-126 : safe.left+214;
+    const y = tall ? safe.top+83 : id===1 ? safe.top+113 : h*.48;
+    st.drawText(chapters[id].title,x,y,{
+      ...type, alpha:fade, size:tall ? 54 : 43, letterSpacing:1,
+      maxWidth:tall ? safe.w-80 : 392, role:"subject",
+    });
+  }
+  if (id === 4) {
+    const y = (safe.top+safe.bottom)/2;
+    const reveal = smoothstep(.91,1.9,s);
+    st.drawText("VOYAGER 1",w/2,y-22,{
+      ...type, family:'"Optima", "Avenir Next", "Helvetica Neue", sans-serif',
+      shadowBlur:4, strokeWidth:0, size:tall ? 131 : 177, weight:300,
+      letterSpacing:(tall ? 3 : 4)+5*reveal, maxWidth:safe.w*.9, alpha:reveal, role:"title",
+    });
+    st.drawText("Interstellar space",w/2,y+(tall ? 89 : 111),{
+      ...type, size:tall ? 43 : 38, color:"#D5E1EA", letterSpacing:tall ? 3 : 4.5,
+      maxWidth:safe.w*.8, alpha:smoothstep(1.9,2.67,s), role:"location",
+    });
+  }
+}
+
+st.start(t=>{
+  const id = chapters.findIndex((ch,i)=>t<ch.end || i===chapters.length-1);
+  const ch = chapters[id], s = t-ch.start, duration = ch.end-ch.start;
+  const f = clamp(s/duration);
+  const p = .79*f+.21*smoothstep(0,1,f);
+  prepareAtlas(id);
+  frame(id,p,s);
+  renderer.render(scene,camera);
+  st.ctx.drawImage(renderer.domElement,0,0);
+  lettering(id,s,duration);
+});
+</script>
+</body>
+</html>

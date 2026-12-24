@@ -1,0 +1,670 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>146 · How Did an Ancient Port End Up Inland?</title>
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import { OrthographicCamera, Vector3, CubicBezierCurve, Vector2 } from "three";
+import { ExplainerStage } from "/core/runtime/stage.js";
+import { TAU, clamp, lerp, smoothstep, createRng, noise2D, spring } from "/core/runtime/motion.js";
+
+const captions = [
+  [0, 4.5, "How did a port end up so far inland?"],
+  [4.5, 7.5, "Boats once sailed from the Persian Gulf"],
+  [7.5, 10, "through marshes to the city of Ur."],
+  [10, 13.5, "The Tigris and Euphrates carried silt downstream."],
+  [13.5, 16.5, "As the water slowed, the silt settled."],
+  [16.5, 19.5, "Layer by layer, the delta grew."],
+  [19.5, 22, "Over thousands of years, the coast moved."],
+  [22, 24, "Ur stayed put."]
+].map(([start, end, text]) => ({ start, end, text }));
+const stage = new ExplainerStage({
+  id: "geo-puzzle-diagram", title: "How Did an Ancient Port End Up Inland?",
+  duration: 24.0, fps: 30, bg: "#E4CBA9", captions,
+  chapters: [
+    {start:0, end:4.5, title:"The puzzle"}, {start:4.5, end:10, title:"The port"},
+    {start:10, end:13.5, title:"Two rivers"}, {start:13.5, end:19.5, title:"The delta"},
+    {start:19.5, end:24, title:"The answer"}
+  ],
+  events: [
+    {t:0.3,sfx:"pop"}, {t:1.65,sfx:"chime"}, {t:4.45,sfx:"whoosh"},
+    {t:4.9,sfx:"marker"}, {t:8.95,sfx:"chime"}, {t:10.2,sfx:"pop"},
+    {t:10.65,sfx:"pop"}, {t:13.45,sfx:"whoosh"}, {t:15.2,sfx:"data_tick"},
+    {t:16.5,sfx:"chime"}, {t:19.45,sfx:"whoosh"}, {t:22,sfx:"chime"}
+  ]
+});
+stage.meta.bgm = "docu_drone";
+stage.meta.narration = captions.map(c => c.text).join(" ");
+const ink = "#131318", gold = "#FFDA16", white = "#FFFEF4";
+const display = 'Impact, "Arial Narrow", "Arial Black", sans-serif';
+const noCap = new URLSearchParams(location.search).get("nocap") === "1";
+const ctx = stage.ctx;
+function path(points, fill, stroke, width = 1) {
+  ctx.beginPath();
+  for (const [i, [x,y]] of points.entries()) {
+    if (i === 0) ctx.moveTo(x,y);
+    else ctx.lineTo(x,y);
+  }
+  if (fill) { ctx.closePath(); ctx.fillStyle = fill; ctx.fill(); }
+  if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = width; ctx.stroke(); }
+}
+function disc(x,y,r,fill) {
+  ctx.beginPath(); ctx.arc(x,y,r,0,TAU); ctx.fillStyle=fill; ctx.fill();
+}
+function ramp(x,y,u,v,...colors) {
+  const gradient=ctx.createLinearGradient(x,y,u,v);
+  colors.forEach((color,i)=>gradient.addColorStop(i/(colors.length-1),color));
+  return gradient;
+}
+function type(str,x,y,size,maxWidth,color=gold,role="title",alpha=1) {
+  const caption = role === "caption";
+  stage.drawText(str,x,y,{
+    size, maxWidth, role, alpha, color, align:"center", baseline:"middle",
+    weight:caption ? 800 : 400, family:caption ? 'Arial, sans-serif' : display,
+    letterSpacing:caption ? 0 : size*.018,
+    strokeColor:ink, strokeWidth:size*(caption ? .15 : color===white ? .12 : .085)
+  });
+}
+
+// Local plate carrée sketch. x = 100 (longitude − 45), y = 110 (33 − latitude).
+// The old marsh edge is schematic. The two plates share all control points south of Kuwait.
+const ur = [111,225];
+const gulf = [
+  [301,380],[292,387],[268,393],[284,399],[300,397],[307,412],[315,436],
+  [337,461],[345,482],[356,478],[366,497],[384,503],[393,521],[405,540],
+  [418,547],[427,566],[444,573],[450,592],[474,609],[491,627],[505,632],
+  [513,653],[499,664],[504,677],[515,676],[516,690],[536,698],[552,720],
+  [569,750],[581,751],[579,727],[573,708],[577,689],[578,664],[590,648],
+  [604,650],[609,669],[617,686],[615,702],[622,717],[611,732],[625,756],
+  [616,771],[631,787],[669,788],[711,783],[734,791],[765,789],[791,794],
+  [824,776],[860,768],[893,747],[921,714],[948,681],[984,656],[1015,629],
+  [1041,599],[1060,589],[1062,618],[1068,655],[1124,707],[1300,804],
+  [1630,930],[1630,505],[1250,507],[1200,501],[1180,511],[1145,506],
+  [1119,483],[1106,442],[1100,393],[1079,368],[1058,369],[1030,388],
+  [1018,406],[989,412],[974,431],[940,436],[916,455],[892,457],[878,471],
+  [854,480],[834,474],[808,465],[773,449],[745,427],[713,413],[689,392],
+  [665,375],[639,364],[624,371],[609,355],[600,334],[585,320],[573,292],
+  [557,285],[550,270],[553,253],[537,238],[519,253],[500,253],[492,266]
+];
+const ancient = [
+  [453,249],[431,237],[408,240],[384,220],[364,223],[338,213],[306,202],
+  [282,194],[264,199],[235,194],[216,204],[203,201],[185,220],[161,226],
+  [147,240],[132,242],[146,254],[154,272],[174,284],[192,288],[212,303],
+  [232,305],[245,326],[269,339],[279,354],[291,357],[301,380]
+];
+const today = [
+  [482,278],[468,280],[466,294],[446,298],[432,290],[416,293],[415,306],
+  [403,314],[393,322],[381,314],[368,324],[352,332],[341,346],[330,349],
+  [328,363],[317,371],[311,362],[310,345],[301,349],[299,366],[301,380]
+];
+const euphrates = [[-268,-235],[-175,-120],[-121,-45],[-101,3],[-60,36],
+  [-44,64],[-12,87],[5,119],[33,135],[49,159],[72,172],[82,196],[108,205],[121,224],[147,239]];
+const tigris = [[10,-253],[42,-174],[72,-129],[65,-83],[93,-46],[109,-11],
+  [146,14],[153,38],[191,55],[209,83],[241,96],[248,123],[261,153],[255,174],[270,198]];
+const shatt = [[270,198],[267,211],[282,226],[277,241],[294,255],[297,273],[318,302],[352,332]];
+
+// Bake a continuous relief field once. Domain warping curls the folded Zagros ridges;
+// directional differences catch the sun on the northwest faces.
+const left=-400, top=-575, width=1810, height=1960;
+function terrain() {
+  const plate = document.createElement("canvas");
+  plate.width=width; plate.height=height;
+  const g=plate.getContext("2d"), pixels=g.createImageData(width,height);
+  const rng=createRng(146), previous=new Float32Array(width);
+  for(let j=0; j<height; j++) {
+    let west=0;
+    for(let i=0; i<width; i++) {
+      const x=i+left, y=j+top, k=(j*width+i)*4;
+      const base=noise2D(x/145,y/145,71), rock=noise2D(x/37,y/37,16);
+      const v=y-.72*x+112+base*62+rock*21, u=x+.72*y;
+      const hills=1-smoothstep(-48,64,v);
+      const grain=noise2D(x/7,y/7,52), fine=noise2D(x/2.3,y/2.3,29);
+      const fold=Math.abs(noise2D(u/70,(v+grain*6)/16,35));
+      const dune=noise2D(x/40,(y+x*.38+base*27+rock*5)/6,28);
+      const ridge=Math.abs(noise2D(u/25,(v+grain*3+fine*1.7)/6,99));
+      const valley=Math.abs(noise2D((u+grain*9+fine*3)/37,(v+rock*12)/60,9));
+      const erosion=1-smoothstep(0,.095,valley);
+      const elevation=lerp(.15*dune+.24*rock+.069*grain+.027*fine-.046*erosion,
+        (fold+.69*ridge+.38*grain+.16*fine)*(.62+valley)-.19*erosion,hills);
+      const slope=(west+previous[i]-2*elevation);
+      previous[i]=west=elevation;
+      const light=clamp(slope*96,-110,88);
+      const shade=light+base*17+rock*21+grain*11+fine*10+(rng()-.5)*17+erosion*7;
+      const c=pixels.data;
+      const scrub=hills*clamp((fold-.28)*2+base+rock+grain);
+      const ochre=(1-hills)*clamp(.27-base-rock*.75+dune*.5);
+      c[k]=228-42*hills-44*scrub+shade;
+      c[k+1]=210-39*hills-18*scrub+shade-17*ochre;
+      c[k+2]=188-35*hills-25*scrub+shade-26*ochre+Math.max(0,-light)*.16;
+      c[k+3]=255;
+    }
+  }
+  g.putImageData(pixels,0,0);
+  return plate;
+}
+const relief=terrain();
+
+// Subdivide with stable noise so a zoom reveals inlets and meanders.
+function contour(points, roughness, seed, offset=0) {
+  const result=[points[0]];
+  for(let i=1;i<points.length;i++) {
+    const [x,y]=points[i-1], dx=points[i][0]-x, dy=points[i][1]-y;
+    const length=Math.hypot(dx,dy), n=Math.ceil(length/1.35);
+    for(let j=1;j<=n;j++) {
+      const f=j/n, t=offset+i+f;
+      const d=roughness*Math.sin(f*Math.PI)*(noise2D(t*4,seed)*3+noise2D(t*17,seed)*1.6+noise2D(t*36,seed));
+      result.push([x+dx*f-d*dy/length,y+dy*f+dx*d/length]);
+    }
+  }
+  return result;
+}
+function polyline(points) {
+  const result=new Path2D();
+  result.moveTo(...points[0]);
+  for(let i=1;i<points.length;i++) result.lineTo(...points[i]);
+  return result;
+}
+const edge=(...args)=>polyline(contour(...args));
+const gulfRim=contour(gulf,1.35,45);
+const shorelines=[ancient,today].map(points=>contour([gulf.at(-1),...points],1.35,45,gulf.length-1));
+const streams=[euphrates,tigris].map(points=>contour(points,.72,82));
+
+// A continuous wetland mask follows the rivers. Warp its banks, leaving dry
+// gaps and pools between the distributaries instead of circles at the vertices.
+function floodplain(g,rivers,shore,old) {
+  const x0=-300, y0=-275, w=880, h=720;
+  const mask=document.createElement("canvas");
+  mask.width=w;mask.height=h;
+  const m=mask.getContext("2d");
+  m.translate(-x0,-y0);m.lineJoin=m.lineCap="round";
+  function belt(line,r) {
+    for(let i=8;i>0;i--){
+      m.lineWidth=i*r/4; m.strokeStyle="rgba(0,0,0,.16)";m.stroke(line);
+    }
+  }
+  belt(polyline(shore),13);
+  belt(edge([[112,213],[150,223],[214,195],[270,201]],3,2),31);
+  if(!old) belt(edge([[134,235],[231,235],[286,248],[321,315],[351,334]],3,3),36);
+  rivers.forEach(line=>belt(line,14));
+  const alpha=m.getImageData(0,0,w,h).data;
+  g.save(); g.resetTransform();
+  const patch=g.getImageData(x0-left,y0-top,w,h), c=patch.data;
+  for(let y=9;y<h-9;y++) for(let x=9;x<w-9;x++){
+    const k=(y*w+x)*4;
+    if(!alpha[k+3] && !alpha[k+4*6+3] && !alpha[k-4*6+3] &&
+      !alpha[k+4*w*6+3] && !alpha[k-4*w*6+3]) continue;
+    const a=noise2D(x/13,y/8,2), b=noise2D(x/5,y/4,3), d=noise2D(x/2,y/2,1);
+    const dx=Math.round(6*a+3*b), dy=Math.round(5*b+4*d);
+    const wet=alpha[k+4*(dx+w*dy)+3]/255;
+    const cover=clamp(wet*(1.04+a*.82+b*.72+d*.58));
+    const l=a*38-b*35+d*52;
+    c[k]=lerp(c[k],40+l,cover);
+    c[k+1]=lerp(c[k+1],90+l,cover);
+    c[k+2]=lerp(c[k+2],69+l*.58-28*b,cover);
+  }
+  g.putImageData(patch,x0-left,y0-top);
+  g.restore();
+}
+function mapPlate(old) {
+  const plate=document.createElement("canvas");
+  plate.width=width; plate.height=height;
+  const g=plate.getContext("2d");
+  g.drawImage(relief,0,0); g.translate(-left,-top);
+  const rng=createRng(734), shore=shorelines[old?0:1];
+  const coast=polyline([...gulfRim,...shore]);
+  const sea=g.createLinearGradient(220,190,630,760);
+  sea.addColorStop(0,"#5277AF"); sea.addColorStop(.52,"#455F9C"); sea.addColorStop(1,"#354F88");
+  g.lineJoin=g.lineCap="round";
+  function trace(p,color,w) {g.strokeStyle=color;g.lineWidth=w;g.stroke(p);}
+  const rivers=streams.map(polyline);
+  if(!old) rivers.push(edge([[147,239],[173,251],[189,244],[212,250],[241,242],[263,246],[277,241]],.95,82),edge(shatt,.83,82));
+  floodplain(g,rivers,shore,old);
+  // Smaller distributaries disappear into the rushes at the river mouths.
+  for(const [x,y] of (old?[[126,227],[265,188]]:[[273,231],[301,279],[332,313]])) {
+    for(let j=-3;j<=3;j++) {
+      const branch=edge([[x,y],[x+4*j+8,y+8],[x+j*8+9,y+16],[x+j*11+14,y+25]],.64,18+j);
+      trace(branch,"#3d62487a",3.8);trace(branch,"#325675",1.2);
+    }
+  }
+  for(const river of rivers) {
+    trace(river,"#23453566",6);trace(river,"#8bb7ae",3.6);trace(river,"#2a5279",2.6);
+  }
+  trace(coast,"#65472248",6);
+  g.fillStyle=sea; g.fill(coast);
+  g.save(); g.clip(coast);
+  trace(coast,"#5397ac4f",21);trace(coast,"#59afa999",9);trace(coast,"#bcdcc8",2.2);
+  for(let i=0;i<7000;i++) {
+    g.fillStyle=i%2?"#f1fbff19":"#10275114";
+    g.fillRect(rng()*1200,rng()*850,rng()*5+.5,.8);
+  }
+  g.restore();
+  for(const island of [
+    [[545,654],[558,658],[558,671],[553,685],[546,673],[545,654]],
+    [[563,648],[566,658],[562,663],[560,654],[563,648]],
+    [[982,432],[1023,405],[1053,403],[1038,413],[1014,425],[982,432]],
+    [[315,393],[324,387],[330,389],[318,396],[315,393]],
+    [[521,272],[527,269],[527,279],[521,272]]
+  ]) {
+    const land=edge(island,.44,33); trace(land,"#65b5ac",4);
+    g.fillStyle="#e1cba7"; g.fill(land);
+  }
+  return plate;
+}
+const plates=[mapPlate(true),mapPlate(false)];
+
+function map(x,y,zoom,cx,cy,old) {
+  ctx.save();
+  ctx.translate(cx,cy); ctx.scale(zoom,zoom); ctx.translate(-x,-y);
+  ctx.drawImage(plates[old?0:1],left,top);
+  ctx.restore();
+  return ([a,b])=>[cx+(a-x)*zoom,cy+(b-y)*zoom];
+}
+
+// A stepped temple cut into a vermilion pin marks the same site on every map.
+function pin([x,y],s,t) {
+  ctx.save(); ctx.translate(x,y); ctx.scale(s,s);
+  ctx.fillStyle="#281a115c";
+  ctx.beginPath();ctx.ellipse(7,3,25,7,0,0,TAU);ctx.fill();
+  const phase=(t*.7)%1;
+  ctx.strokeStyle="rgba(255,252,207,"+(1-phase)+")"; ctx.lineWidth=4;
+  ctx.beginPath();ctx.arc(0,0,10+phase*36,0,TAU);ctx.stroke();
+  disc(0,0,10,ink); disc(0,0,6,gold);
+  ctx.beginPath(); ctx.moveTo(0,-3);
+  ctx.bezierCurveTo(-14,-25,-42,-48,-42,-72);
+  ctx.arc(0,-72,42,Math.PI,TAU);
+  ctx.bezierCurveTo(42,-48,14,-25,0,-3);
+  ctx.fillStyle=ramp(-24,-111,31,-20,"#ff6637","#e03920","#ab251a");
+  ctx.fill();ctx.lineWidth=5;ctx.strokeStyle=ink;ctx.stroke();
+  disc(0,-72,32,white);
+  path([[-25,-57],[-21,-68],[-16,-68],[-13,-78],[-8,-78],[-8,-88],[8,-88],
+    [8,-78],[13,-78],[16,-68],[21,-68],[25,-57]],ink);
+  path([[-4,-57],[0,-80],[4,-57]],white);
+  ctx.restore();
+  type("UR",x+92*s,y-68*s,62*s,82*s,white,"place");
+}
+function compass(st) {
+  const r=st.isPortrait?39:52;
+  ctx.save(); ctx.translate(st.W,0);
+  path([[-5*r,0],[0,0],[0,5*r]],gold);
+  ctx.translate(-1.7*r,1.7*r);ctx.scale(r,r);
+  disc(0,0,1,ink);disc(0,0,.94,white);disc(0,0,.75,ink);disc(0,0,.63,gold);
+  ctx.rotate(.16);
+  for(let i=0;i<4;i++){
+    path([[-.19,0],[0,-.91],[.19,0]],ink,ink,.035);
+    path([[0,-.84],[.15,0],[0,0]],white);
+    ctx.rotate(Math.PI/2);
+  }
+  disc(0,0,.1,ink);ctx.restore();
+}
+// Draw the exact earlier coastline on the modern plate, starting beside Ur.
+// The two arms extend independently to meet today's shore.
+const riverMouth=shorelines[0].findIndex(([x,y])=>Math.hypot(x-132,y-242)<.01);
+const formerBay=[...shorelines[0],...shorelines[1].slice().reverse()];
+// Suppress sub-dash detail in the vector overlay while retaining both endpoints.
+function simplify(line) {
+  const points=[line[0]];
+  for(let i=3;i<line.length-3;i+=4) {
+    const group=line.slice(i-2,i+3);
+    points.push([0,1].map(k=>group.reduce((sum,p)=>sum+p[k],0)/group.length));
+  }
+  points.push(line.at(-1));
+  return points;
+}
+const arms=[shorelines[0].slice(0,riverMouth+1).reverse(),shorelines[0].slice(riverMouth)].map(simplify);
+function revealDelta(project,t) {
+  const trace=smoothstep(19.5,21.33,t), label=smoothstep(21.2,21.75,t);
+  if(!trace)return;
+  const [ax,ay]=project([303,277]);
+  const [tx,ty]=project([131,343]);
+  ctx.save();
+  ctx.globalAlpha=smoothstep(19.5,19.92,t);
+  path(formerBay.map(project),ramp(ax-200,ay-100,ax+140,ay+60,"#ffd82e12","#ffcf284f"));
+  ctx.setLineDash([13,12]);
+  for(const arm of arms) {
+    const n=trace*(arm.length-1), j=Math.floor(n);
+    const pts=arm.slice(0,j+1).map(project);
+    if(j<arm.length-1) pts.push(project(arm[j].map((v,k)=>lerp(v,arm[j+1][k],n-j))));
+    path(pts,null,ink,9);path(pts,null,gold,5);
+  }
+  ctx.restore();
+  if(!label)return;
+  ctx.save();ctx.globalAlpha=label;
+  const arrow=[[tx+98,ty-32],[ax,ay],[ax-38,ay-7],[ax,ay],[ax-17,ay+34]];
+  path(arrow,null,ink,13);path(arrow,null,gold,6);
+  ctx.restore();
+  type("DELTA",tx,ty,70,195,gold,"place",label);
+}
+function comparison(st,t) {
+  const {W,H,isPortrait:p,safe}=st;
+  const w=p?W:W/2,h=p?H/2:H, end=t>=19.5;
+  const elapsed=t-(end?19.5:0);
+  const drift=.24*elapsed/4.5+.76*smoothstep(.16,end?3.8:4.5,elapsed);
+  const z=end?lerp(p?1.17:1.25,p?1.455:1.55,drift):lerp(.96,1.19,drift);
+  // One shared camera anchor keeps the paired sites registered even in a push-in.
+  const px=end?lerp(248,203,drift):lerp(169,220,drift);
+  const py=p?(end?lerp(384,348,drift)-17*smoothstep(21.9,23.4,t):lerp(368,401,drift)):
+    (end?lerp(385,362,drift):lerp(306,351,drift));
+  for(let i=0;i<2;i++) {
+    const x=p?0:i*w,y=p?i*h:0,cx=x+w/2;
+    ctx.save();ctx.beginPath();ctx.rect(x,y,w,h);ctx.clip();
+    const project=map(...ur,z,x+px,y+py,i===0);
+    if(end && i===1) revealDelta(project,t);
+    const pulse=elapsed-(end?2.5:.3);
+    pin(project(ur),.90+.14*spring(pulse)-.09*spring(pulse-.25),t);
+    const labelY=p?(i===0?y+753:safe.bottom-84):safe.bottom-175;
+    type(i===0?"3000 BC":"TODAY",cx,labelY,p?152:186,w-211);
+    if(i===0) type("RECONSTRUCTION",cx,labelY+(p?100:120),p?36:38,390,white,"note");
+    ctx.restore();
+  }
+  ctx.fillStyle=ink;
+  if(p)ctx.fillRect(0,h-4,W,8);
+  else {
+    const mid=safe.top+39;
+    if(!noCap) ctx.fillStyle=ramp(w,mid-57,w,mid+57,ink,"#13131800","#13131800",ink);
+    ctx.fillRect(w-4,0,8,H);
+  }
+  compass(st);
+}
+
+function boat(x,y,s,t) {
+  ctx.save();ctx.translate(x,y+4*Math.sin(t*4));ctx.scale(s,s);
+  ctx.rotate(.044*Math.sin(t*3.8));
+  ctx.beginPath();ctx.ellipse(4,6,72,9,0,0,TAU);ctx.fillStyle="#10275388";ctx.fill();
+  for(let i=0;i<8;i++) {
+    const q=(t*1.3+i/8)%1;
+    ctx.globalAlpha=(1-q)*.75;
+    path([[37+q*113,6+q*21],[61+q*123,10+q*24]],null,white,4*(1-q));
+  }
+  ctx.globalAlpha=1;
+  path([[-84,-28],[-52,3],[48,3],[74,-24],[31,-16],[-51,-16]],ramp(0,-17,0,2,"#bc6834","#532f21"),ink,5);
+  path([[-73,-23],[-49,-13],[39,-13],[66,-19]],null,"#FFBF49",4);
+  path([[-6,-17],[-6,-120]],null,ink,6);
+  path([[-8,-116],[-8,-34],[-70,-34]],ramp(-61,-52,-8,-46,"#ffefbd","#e4b56c"),ink,5);
+  ctx.beginPath();ctx.moveTo(1,-108);
+  ctx.quadraticCurveTo(41,-88,61,-36);ctx.quadraticCurveTo(32,-43,1,-25);
+  ctx.closePath();ctx.fillStyle=ramp(1,-55,61,-67,"#ead9b8",white,"#f4e9d3");
+  ctx.fill();ctx.strokeStyle=ink;ctx.lineWidth=5;ctx.stroke();
+  path([[-8,-123],[44,-113],[-8,-103]],"#E64F2F",ink,4);
+  for(let i=0;i<3;i++) {
+    const a=Math.sin(i+t*4)*5;
+    path([[-60+i*38+a,5],[-44+i*38+a,9],[-25+i*38+a,5]],null,white,5);
+  }
+  ctx.restore();
+}
+
+const route=new CubicBezierCurve(new Vector2(748,607),new Vector2(464,533),
+  new Vector2(417,297),new Vector2(142,244));
+function voyage(st,t) {
+  const {W,H,isPortrait:p,safe}=st;
+  const travel=smoothstep(4.45,9.42,t);
+  const follow=.82*travel+.18*smoothstep(6.7,10,t);
+  const z=lerp(p?1.08:1.25,p?2.25:2.53,follow);
+  const arc=4*follow*(1-follow);
+  const project=map(lerp(p?473:487,p?240:206,follow)+(p?-6:24)*arc,
+    lerp(431,276,follow)+(p?24:0)*arc,z,W/2,H/2,true);
+  const last=route.getPointAt(travel);
+  const trail=Array.from({length:81},(_,i)=>project(route.getPointAt(travel*i/80).toArray()));
+  ctx.save();
+  ctx.setLineDash([16,18]);ctx.lineDashOffset=-t*13;
+  path(trail,null,"#213458",11);path(trail,null,white,6);
+  ctx.restore();
+  const [x,y]=project(last.toArray());
+  boat(x,y,lerp(1.18,.46,smoothstep(.66,1,travel)),t);
+  pin(project(ur),1+.14*spring(t-8.95)-.14*spring(t-9.21),t);
+  type("PERSIAN GULF",W/2,safe.top+(p?100:66),p?105:112,safe.w-48);
+}
+
+// Sample by distance so grains don't clump or accelerate at control points.
+const flows=streams.map(simplify).map(points=>{
+  const distances=[0];
+  for(let j=1;j<points.length;j++) {
+    const [x,y]=points[j], [u,v]=points[j-1];
+    distances.push(distances.at(-1)+Math.hypot(x-u,y-v));
+  }
+  const length=distances.at(-1);
+  return {points,distances,length};
+});
+function rivers(st,t) {
+  const {W,H,isPortrait:p,safe}=st;
+  const q=smoothstep(10,13.5,t);
+  const z=p?lerp(2.24,2.76,q):lerp(2.52,3.32,q);
+  const project=map(lerp(p?137:112,155,q),lerp(p?127:139,190,q),z,W/2,H/2,true);
+  for(const [i,{points,distances,length}] of flows.entries()) {
+    const start=10+i*.18, a=smoothstep(start,start+.21,t);
+    const stream=points.map(project);
+    ctx.save();ctx.globalAlpha=.48+.52*a;
+    path(stream,null,"#183951",21);path(stream,null,"#4fabc6",14);
+    let j=1;
+    for(let d=(t*95)%14;d<length;d+=14) {
+      while(distances[j]<d) j++;
+      const f=(d-distances[j-1])/(distances[j]-distances[j-1]);
+      const [x,y]=stream[j-1].map((v,k)=>lerp(v,stream[j][k],f));
+      disc(x,y,6.4,ink);disc(x,y,4.6,gold);
+    }
+    ctx.restore();
+    const anchor=i?(p?[191,55]:[248,123]):(p?[-12,87]:[33,135]);
+    const [x,y]=project(anchor);
+    const dir=(p||i)?1:-1;
+    const dx=i?(p?146:167):(p?206:235);
+    const dy=dir*(i?-41:-57);
+    ctx.save();ctx.globalAlpha=a;
+    const leader=[[x+dir*17,y+dy*.26],[x+dir*52,y+dy]];
+    path(leader,null,ink,8);path(leader,null,white,3);
+    ctx.restore();
+    type(i?"TIGRIS":"EUPHRATES",x+dir*dx,y+dy,p?64:75,p?298:370,white,"place",a);
+  }
+  pin(project(ur),1,t);
+  type("RIVER SILT",safe.right-249,safe.top+(p?100:65),110,480);
+}
+
+// Share one projection across the banks, water, section and cast shadows.
+const camera=new OrthographicCamera(-1,1,1,-1,.1,80);
+const point=new Vector3();
+const strip=(a,b,fn,n=72)=>Array.from({length:n+1},(_,i)=>fn(lerp(a,b,i/n)));
+
+function palm([u,v],height,t) {
+  ctx.save();ctx.translate(u,v);ctx.scale(height,height);
+  const lean=.13+.012*Math.sin(2*t+height);
+  const bark=ramp(0,-.4,.11,-.37,"#db9452","#99542b","#66371e");
+  path([[-.044,0],[lean-.029,-.78],[lean+.027,-.78],[.042,0]],bark,ink,.023);
+  for(let j=1;j<=6;j++){
+    const x=lean*j/8;
+    path([[x-.027,-.1*j],[x+.026,-.1*j-.018]],null,"#603b20",.013);
+  }
+  ctx.translate(lean,-.77);
+  for(let j=0;j<3;j++) for(const d of [-1,1]){
+    ctx.save();ctx.scale(d,1);
+    ctx.rotate(-.7+j*.65+d*.095+.033*Math.sin(t*2+j));
+    const len=j===1?.5:.39;
+    ctx.scale(len,len);
+    path([[0,0],[.29,-.27],[.66,-.34],[.92,-.15],[1,.21],[.72,.014],
+      [.67,-.11],[.63,0],[.45,-.04],[.36,-.14],[.38,-.04]],j===0?"#85ae4b":"#347344",ink,.047);
+    path([[.11,-.07],[.44,-.23],[.72,-.2],[.89,-.061],[.61,-.13]],"#b6ce66");
+    ctx.restore();
+  }
+  disc(0,0,.05,ink);disc(-.012,-.012,.027,"#dd8c3d");
+  ctx.restore();
+}
+
+function section(st,t) {
+  const {W,H,isPortrait:p,safe}=st;
+  const f=(t-13.5)/6, build=smoothstep(14.05,19.1,t);
+  const dive=smoothstep(0,.63,f), lift=smoothstep(.62,1,f);
+  const near=p?4.18:2.05, far=-near, side=p?4.26:2.13;
+  const scale=p?79+10*dive-4*lift:126+18*dive-5*lift;
+  const thick=p?4:5;
+  camera.position.set((p?4.8:5.5)-3.5*dive+1.22*lift,
+    p?12.6-4.4*dive+2.3*lift:5.28-1.48*dive+1.06*lift,14);
+  camera.lookAt(0,0,0);camera.updateMatrixWorld();
+  function project(x,y,z) {
+    point.set(x,y+side/2,z).project(camera);
+    return [W/2+scale*point.x,H*(p?.485:.515)-scale*point.y];
+  }
+  const front=(x,y)=>project(x,y,near);
+  const top=(x,z)=>project(x,0,z);
+  const mouth=-1.67+3.66*build;
+  const shore=z=>mouth-.46+(.63+.09*Math.sin(4*z))*Math.cos(z*Math.PI/(2*near))**2;
+  const bed=(x,edge)=>-(side-(p?.72:.43))*smoothstep(edge-.46,edge+1.72,x);
+  const channel=x=>near*(.145*Math.sin((x+5)*2.3)+.045*Math.cos(x*4.7))*
+    (1-smoothstep(mouth-1.28,mouth,x));
+  const rim=[top(-5,far),top(-5,near),top(5,near),top(5,far)];
+  const wall=[front(-5,0),front(5,0),front(5,-side),front(-5,-side)];
+  const foot=[project(-5,-side,near),project(-5,-side,far),project(5,-side,far),front(5,-side)];
+  const outline=strip(near,far,z=>top(shore(z),z));
+  const land=[rim[0],rim[1],...outline], water=[rim[2],...outline,rim[3]];
+
+  // Low warm key from upper left. A tight contact shadow sits inside the penumbra.
+  ctx.fillStyle=ramp(0,0,W*.88,H,"#f8e7c2","#fff2d6","#e3c9a3");ctx.fillRect(0,0,W,H);
+  ctx.save();ctx.globalAlpha=.16;ctx.drawImage(relief,0,0,W,H);ctx.restore();
+  ctx.save();ctx.shadowColor="#56341a62";ctx.shadowOffsetX=15;ctx.shadowOffsetY=26;ctx.shadowBlur=40;
+  path(foot,"#754826");ctx.shadowBlur=12;ctx.shadowOffsetX=4;ctx.shadowOffsetY=7;
+  path(foot,"#58371e");ctx.restore();
+
+  // Light falls off with depth and wraps into the darker end face.
+  const depth=(...colors)=>ramp(...front(0,0),...front(0,-side),...colors);
+  const endWall=[rim[3],foot[2],foot[3],rim[2]];
+  path(endWall,depth("#245788","#193861","#122c50"),ink,thick);
+  path(wall,depth("#52acbf","#316c9e","#193969"));
+  ctx.save();ctx.clip();
+  for(const [pos,span] of [[-.78,.6],[.34,.18],[.71,.3],[2.8,.73],[3.64,.17],[4.65,.5]]){
+    const x=pos+.11*Math.sin(t*1.7+pos);
+    path([front(x,0),front(x+span,0),front(x+span*1.6+.87,-side),front(x+.76,-side)],
+      depth("#c4ffff22","#bdedff05","#b8f6ff00"));
+  }
+  // Successive wedges meet at the same advancing bed as the grains.
+  const bands=[["#bd784c","#68402e"],["#df9854","#99512b"],["#efbe77","#b46939"],
+    ["#d58443","#924227"],["#f4c97a","#c37c46"],["#d78949","#9a4e2f"],["#ffd58a","#d98b45"]];
+  for(let i=bands.length-1;i>=0;i--) {
+    const end=-2.4+i*.75;
+    if(end-.75>=mouth) continue;
+    const level=x=>bed(x,Math.min(end,mouth))-.035*Math.max(0,mouth-end);
+    const boundary=strip(-5,5,x=>front(x,level(x)));
+    path([...boundary,wall[2],wall[3]],depth(...bands[i]));
+    path(boundary,null,"#63301c99",2.5);
+    if(i>0) path(boundary.map(([x,y])=>[x-2,y+3]),null,"#fff0bf66",2.2);
+  }
+  // Finer bedding is confined to the deep, older substrate.
+  for(let i=0;i<7;i++){
+    path(strip(-5,4.98,x=>front(x,bed(x,-2.4)-(.21+i*.038)*side+.022*Math.sin(x*5+i))),
+      null,i%2?"#5f372741":"#e3a66844",i%3+1.5);
+  }
+  const grains=createRng(265);
+  for(let i=0;i<152;i++) {
+    const k=(grains()+t*(.38+.15*grains()))%1;
+    const x=mouth+.04+grains()*1.65+.65*k;
+    const y=bed(x,mouth)*(.02+.98*k*k);
+    const radius=1.65+grains()*2.8;
+    const [gx,gy]=front(x,y);
+    disc(gx+1,gy+1,radius+.6,"#59330f88");
+    disc(gx,gy,radius,i%4?gold:"#fff2a7");
+  }
+  ctx.restore();
+  path([...wall,wall[0]],null,ink,thick);
+
+  // Top faces. Generate a fixed set of ripples and sand flecks so changing
+  // the coastline only masks them, never reseeds the rest of the surface.
+  path(water,ramp(...rim[1],...rim[3],"#7cd0c1","#478dc1","#345d95"));
+  ctx.save();ctx.clip();
+  path(outline,null,"#76cec088",scale*.36);
+  path(outline,null,"#b9f2d799",scale*.16);
+  const glints=createRng(726);
+  for(let i=0;i<215;i++){
+    const x=-5+10*glints()+.093*Math.sin(2*t+i), z=lerp(far,near,glints());
+    const l=.055+.17*glints();
+    path([top(x,z),top(x+l,z)],null,i%4?"#d7f9ff88":"#1c567544",p?2:2.6);
+  }
+  ctx.restore();
+  path(land,ramp(...rim[0],...rim[2],"#f3d293","#e7ac5a","#ffdc91"));
+  ctx.save();ctx.clip();
+  const sand=createRng(687);
+  for(let i=0;i<440;i++){
+    const x=-5+7.3*sand(), z=lerp(far,near,sand());
+    disc(...top(x,z),.75+1.6*sand(),i%3?"#75492947":"#fff1b78c");
+  }
+  path(outline,null,"#b87d37a6",8);
+  // Project each bank on the plane; a screen-space stroke would jut through
+  // the upstream edge and keep the same thickness as the camera tilts.
+  function inlet(start,end,center,radius) {
+    const bank=d=>strip(start,end,x=>top(x,center(x)+d*radius(x)));
+    path([...bank(-1),...bank(1).reverse()],"#75b09c","#6d8548",scale*.067);
+    path([...bank(-.86),...bank(.86).reverse()],ramp(...rim[1],...rim[2],"#3573a3","#52acc6","#478dc1"));
+  }
+  const palms=[[-3.45,-.67*near,.82],[-4.48,-.52*near,1.02]];
+  if(p) palms.push([-3.95,.76*near,.88]);
+  for(const [x,z,h] of palms){
+    const end=top(x+.74*h,z+.30*h);
+    path([top(x,z),end],null,"#74492166",scale*.068);
+    ctx.save();ctx.translate(...end);ctx.scale(scale*h,scale*h*.5);
+    for(let i=0;i<7;i++){
+      ctx.rotate(TAU/7);path([[0,0],[.22,-.07],[.47,.06],[.24,.04]],"#74492162");
+    }
+    ctx.restore();
+  }
+  for(const sign of [-1,1]){
+    const start=mouth-1.3-build*.55;
+    const branch=x=>lerp(channel(x),sign*near*.62,smoothstep(start,mouth-.16,x));
+    inlet(start,mouth+.45,branch,()=>near*(.058+.031*build));
+    for(let i=0;i<8;i++) {
+      const x=lerp(start,mouth-.13,(i/8+t*.42)%1);
+      disc(...top(x,branch(x)),2.8,gold);
+    }
+  }
+  inlet(-5.18,mouth+.45,channel,x=>near*(.207+.052*smoothstep(mouth-1.3,mouth,x)));
+  const gaps=p?.31:.23;
+  for(let x=-5+(t*1.6)%gaps;x<mouth+.37;x+=gaps) {
+    const [gx,gy]=top(x,channel(x));
+    disc(gx,gy,5.4,"#234a68");disc(gx,gy,4.1,gold);
+  }
+  ctx.restore();
+  // The sediment fan at the mouth continues the flow on the cut face.
+  ctx.save();ctx.clip(polyline(water));
+  const plume=createRng(981);
+  for(let i=0;i<38;i++){
+    const k=(t*(.67+.13*plume())+plume())%1, x=mouth+.11+k*.97;
+    const z=near*(plume()-.5)*(.24+.48*k);
+    ctx.globalAlpha=1-k;
+    disc(...top(x,z),2.4+plume()*1.6,gold);
+  }
+  ctx.restore();
+  path([...rim,rim[0]],null,ink,thick);
+  for(const [x,z,h] of palms) palm(top(x,z),scale*h,t);
+
+  const [u,v]=front(mouth+.82,bed(mouth+.82,mouth));
+  const tx=u-(p?160:232), ty=v-(p?29:16);
+  const arrow=[[tx+70,ty],[u-4,v],[u-28,v-21],[u-4,v],[u-32,v+16]];
+  path(arrow,null,"#ffdda3",12);path(arrow,null,ink,7);
+  type("SILT",tx,ty,69,176,white,"place");
+  type("BUILDING A DELTA",W/2,safe.top+(p?155:59),p?123:111,safe.w-44);
+}
+function caption(st,t) {
+  if(noCap)return;
+  const {W,safe,isPortrait:p}=st;
+  const cue=captions.find(c=>t<c.end) ?? captions.at(-1);
+  const a=Math.min(cue.start===0?1:smoothstep(0,.11,t-cue.start),
+    cue.end===24?1:smoothstep(0,.11,cue.end-t));
+  const overMaps=t<4.5||t>=19.5;
+  const cy=overMaps?safe.top+(p?40:39):safe.bottom-(p?49:39);
+  const breaks={4.5:"from the Persian Gulf",7.5:"to the city of Ur.",10:"carried silt downstream.",
+    13.5:"the silt settled.",16.5:"the delta grew.",19.5:"the coast moved."};
+  const second=p && breaks[cue.start];
+  const lines=second?[cue.text.slice(0,-second.length).trim(),second]:[cue.text];
+  for(const [i,line] of lines.entries()){
+    type(line,W/2,cy+(second?(overMaps?i:i-1)*60:0),p?51:53,
+      safe.w-(p?24:50),white,"caption",a);
+  }
+}
+stage.start((t,st)=>{
+  ctx.save();ctx.lineJoin=ctx.lineCap="round";
+  if(t<4.5 || t>=19.5) comparison(st,t);
+  else if(t<10) voyage(st,t);
+  else if(t<13.5) rivers(st,t);
+  else section(st,t);
+  caption(st,t);
+  ctx.restore();
+});
+</script>
+</body>
+</html>

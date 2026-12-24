@@ -1,0 +1,652 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>How does a brushless motor turn a fan?</title>
+<script type="importmap">{"imports":{"three":"../../vendor/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from "three";
+import { ExplainerStage } from "../../runtime/stage.js";
+import { TAU, lerp, smoothstep, smootherstep } from "../../runtime/motion.js";
+import { resolveScene } from "../../runtime/cinema.js";
+
+const shots = [
+  { start: 0,    end: 4.2,  title: "Outer rotor" },
+  { start: 4.2,  end: 8.8,  title: "Inside the motor" },
+  { start: 8.8,  end: 14.2, title: "Phase currents" },
+  { start: 14.2, end: 19.4, title: "Rotating magnetic field" },
+  { start: 19.4, end: 24,   title: "Driving the fan" }
+];
+const stage = new ExplainerStage({
+  id: "lesics-engineering-3d", title: document.title, duration: 24, fps: 30,
+  bg: "#F2F2F2", chapters: shots,
+  events: [
+    { t: .55, sfx: "marker", gain: .32 }, { t: 1.44, sfx: "marker", gain: .32 },
+    { t: 4.45, sfx: "whoosh", gain: .52 }, { t: 6.17, sfx: "click", gain: .42 },
+    ...Array.from({length: 6}, (_, i) => ({ t: 8.8 + i * .8, sfx: "data_tick", gain: .25 })),
+    { t: 14.4, sfx: "riser", gain: .32 }, { t: 20.2, sfx: "whoosh", gain: .48 }
+  ]
+});
+const V = THREE.Vector3;
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(15, 1, .2, 90);
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = .96;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+function resize(w, h) {
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+}
+resize(stage.W, stage.H);
+stage.onResize(resize);
+
+// The brushed shaft reflects a pair of rectangular softboxes and dark studio flags.
+function studio() {
+  const w = 512, h = 256, rgb = new Float32Array(w*h*4);
+  for (let y=0; y<h; ++y) for (let x=0; x<w; ++x) {
+    const u = x/w, v = y/h;
+    let l = .09 + .44*v;
+    if (v > .74) l = 1.24;
+    if (v < .28) l = .32;
+    if (v > .37 && v < .45) l = .025;
+    if (v > .36 && v < .83 && ((u>.53 && u<.61) || (u>.81 && u<.855))) l = 3.4;
+    if (v > .48 && v < .58 && u < .47) l = 1.65;
+    rgb.set([l, l, l*1.012, 1], 4*(x+y*w));
+  }
+  const map = new THREE.DataTexture(rgb,w,h,THREE.RGBAFormat,THREE.FloatType);
+  map.mapping = THREE.EquirectangularReflectionMapping;
+  map.needsUpdate = true;
+  return map;
+}
+scene.environment = studio();
+scene.environmentIntensity = .68;
+scene.add(new THREE.HemisphereLight(0xffffff, 0xdadddf, .76));
+const key = new THREE.DirectionalLight(0xfffaf5, 2.04);
+key.position.set(-6, 8, 10);
+key.castShadow = true;
+key.shadow.mapSize.set(1536,1536);
+Object.assign(key.shadow.camera, {left:-8, right:8, top:8, bottom:-8, near:.2, far:26});
+key.shadow.camera.updateProjectionMatrix();
+key.shadow.bias = -.00014;
+key.shadow.normalBias = .005;
+scene.add(key);
+const bounce = new THREE.DirectionalLight(0xf2f7ff, 1.24);
+bounce.position.set(6,2,-5);
+scene.add(bounce);
+
+const alloy = (color,metalness,roughness) =>
+  new THREE.MeshStandardMaterial({color,metalness,roughness});
+const steel = alloy("#A5A5A4",.64,.44);
+const shaft = alloy("#C9C9C7",.93,.235);
+const iron = alloy("#777776",.56,.48);
+const paint = alloy("#404042",.41,.48);
+const magnet = alloy("#252527",.24,.56);
+const gasket = alloy("#151518",.22,.6);
+const bronze = alloy("#804222",.62,.39);
+const copper = alloy("#AC683C",.64,.315);
+const impeller = alloy("#267A9D",.32,.37);
+const bright = color => new THREE.MeshBasicMaterial({color,toneMapped:false});
+const cyan = bright("#00F5FA"), gold = bright("#FFD341"), green = bright("#13DF22");
+const group = parent => {
+  const g = new THREE.Group();
+  parent.add(g);
+  return g;
+};
+function part(parent, geo, material, x=0, y=0, z=0) {
+  const mesh = new THREE.Mesh(geo, material);
+  mesh.position.set(x,y,z);
+  mesh.castShadow = mesh.receiveShadow = !material.isMeshBasicMaterial;
+  parent.add(mesh);
+  return mesh;
+}
+const rig = group(scene);
+const rotor = group(rig), stator = group(rig);
+const fan = group(rotor);
+const degrees = Math.PI/180;
+
+// The motor axis is local Z. Revolve a chamfered section for solid metal edges.
+function ring(parent, mat, r, R, z0, z1, bevel=.025, sides=96) {
+  const b = Math.min(bevel,(R-r)*.45,(z1-z0)*.45);
+  const section = [
+    [R,z0+b],[R,z1-b],[R-b,z1],[r+b,z1],[r,z1-b],
+    [r,z0+b],[r+b,z0],[R-b,z0],[R,z0+b]
+  ].map(([x,y])=>new THREE.Vector2(x,y));
+  const geo = new THREE.LatheGeometry(section,sides);
+  geo.rotateX(Math.PI/2);
+  return part(parent,geo,mat);
+}
+function plate(parent,shape,material,depth,bevel=.018) {
+  const g = new THREE.ExtrudeGeometry(shape, {depth, bevelSegments:2,
+    bevelThickness:bevel,bevelSize:bevel,curveSegments:32});
+  return part(parent,g,material,0,0,-depth/2);
+}
+function sector(parent, mat, r, R, start, end, depth, bevel=.013) {
+  const s = new THREE.Shape();
+  s.absarc(0,0,R,start,end,false);
+  s.absarc(0,0,r,end,start,true);
+  s.closePath();
+  return plate(parent,s,mat,depth,bevel);
+}
+function bolt(parent,x,y,z,scale=1) {
+  const screw = group(parent);
+  screw.position.set(x,y,z);
+  screw.scale.setScalar(scale);
+  ring(screw,shaft,.054,.112,0,.045,.009,24);
+  ring(screw,gasket,0,.065,.032,.046,.002,6);
+}
+
+// Rotor bell, two arc magnets, rear drive web, hub and shaft turn together.
+ring(rotor,paint,2.45,2.61,-1.04,.96,.026);
+ring(rotor,iron,2.565,2.61,.952,.972,.006);
+ring(rotor,gasket,2.57,2.622,-1.07,-.985,.01);
+for (const z of [-.89,.78]) ring(rotor,magnet,2.606,2.615,z,z+.022,.004);
+for (const sign of [-1,1]) {
+  const a = sign*Math.PI/2;
+  sector(rotor,magnet,2.176,2.45,a-1.505,a+1.505,1.88);
+}
+ring(rotor,paint,.39,2.585,-1.18,-1.03,.04);
+ring(rotor,iron,.34,.71,-1.36,-.93);
+ring(rotor,steel,.36,.53,-.93,-.897,.009);
+ring(rotor,iron,1.78,1.81,-1.04,-1.015,.006);
+for (let i=0;i<6;i++) {
+  const a=(i+.5)*TAU/6;
+  bolt(rotor,1.525*Math.cos(a),1.525*Math.sin(a),-1.031,.86);
+}
+ring(rotor,shaft,0,.353,-1.56,1.69,.025);
+ring(rotor,steel,0,.326,1.682,1.697,.004);
+ring(rotor,iron,.35,.358,1.04,1.077,.004);
+part(rotor,new THREE.BoxGeometry(.112,.051,.438),iron,0,.353,1.388);
+
+// A broad hexagonal yoke and a flush bearing leave the winding leads visible.
+ring(stator,iron,.48,1.059,-.74,.74,.017,6);
+ring(stator,steel,.48,1.052,.74,.779,.009,6);
+ring(stator,gasket,.361,.52,-.805,.803,.011);
+ring(stator,shaft,.359,.476,-.838,.838,.012);
+ring(stator,iron,.37,.409,.835,.851,.006);
+
+// A continuous wire follows a rounded rectangle around each radial tooth.
+// The pitch is radial, so the near spans stack across the face of the motor.
+class Winding extends THREE.Curve {
+  constructor(turns,x,z,y0,y1) {
+    super();
+    Object.assign(this,{turns,x,z,y0,y1});
+    this.arcLengthDivisions = turns*100;
+  }
+  getPoint(u,out=new V()) {
+    const radius=.156, w=this.x-radius, d=this.z-radius;
+    const q=radius*Math.PI/2, length=4*(w+d+q);
+    let s = u*this.turns*length % length;
+    const y = lerp(this.y0,this.y1,u);
+    const arc = (a,x,z) => out.set(x+radius*Math.cos(a),y,z+radius*Math.sin(a));
+    if(s<2*w) return out.set(s-w,y,this.z);
+    s-=2*w;
+    if(s<q) return arc(Math.PI/2-s/radius,w,d);
+    s-=q;
+    if(s<2*d) return out.set(this.x,y,d-s);
+    s-=2*d;
+    if(s<q) return arc(-s/radius,w,-d);
+    s-=q;
+    if(s<2*w) return out.set(w-s,y,-this.z);
+    s-=2*w;
+    if(s<q) return arc(-Math.PI/2-s/radius,-w,-d);
+    s-=q;
+    if(s<2*d) return out.set(-this.x,y,s-d);
+    return arc(Math.PI-(s-2*d)/radius,-w,d);
+  }
+}
+const turns = 11, low=1.095, high=1.86;
+function wire(x,z,start,end) {
+  return new THREE.TubeGeometry(new Winding(turns,x,z,start,end),turns*72,.033,9,false);
+}
+const innerTurns = wire(.497,.877,high,low), outerTurns = wire(.57,.95,low,high);
+function lead(parent,points,mat,radius=.022) {
+  const path=new THREE.CatmullRomCurve3(points);
+  return part(parent,new THREE.TubeGeometry(path,points.length*6,radius,8,false),mat);
+}
+// The three positive phase axes are 120 degrees apart. Each return winding
+// is diametrically opposite its partner and carries the reverse current.
+const phases = [
+  {name:"A", color:"#FF7210", tooth:0},
+  {name:"B", color:"#07CF27", tooth:2},
+  {name:"C", color:"#FFEA08", tooth:4}
+];
+const teeth = [];
+for (let i=0; i<6; i++) {
+  const tooth = group(stator);
+  tooth.rotation.z = TAU*i/6;
+  part(tooth,new THREE.BoxGeometry(.84,1.07,1.52),iron,0,1.413);
+  part(tooth,new THREE.BoxGeometry(.908,.91,1.61),gasket,0,1.46);
+  const face = new THREE.Shape();
+  face.absarc(0,0,2.082,Math.PI/2-.421,Math.PI/2+.421,false);
+  face.lineTo(-.49,1.906);
+  face.lineTo(.49,1.906);
+  face.closePath();
+  plate(tooth,face,steel,1.58);
+  for (let j=-5;j<=5;j++) {
+    const seam = sector(tooth,iron,2.093,2.101,1.16,Math.PI-1.16,.011,.001);
+    seam.position.z=j*.137;
+  }
+  part(tooth,innerTurns,bronze);
+  const winding = part(tooth,outerTurns,copper.clone());
+  // Fold the outer turn back onto the inner layer at the pole shoe.
+  lead(tooth,[new V(-.414,high,.95),new V(-.375,high+.007,.912),
+    new V(-.341,high,.877)],copper,.032);
+  lead(tooth,[new V(-.341,low,.877),new V(-.25,1.04,.859),
+    new V(-.21,.968,.76)],bronze);
+  const current = group(tooth);
+  const phase = phases.findIndex(({tooth})=>tooth===i || (tooth+3)%6===i);
+  teeth.push({tooth,winding,current,phase,sign:phases[phase].tooth===i?1:-1});
+}
+// Insulated jumpers run in three planes above the yoke, clear of the shaft.
+const jumpers=phases.map(({tooth},phase)=>{
+  const z=.891+.061*phase;
+  const points=[new V(-.414,low,.95),new V(-.503,1.066,.962),new V(-.545,.99,z)];
+  for(let j=0;j<=18;j++) {
+    const a=(120+j*10)*degrees;
+    const r=1.025-.048*phase;
+    points.push(new V(r*Math.cos(a),r*Math.sin(a),z));
+  }
+  points.push(new V(.436,-1.04,z),new V(.414,-low,.95));
+  return lead(teeth[tooth].tooth,points,copper.clone(),.019);
+});
+
+// Arrows have depth, so the foreground side of the bell can hide a vector.
+function arrow(parent,curve,material,r,head) {
+  const body = part(parent,new THREE.TubeGeometry(curve,28,r,8,false),material);
+  const tip = part(parent,new THREE.ConeGeometry(r*2.45,head,16),material);
+  const tangent = curve.getTangent(1);
+  tip.position.copy(curve.getPoint(1)).addScaledVector(tangent,head*.39);
+  tip.quaternion.setFromUnitVectors(new V(0,1,0),tangent);
+  return {body,tip};
+}
+for(const {current} of teeth) {
+  current.position.set(0,1.478,1.026);
+  for(const y of [-.208,0,.208]) {
+    arrow(current,new THREE.LineCurve3(new V(-.366,y,0),new V(.228,y,0)),cyan,.023,.158);
+  }
+}
+const field = group(rig);
+for(const side of [-1,1]) {
+  const bundle = group(field);
+  bundle.rotation.z = (side-1)*Math.PI/2;
+  // Each path leaves a north tooth and enters its neighbouring south tooth.
+  bundle.scale.x = -side;
+  for(const j of [-1,0,1]) {
+    const offset = .075+j*.112;
+    arrow(bundle,new THREE.CubicBezierCurve3(
+      new V(-1.435,1.174+offset,1.103),new V(-.9,2.13+offset,1.13),
+      new V(.77,2.17+offset,1.13),new V(1.366,1.292+offset,1.103)),gold,.017,.152);
+  }
+}
+// On either side of each rotor pole the trailing tooth repels (red) and
+// the leading tooth attracts (green). Both tangential components add.
+const forces = group(rotor);
+const repulsion=bright("#FF261B");
+for(const pole of [Math.PI/2,-Math.PI/2]) {
+  for(const ahead of [false,true]) {
+    const arc=Array.from({length:17},(_,i)=>{
+      const a=pole+(ahead ? .145 : -.785)+.535*i/16;
+      return new V(2.183*Math.cos(a),2.183*Math.sin(a),1.025);
+    });
+    arrow(forces,new THREE.CatmullRomCurve3(arc),ahead?green:repulsion,.032,.211);
+  }
+}
+const torque = group(rig);
+for(const a of [0,Math.PI]) {
+  const arc = Array.from({length:25},(_,i)=>{
+    const angle = a-.58 + i*.046;
+    return new V(2.858*Math.cos(angle),2.858*Math.sin(angle),.94);
+  });
+  arrow(torque,new THREE.CatmullRomCurve3(arc),green,.044,.288);
+}
+
+// The blades and keyed coupling share the shaft's rotation, including on seeks.
+const hubZ=-5.56;
+fan.position.z=hubZ;
+ring(fan,shaft,0,.318,-.19,-1.55-hubZ);
+ring(fan,paint,.18,.66,-.41,.41,.042);
+ring(fan,iron,.316,.52,.40,.51,.022);
+ring(fan,shaft,.318,.42,.505,.548,.012);
+for(let i=0;i<4;i++) bolt(fan,.564*Math.cos(i*TAU/4),.564*Math.sin(i*TAU/4),.41,.56);
+ring(fan,steel,.31,.462,1.04,1.21,.02);
+ring(fan,iron,.316,.416,1.21,1.24,.006);
+// Twist decreases towards the tip. The skewed section gives a rounded
+// leading edge and a thinner trailing edge at every radius.
+function fanBlade() {
+  const vertices=[], triangles=[];
+  const rings=48, sides=32;
+  for (let j=0;j<=rings;j++) {
+    const u=j/rings, r=.39+2.49*u;
+    const sweep=.76*u*u-.41*u;
+    const pitch=Math.atan(.96/r);
+    const chord=(.343+.622*smoothstep(0,.78,u))*Math.sqrt(1-u**10);
+    for (let i=0;i<sides;i++) {
+      const a=TAU*i/sides, x=chord*Math.cos(a);
+      const thickness=(.055-.035*Math.cos(a))*Math.sin(a)+.073*Math.sin(a)**2;
+      vertices.push(sweep+x*Math.cos(pitch),r,-x*Math.sin(pitch)+chord*thickness);
+      if(j===rings) continue;
+      const n=j*sides+i, next=j*sides+(i+1)%sides;
+      triangles.push(n,n+sides,next, next,n+sides,next+sides);
+    }
+  }
+  const blade=new THREE.BufferGeometry();
+  blade.setAttribute("position",new THREE.Float32BufferAttribute(vertices,3));
+  blade.setIndex(triangles);
+  blade.computeVertexNormals();
+  return blade;
+}
+const bladeGeo=fanBlade();
+for(let i=0;i<5;i++) part(fan,bladeGeo,impeller).rotation.z=i*TAU/5;
+const air = group(rig);
+const flow = [];
+for (let i=0;i<6;i++) {
+  const track=group(air);
+  track.rotation.z = TAU*(i+.21)/6;
+  const jet=group(track);
+  const stream=bright("#00BEDF");
+  stream.transparent=true;
+  arrow(jet,new THREE.LineCurve3(new V(),new V(0,.143,-1.055)),stream,.039,.246);
+  flow.push({jet,stream});
+}
+
+const enamel = phases.map(({color})=>new THREE.Color(color));
+const sequence = [1,1,0,-1,-1,0];
+function currentAt(step,phase) {
+  return sequence[((step-2*phase)%6+6)%6];
+}
+// A two-pole machine moves one mechanical turn per electrical cycle.
+// Integrate the speed ramp analytically. Playback and arbitrary seeks agree.
+function drive(t) {
+  const dt = Math.max(0,t-14.2);
+  const ramp = Math.min(4.8,dt);
+  const steps = 1.25*(t-8.8) + .41*ramp*ramp + .82*4.8*(dt-ramp) + 1e-8;
+  const step = Math.floor(steps);
+  // At step zero, A+ and B− put the stator north axis at 60 degrees.
+  // The rotor's inward N pole trails stator S by 120° at commutation
+  // and 60° before the next step. Its local axis starts at +Y.
+  const angle = (steps*60 + 30)*degrees;
+  rotor.rotation.z = angle;
+  // Ease the field through each changeover without moving the current edges.
+  const change = Math.round(steps);
+  field.rotation.z = (change+smoothstep(-.18,.18,steps-change))*60*degrees;
+  torque.rotation.z = angle;
+  return {step,steps};
+}
+function animate(t,k) {
+  const {step,steps} = drive(t);
+  const open = k===1 ? smootherstep(4.34,6.21,t) : 0;
+  rotor.position.z = -4.22*open;
+  stator.position.z = 4.22*open;
+  fan.visible = air.visible = k===4;
+  const reveal = smoothstep(14.2,14.62,t);
+  field.scale.set(.91+.09*reveal,.91+.09*reveal,1);
+  field.visible = k===3 && reveal>.1;
+  forces.visible = k===2;
+  torque.visible = k===3 && t>=14.76;
+  // Briefly identify each pair in full colour. During commutation the
+  // physical copper stays visible beneath the moving current arrows.
+  const identify = k===0 ? smoothstep(2.24,2.88,t) : 0;
+  for (const {winding,current,phase,sign} of teeth) {
+    const amps = currentAt(step,phase)*sign;
+    current.visible = (k===2 || k===3) && amps!==0;
+    current.rotation.z = amps<0 ? Math.PI : 0;
+    current.position.x = amps*.086*(steps-step-.5);
+    const m = winding.material;
+    m.color.copy(copper.color).lerp(enamel[phase],identify);
+    m.emissive.copy(enamel[phase]);
+    m.emissiveIntensity = identify*.38;
+  }
+  for(const [i,lead] of jumpers.entries()) {
+    lead.material.color.copy(copper.color).lerp(enamel[i],identify);
+    lead.material.emissive.copy(enamel[i]);
+    lead.material.emissiveIntensity=identify*.38;
+  }
+  for(const [i,{jet,stream}] of flow.entries()) {
+    const f = (Math.max(0,t-19.4)*.822+(i%3)/3)%1;
+    jet.position.z = hubZ-.74-f*2.12;
+    jet.position.y = 1.85+.31*f;
+    stream.opacity=smoothstep(0,.1,f)*(1-smoothstep(.83,1,f));
+    jet.visible = stream.opacity>.01;
+  }
+  return {open,steps,identify};
+}
+
+// Fit circular envelopes, including the far edge of the bell, in the actual
+// camera frustum. This keeps the zoom stable as bolts and blades rotate.
+const eye = 46;
+function compose(st,k,p) {
+  const {W,H,isPortrait:vertical,safe}=st;
+  const d = .24*p+.76*smoothstep(0,1,p);
+  let yaw, tilt, roll=0, width=W*.94, height=H*.93, cx=W/2, cy=H/2;
+  const circles = [
+    [2.63,rotor.position.z-1.18],[2.63,rotor.position.z+.97],
+    [.39,rotor.position.z+1.70],[2.11,stator.position.z-.99],[2.11,stator.position.z+.99]
+  ];
+  if (k===0) {
+    yaw=lerp(47,21,d); tilt=lerp(13,3,d);
+    if (vertical) {width=safe.w; cy=H*.495;}
+    else {cx=W*.356; cy=safe.top+safe.h/2; width=W*.6; height=H*lerp(.858,.904,d);}
+  } else if (k===1) {
+    yaw=lerp(57,45,d); tilt=vertical?0:lerp(9,18,d);
+    if(vertical) {roll=90; height=safe.h*.84; width=W*.86; cy=safe.top+safe.h/2;}
+    else {width=W*.923; height=H*.798; cy=H*.555;}
+  } else if (k===2) {
+    yaw=lerp(24,11,d); tilt=lerp(5,1,d);
+    if(vertical) {width=safe.w; cy=H*.323;}
+    else {width=W*.527; height=H*.902; cx=W*.309; cy=safe.top+safe.h/2;}
+  } else if (k===3) {
+    yaw=lerp(10,-10,d); tilt=lerp(1,6,d);
+    width=vertical?safe.w:W*.87;
+    height=H*.96;
+    circles.push([3.03,.94]);
+  } else {
+    // Follow the drive shaft up from a side elevation into a three-quarter view.
+    yaw=lerp(69,vertical?57:51,d); tilt=vertical?0:lerp(5,32,d);
+    circles.push([2.97,hubZ-.45],[2.97,hubZ+.45],[2.38,hubZ-4.19]);
+    if(vertical) {roll=90; height=H*.899; cy=H*.493;}
+    else {width=W*.942; height=H*.934;}
+  }
+  const view = new THREE.Quaternion().setFromEuler(
+    new THREE.Euler(tilt*degrees,yaw*degrees,roll*degrees,"ZXY")
+  );
+  let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
+  const point=new V();
+  for(const [r,z] of circles) for(let i=0;i<128;i++){
+    const a=i*TAU/128;
+    point.set(r*Math.cos(a),r*Math.sin(a),z).applyQuaternion(view);
+    const x=point.x/(eye-point.z), y=-point.y/(eye-point.z);
+    left=Math.min(x,left); right=Math.max(x,right);
+    top=Math.min(y,top); bottom=Math.max(y,bottom);
+  }
+  const f=Math.min(width/(right-left),height/(bottom-top));
+  camera.quaternion.copy(view).invert();
+  camera.position.set(0,0,eye).applyQuaternion(camera.quaternion);
+  camera.fov=2*Math.atan(H/(2*f))/degrees;
+  camera.setViewOffset(W,H,W/2-cx+f*(left+right)/2,H/2-cy+f*(top+bottom)/2,W,H);
+}
+function project(st,parent,x,y,z) {
+  const v = new V(x,y,z).applyMatrix4(parent.matrixWorld).project(camera);
+  return [(v.x+1)*st.W/2,(1-v.y)*st.H/2];
+}
+
+const font = "Arial, Helvetica, sans-serif";
+function label(st,text,x,y,size,options={}) {
+  return st.drawText(text,x,y,{family:font,weight:700,size,color:"#222326",
+    align:"center",baseline:"middle",role:"component",...options});
+}
+function backdrop({ctx,W,H,isPortrait:v},white) {
+  if(white) { ctx.fillStyle="#FFFFFF"; ctx.fillRect(0,0,W,H); return; }
+  ctx.save();
+  // The grey set falls off faster along its long axis. At 16:9 the top
+  // midpoint is ~233, side midpoints ~202 and corners ~156 on the 8-bit scale.
+  const sx=v ? .76 : 1, sy=v ? 1 : .76;
+  ctx.scale(W/sx,H/sy);
+  const g=ctx.createRadialGradient(sx/2,sy/2,0,sx/2,sy/2,Math.hypot(sx,sy)/2);
+  g.addColorStop(0,"#FCFCFC"); g.addColorStop(.34,"#F4F4F4");
+  g.addColorStop(.566,"#EBEBEB"); g.addColorStop(.61,"#E9E9E9");
+  g.addColorStop(.70,"#DFDFDF"); g.addColorStop(.795,"#CACACA");
+  g.addColorStop(1,"#999999");
+  ctx.fillStyle=g;
+  ctx.fillRect(0,0,sx,sy);
+  ctx.restore();
+}
+function polePositions(st) {
+  return [1,-1].map(sign=>project(st,rotor,0,sign*2.334,.965));
+}
+function callout(st,name,point,x,y,progress) {
+  if(progress<=0) return;
+  const {ctx,isPortrait:v}=st;
+  ctx.save();
+  const startX=v?x:x-221;
+  const startY=v?y+Math.sign(point[1]-y)*37:y;
+  const elbowX=v?x:startX-48;
+  const elbowY=v?startY+Math.sign(point[1]-y)*48:y;
+  // Keep a moving pole letter legible as it travels behind the leader.
+  ctx.beginPath();
+  ctx.rect(0,0,st.W,st.H);
+  for(const [px,py] of polePositions(st)) {
+    ctx.moveTo(px+29,py);
+    ctx.arc(px,py,29,0,TAU);
+  }
+  ctx.clip("evenodd");
+  ctx.beginPath();
+  ctx.moveTo(...point);
+  ctx.lineTo(lerp(point[0],elbowX,progress),lerp(point[1],elbowY,progress));
+  if(progress===1) ctx.lineTo(startX,startY);
+  ctx.lineWidth=5;
+  ctx.strokeStyle="#FFFFFF";
+  ctx.stroke();
+  ctx.lineWidth=2.4;
+  ctx.strokeStyle="#252525";
+  ctx.stroke();
+  ctx.beginPath(); ctx.arc(...point,8,0,TAU);
+  ctx.fillStyle="#00ECFF"; ctx.fill(); ctx.stroke();
+  ctx.restore();
+  if(progress===1) strip(st,name,x,y,v?502:442,v?48:42);
+}
+function strip(st,text,x,y,w=332,size=47) {
+  const {ctx}=st;
+  const h=size+24;
+  ctx.save();
+  const g=ctx.createLinearGradient(0,y-h/2,0,y+h/2);
+  g.addColorStop(0,"#84F6FF"); g.addColorStop(.17,"#00C7EE");
+  g.addColorStop(.45,"#009DD7"); g.addColorStop(.90,"#0084BB");
+  g.addColorStop(1,"#00BDE9");
+  ctx.fillStyle=g;
+  ctx.fillRect(x-w/2,y-h/2,w,h);
+  label(st,text,x,y+2,size,{maxWidth:w-28,color:"#FFFFFF",strokeWidth:1.6,
+    strokeColor:"#006E9B",shadowColor:"#005280",shadowBlur:3});
+  ctx.restore();
+}
+function poleMarks(st,k) {
+  for(const [i,[x,y]] of polePositions(st).entries()){
+    label(st,i===0?"N":"S",x,y,k===0?42:40,{
+      color:"#33F8FF",strokeColor:"#001B27",strokeWidth:3.5,role:"pole"
+    });
+  }
+}
+function phaseMarks(st,identify) {
+  for(const {tooth,color,name} of phases) {
+    const parent=teeth[tooth].tooth;
+    const p=identify ? project(st,parent,0,1.47,1.01) : project(st,parent,0,1.958,1.025);
+    label(st,name,...p,identify?47:34,{color:identify?"#142081":color,
+      strokeColor:identify?"#EAF7FF":"#22211F",strokeWidth:identify?2:4,role:"phase"});
+  }
+}
+function plot(st,steps) {
+  const {ctx,isPortrait:v,safe}=st;
+  const x=v?safe.left+64:st.W*.605, w=safe.right-x-58;
+  const y=v?1193:196, pitch=v?207:335;
+  const amp=pitch*.318;
+  const dx=w/6;
+  ctx.save();
+  ctx.lineJoin="miter";
+  for(let phase=0;phase<3;phase++) {
+    const cy=y+phase*pitch;
+    const {name,color}=phases[phase];
+    ctx.strokeStyle=ctx.fillStyle="#181818";
+    ctx.lineWidth=2.3;
+    ctx.beginPath();
+    ctx.moveTo(x,cy+amp*1.32); ctx.lineTo(x,cy-amp*1.32);
+    ctx.moveTo(x-6,cy); ctx.lineTo(x+w+15,cy); ctx.stroke();
+    ctx.beginPath();
+    for(const sign of [-1,1]){
+      const base=cy+sign*amp*1.28;
+      ctx.moveTo(x-7,base); ctx.lineTo(x,base+sign*18);
+      ctx.lineTo(x+7,base); ctx.closePath();
+    }
+    ctx.moveTo(x+w+6,cy-6); ctx.lineTo(x+w+20,cy);
+    ctx.lineTo(x+w+6,cy+6); ctx.fill();
+    label(st,"I",x-26,cy-amp*.89,v?37:41,
+      {style:"italic",family:"Times New Roman, serif",role:"axis"});
+    label(st,name,x+w+34,cy-amp*.70,43,
+      {color,strokeColor:"#554C35",strokeWidth:2.4,role:"phase"});
+    ctx.beginPath();
+    for(let i=0;i<6;i++){
+      const level = cy-currentAt(i,phase)*amp;
+      ctx.lineTo(x+i*dx,level);
+      ctx.lineTo(x+(i+1)*dx,level);
+    }
+    ctx.lineWidth=6.5; ctx.strokeStyle="rgba(70,64,32,.42)"; ctx.stroke();
+    ctx.lineWidth=4.5; ctx.strokeStyle=color; ctx.stroke();
+    const cursor=x+dx*(steps%6);
+    ctx.strokeStyle="rgba(40,45,50,.36)"; ctx.lineWidth=2;
+    ctx.beginPath(); ctx.moveTo(cursor,cy-amp*1.16); ctx.lineTo(cursor,cy+amp*1.16); ctx.stroke();
+    ctx.beginPath(); ctx.arc(cursor,cy-currentAt(Math.floor(steps),phase)*amp,8,0,TAU);
+    ctx.fillStyle=color; ctx.fill(); ctx.strokeStyle="#252628"; ctx.stroke();
+  }
+  ctx.restore();
+}
+stage.start((t,st)=>{
+  const {index:k,progress:p} = resolveScene(t,shots);
+  const {open,steps,identify} = animate(t,k);
+  compose(st,k,p);
+  backdrop(st,k===1 || k===4);
+  renderer.render(scene,camera);
+  st.ctx.drawImage(renderer.domElement,0,0,st.W,st.H);
+  const {W,H,safe,isPortrait:v} = st;
+  if(k===0) {
+    const shell=project(st,rig,v ? .55 : 1.75,v ? 2.504 : 1.87,.958);
+    const coils=project(st,teeth[v?3:4].tooth,-.245,1.723,.986);
+    callout(st,"ROTATING SHELL",shell,v?W/2:W*.804,v?safe.top+113:H*.287,smoothstep(.25,.55,t));
+    callout(st,"FIXED COILS",coils,v?W/2:W*.804,v?safe.bottom-84:H*.705,smoothstep(1.14,1.44,t));
+    if(identify>.62) phaseMarks(st,true);
+  }
+  if(k===1 && open>.65) {
+    const [rx] = project(st,rotor,0,0,0), [sx] = project(st,stator,0,0,0);
+    strip(st,"ROTOR",v?W/2:rx,v?safe.bottom-48:safe.top+40);
+    strip(st,"STATOR",v?W/2:sx,v?safe.top+48:safe.top+40);
+  }
+  if(k===2) {
+    plot(st,steps);
+    phaseMarks(st,false);
+  }
+  if(k===3) {
+    const x=v ? W/2 : safe.left+217;
+    const y=v ? safe.top+196 : safe.top+154;
+    const x2=v ? W/2 : safe.right-212;
+    const y2=v ? safe.bottom-146 : safe.bottom-158;
+    const keyLabel=(text,x,y,material)=>{
+      const {ctx}=st;
+      ctx.save();
+      label(st,text,x,y,v?47:41,{weight:500});
+      ctx.fillStyle=material.color.getStyle();
+      ctx.beginPath();
+      ctx.moveTo(x-78,y+39); ctx.lineTo(x+54,y+39); ctx.lineTo(x+54,y+31);
+      ctx.lineTo(x+83,y+43); ctx.lineTo(x+54,y+55); ctx.lineTo(x+54,y+47);
+      ctx.lineTo(x-78,y+47); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    };
+    if(field.visible) keyLabel("Magnetic field",x,y,gold);
+    if(torque.visible) keyLabel("Rotor motion",x2,y2,green);
+  }
+  if(k===0 || k===2 || k===3) poleMarks(st,k);
+});
+</script>
+</body>
+</html>

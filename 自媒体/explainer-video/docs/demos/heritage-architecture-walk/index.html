@@ -1,0 +1,985 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Forum &amp; Colonnade: Rebuilding Stone by Stone</title>
+<script type="importmap">{"imports":{"three":"../../vendor/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from "three";
+import { ExplainerStage } from "../../runtime/stage.js";
+import { clamp, createRng, lerp, smoothstep, TAU } from "../../runtime/motion.js";
+
+const BAR = 4.8;
+const stage = new ExplainerStage({
+  id: "heritage-architecture-walk",
+  title: "Forum & Colonnade: Rebuilding Stone by Stone",
+  duration: 24, fps: 30,
+  chapters: ["The forum", "The colonnade", "The vault", "The roof", "The temple"]
+    .map((title,i) => ({title, start:i*BAR, end:(i+1)*BAR}))
+});
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(45, 16/9, .09, 270);
+const renderer = new THREE.WebGLRenderer({antialias:true, alpha:true, powerPreference:"high-performance"});
+renderer.setPixelRatio(1);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.02;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate = false;
+scene.fog = new THREE.Fog(0xd9d3c9, 38, 208);
+
+// Low afternoon sun, with a cool return along the edges of the flutes and foliage.
+const sun = new THREE.DirectionalLight(0xffead0, 4.35);
+sun.target.position.set(0, 3, -7);
+sun.position.set(-58, 32, 42);
+sun.castShadow = true;
+Object.assign(sun.shadow.camera, {left:-44, right:44, bottom:-43, top:43, near:10, far:160});
+sun.shadow.camera.updateProjectionMatrix();
+sun.shadow.mapSize.set(3072,3072);
+sun.shadow.bias = -.00014;
+sun.shadow.normalBias = .026;
+const rim = new THREE.DirectionalLight(0xc8e2ff, .87);
+rim.position.set(32,17,-48);
+scene.add(sun, sun.target, rim, new THREE.HemisphereLight(0xc7ddff, 0xe4c4ab, 1.13));
+
+const {cos, sin, PI, abs, floor, hypot} = Math;
+const V = (x,y,z) => new THREE.Vector3(x,y,z);
+const rng = createRng("porticus");
+const pick = a => a[floor(rng()*a.length)];
+const sides = [-1,1];
+const limestone = 0xe9d9bd, marble = 0xf6ebd6, buff = 0xccb798, shade = 0xa68970;
+const gold = 0xd9ab61, red = 0x832e26, tile = 0x9d5038, green = 0x344947;
+const wood = 0x80432a, dark = 0x432b23;
+const tint = (color,f) => new THREE.Color(color).multiplyScalar(f);
+const fract = a => a - floor(a);
+
+// A single repeatable noise field, sampled at several scales in each material.
+const noise = Float32Array.from({length:256*256}, () => rng()-.5);
+function grain(u,v,n) {
+  const x = u*n, y = v*n, i = floor(x), j = floor(y);
+  const at = (a,b) => noise[(a&(n-1)) + 256*(b&(n-1))];
+  return lerp(lerp(at(i,j), at(i+1,j), x-i), lerp(at(i,j+1), at(i+1,j+1), x-i), y-j);
+}
+function surface(sample, size=256, roughness=.81, bumpScale=.20) {
+  const data = new Uint8Array(size*size*4);
+  for (let y=0; y<size; y++) for (let x=0; x<size; x++) {
+    const u=x/size, v=y/size, i=4*(x+y*size);
+    const cloud=grain(u,v,4)+.56*grain(u,v,16)+.33*grain(u,v,64);
+    const value=clamp(sample(u,v,cloud)+.076*(rng()-.5));
+    data[i]=data[i+1]=data[i+2]=Math.round(255*value);
+    data[i+3]=255;
+  }
+  const tex = new THREE.DataTexture(data,size,size);
+  tex.wrapS=tex.wrapT=THREE.RepeatWrapping;
+  tex.magFilter=THREE.LinearFilter;
+  tex.minFilter=THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps=true;
+  tex.anisotropy=4;
+  tex.needsUpdate=true;
+  return new THREE.MeshStandardMaterial({map:tex,roughness,bumpMap:tex,bumpScale});
+}
+const stone = surface((u,v,n) => {
+  const vein = abs(sin(TAU*(u*2+v+.44*n)));
+  return .91+.26*n-.20*Math.exp(-vein*21)-(rng()<.012 ? .22 : 0);
+},256,.62,.15);
+const ashlar = surface((u,v,n) => {
+  const course=floor(8*v), block=fract(4*u+course*.5);
+  const joint=Math.min(block,1-block,fract(8*v),1-fract(8*v));
+  const variation=noise[course*8+floor(4*u+course*.5)];
+  return (.90+.26*n+.21*variation)*(.48+.52*smoothstep(0,.035,joint))*(.64+.36*smoothstep(0,.2,v));
+},512,.88,.57);
+const shaft = surface((u,v,n) => {
+  const gap = abs(fract(5*v+.5)-.5);
+  const groove=fract(20*u);
+  return (.935+.23*n+.12*grain(4*u,v,16))*(.61+.39*smoothstep(0,.19,Math.min(v,1-v)))
+    *(.62+.38*smoothstep(0,.013,gap))*(1-.125*sin(PI*groove)**2);
+},512,.51,.25);
+const timber = surface((u,v,n) => .78+.26*n+.14*sin(TAU*(u*28+.94*n))+.20*grain(8*u,v,16),256,.79,.32);
+const tiles = surface((u,v,n) => {
+  const col=fract(24*u), row=fract(v*12);
+  const roll = Math.max(0,1-abs(col-.19)*4.7);
+  return (.76+.38*roll+.27*n+.35*noise[floor(u*24)+32*floor(v*12)])
+    *(.38+.62*smoothstep(0,.14,row))*(col>.87 ? .49 : 1);
+},512,.86,.67);
+// Long shed roofs and short moving bays need the same physical tile pitch.
+function tileCourses(u,v) {
+  const mat=tiles.clone();
+  mat.map=mat.bumpMap=tiles.map.clone();
+  mat.map.repeat.set(u,v);
+  return mat;
+}
+const shedTiles=tileCourses(5,1), bayTiles=tileCourses(.5,1), templeTiles=tileCourses(2.5,2);
+
+// A small procedural sky and a broken roofline reflected in the metalwork.
+function bronzeSky() {
+  const w=256,h=128, data=new Uint8Array(w*h*4);
+  for(let y=0;y<h;y++) for(let x=0;x<w;x++) {
+    const horizon=58+floor(8*noise[floor(x/9)]);
+    const sky=smoothstep(horizon,horizon+4,y);
+    const light=.32+.68*sky-.16*smoothstep(75,128,y);
+    const c=new THREE.Color(0xba8d68).lerp(new THREE.Color(0xc5defb),sky);
+    data.set([c.r*light*255,c.g*light*255,c.b*light*255,255],4*(x+y*w));
+  }
+  const tex=new THREE.DataTexture(data,w,h);
+  tex.mapping=THREE.EquirectangularReflectionMapping;
+  tex.magFilter=tex.minFilter=THREE.LinearFilter;
+  tex.needsUpdate=true;
+  return tex;
+}
+const bronze = new THREE.MeshStandardMaterial({
+  roughness:.33,metalness:.71,envMap:bronzeSky(),envMapIntensity:1.28,
+  bumpMap:stone.map,bumpScale:.09
+});
+const plain = new THREE.MeshLambertMaterial();
+// Soft contact darkening at the foot of the plinths survives the wide shadow map.
+const contactMap = surface((u,v) => {
+  const r=Math.max(abs(u-.5),abs(v-.5))+.14*hypot(u-.5,v-.5);
+  return 1-smoothstep(.24,.5,r);
+},64).map;
+const contact = new THREE.MeshBasicMaterial({
+  color:0x231d1b,alphaMap:contactMap,opacity:.56,transparent:true,depthWrite:false
+});
+const plane = new THREE.PlaneGeometry();
+
+// Compose in metres. Batch identical parts per moving assembly, including the city.
+const cube = new THREE.BoxGeometry();
+const ball = new THREE.SphereGeometry(1,10,7);
+const crown = new THREE.IcosahedronGeometry(1,0);
+const disc = new THREE.CylinderGeometry(1,1,1,40);
+const ring = new THREE.TorusGeometry(1,.065,6,40);
+const batches = new Map();
+let parent = scene, frame = new THREE.Matrix4();
+const axisY = V(0,1,0);
+function local(x,y,z,turn,scale,fn) {
+  const before=frame;
+  frame=frame.clone().multiply(new THREE.Matrix4().makeRotationY(turn)
+    .scale(V(scale,scale,scale)).setPosition(x,y,z));
+  fn();
+  frame=before;
+}
+function assembly(fn) {
+  const old=parent;
+  parent=new THREE.Group();
+  scene.add(parent);
+  fn();
+  const built=parent;
+  parent=old;
+  return built;
+}
+function part(geo,mat,x,y,z,w,h,d,c,rotation) {
+  const key=parent.id+"/"+geo.id+"/"+mat.id;
+  if (!batches.has(key)) batches.set(key,{parent,geo,mat,items:[]});
+  const q=new THREE.Quaternion();
+  if (rotation?.isQuaternion) q.copy(rotation);
+  else if (rotation) q.setFromEuler(new THREE.Euler(...rotation));
+  const matrix = new THREE.Matrix4().compose(V(x,y,z),q,V(w,h,d)).premultiply(frame);
+  batches.get(key).items.push([matrix,new THREE.Color(c)]);
+}
+function box(x,y,z,w,h,d,c,mat=stone,rot) {
+  part(cube,mat,x,y,z,w,h,d,c,rot);
+}
+function cyl(x,y,z,r,h,c,mat=stone) {
+  part(disc,mat,x,y,z,r,h,r,c);
+}
+function beam(a,b,w,d,c,mat=timber) {
+  const dir = V(...b).sub(V(...a)), mid=V(...a).addScaledVector(dir,.5);
+  const length=dir.length();
+  part(cube,mat,mid.x,mid.y,mid.z,w,length,d,c,new THREE.Quaternion().setFromUnitVectors(axisY,dir.normalize()));
+}
+function bake() {
+  for (const {parent,geo,mat,items} of batches.values()) {
+    const mesh=new THREE.InstancedMesh(geo,mat,items.length);
+    items.forEach(([m,c],i)=>{mesh.setMatrixAt(i,m); mesh.setColorAt(i,c);});
+    mesh.castShadow=mesh.receiveShadow=mat!==contact;
+    parent.add(mesh);
+  }
+  batches.clear();
+}
+
+// A cut block with a polygonal front face, also used for the temple tympanum.
+function cut(points) {
+  const path = new THREE.Shape(points.map(([x,y])=>new THREE.Vector2(x,y)));
+  return new THREE.ExtrudeGeometry(path,{depth:1, bevelEnabled:false}).translate(0,0,-.5);
+}
+const gable = cut([[-.5,0],[.5,0],[0,1]]);
+function roof(x,y,z,w,rise,depth,c=tile,material=tiles) {
+  const angle=Math.atan2(rise,w/2);
+  part(gable,stone,x,y,z,w,rise,depth,limestone);
+  for (const s of sides) {
+    box(x+s*w*.25,y+rise*.5+.055,z,depth+.22,.15,hypot(w/2,rise)+.28,c,material,[0,PI/2,-s*angle,"ZXY"]);
+  }
+  box(x,y+rise+.14,z,.27,.21,depth+.28,tint(c,1.25));
+}
+
+// Turned profiles and twenty shallow channels cut into a gently tapered shaft.
+function turned(profile,n=28) {
+  return new THREE.LatheGeometry(profile.map(([r,y])=>new THREE.Vector2(r,y)),n);
+}
+const torusBase = turned([[.70,0],[.72,.04],[.71,.10],[.64,.145],[.61,.15],[.57,.22],
+  [.60,.27],[.66,.31],[.66,.37],[.62,.41],[.55,.44],[.55,.49]]);
+const bell = turned([[.44,0],[.52,.03],[.54,.08],[.50,.13],[.5,.22],[.54,.31],[.62,.44],
+  [.71,.53],[.72,.58],[.64,.61],[.64,.66]]);
+const fluted = turned(Array.from({length:5},(_,i)=>[.555-.093*i/4+.019*sin(PI*i/4),6.26*i/4]),100);
+const pos = fluted.attributes.position;
+for (let i=0;i<pos.count;i++) {
+  const groove=[1,1,.926,.902,.926][floor(i/5)%5];
+  pos.setXYZ(i,pos.getX(i)*groove,pos.getY(i),pos.getZ(i)*groove);
+}
+fluted.computeVertexNormals();
+const scroll = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(Array.from({length:32},(_,i)=>{
+  const a=PI*.5+i*.325, r=.214-.0059*i;
+  return V(cos(a)*r,sin(a)*r,0);
+})),32,.037,5,false);
+const leaf=turned([[0,-1],[.82,-.56],[1,-.19],[.83,.26],[.48,.63],[0,1]],8);
+const bead=new THREE.SphereGeometry(1,8,5);
+function column(x,y,z,scale,turn=0) {
+  local(x,y,z,turn,scale,()=>{
+    const body=tint(marble,.89+.1*rng());
+    part(plane,contact,0,.014,0,2.93,2.93,1,0xffffff,[-PI/2,0,0]);
+    box(0,.12,0,1.52,.24,1.52,buff);
+    box(0,.255,0,1.46,.09,1.46,marble);
+    part(torusBase,stone,0,.30,0,1,1,1,limestone);
+    part(fluted,shaft,0,.76,0,1,1,1,body);
+    part(bell,stone,0,6.99,0,1,1,1,marble);
+    cyl(0,7.19,0,.519,.068,gold,bronze);
+    cyl(0,7.285,0,.563,.033,buff);
+    for (let j=0;j<20;j++) {
+      const a=j*TAU/20;
+      part(leaf,stone,.566*sin(a),7.414,.566*cos(a),.086,.164,.095,marble,[.37,a,0,"YXZ"]);
+      part(bead,stone,.54*sin(a),7.254,.54*cos(a),.043,.04,.043,marble);
+    }
+    box(0,7.69,0,1.42,.16,1.35,limestone);
+    for (const s of sides) {
+      part(disc,stone,s*.554,7.55,0,.235,1.37,.235,buff,[PI/2,0,0]);
+      for (const face of sides) {
+        part(bead,bronze,s*.554,7.55,face*.708,.044,.044,.039,gold);
+        part(scroll,stone,s*.554,7.55,face*.694,1,1,1,marble,[0,face>0?0:PI,0]);
+      }
+    }
+    box(0,7.83,0,1.59,.16,1.58,marble);
+    box(0,7.955,0,1.71,.09,1.67,limestone);
+  });
+}
+
+// Carved fascia, recessed red frieze and a projecting row of dentils.
+function cornice(length,y,scale=1) {
+  local(0,y,0,0,scale,()=>{
+    const run=length/scale;
+    for (const [h,dy,d,c] of [
+      [.32,.16,1.32,limestone],[.09,.36,1.44,marble],[.36,.58,1.31,red],
+      [.08,.8,1.46,gold],[.19,.93,1.37,buff],[.12,1.075,1.7,marble],
+      [.13,1.194,1.85,limestone]]) box(0,dy,0,run,h,d,c);
+    const count=Math.round(run/.38);
+    for (let i=0;i<count;i++) {
+      const x=run*((i+.5)/count-.5);
+      box(x,.916,0,.19,.176,1.596,marble);
+      if (i%3===1) for (const s of sides)
+        part(bead,bronze,x,.583,s*.658,.101,.101,.066,gold);
+    }
+  });
+}
+function wreath(x,y,z,r) {
+  part(ring,bronze,x,y,z,r,r,r,gold);
+  for(let i=0;i<24;i++) {
+    const a=i*TAU/24, s=cos(a)>0?1:-1;
+    part(leaf,bronze,x+cos(a)*r,y+sin(a)*r,z+.042*r,.089*r,.22*r,.068*r,gold,
+      [0,0,a+(s<0?PI:0)+s*.65]);
+  }
+  for(let i=0;i<12;i++) {
+    const a=i*PI/6, d=(i%2 ? .43 : .36)*r;
+    part(leaf,bronze,x+cos(a)*d,y+sin(a)*d,z,.092*r,d,.12*r,gold,[0,0,a-PI/2]);
+  }
+  part(bead,bronze,x,y,z+.064*r,.19*r,.19*r,.115*r,gold);
+}
+// Three diminishing, raised vine scrolls fit the rake on each side of the tympanum.
+const tendril=new THREE.TubeGeometry(new THREE.CatmullRomCurve3(
+  Array.from({length:46},(_,i)=>{
+    const a=i*.23-PI/2,r=1-i*.019;
+    return V(r*cos(a),r*sin(a),0);
+  })),46,.063,6,false);
+function relief(s) {
+  for(const [cx,r] of [[2.34,.84],[4.52,.525],[5.98,.30]]) {
+    const y=14.91+r;
+    part(tendril,bronze,s*cx,y,-12.926,r,r,r,gold,[0,s<0?PI:0,0]);
+    for(let j=0;j<7;j++) {
+      const a=.14+j*.51;
+      part(leaf,bronze,s*(cx+r*cos(a)),y+r*.86*sin(a),-12.908,
+        .12*r,.337*r,.114*r,gold,[0,0,s*(a-.63)]);
+    }
+    part(bead,bronze,s*cx,y,-12.9,.13*r,.13*r,.13*r,gold);
+    for(let j=0;j<5;j++) {
+      const a=.21+j*.242;
+      part(leaf,bronze,s*(cx-r*(1.06+.46*sin(a))),14.9+.69*r*cos(a),-12.93,
+        .089*r,.56*r,.089*r,gold,[0,0,s*a]);
+    }
+  }
+  box(s*4.14,14.896,-12.945,5.89,.059,.103,gold,bronze);
+}
+function palmette(x,y,scale) {
+  local(x,y,-13.2,0,scale,()=>{
+    box(0,.04,0,.73,.17,.63,marble);
+    box(0,.181,0,.57,.13,.51,buff);
+    for(let i=-4;i<=4;i++) {
+      const a=i*.31,h=.45-.014*i*i;
+      part(leaf,bronze,h*sin(a),.234+h*cos(a),0,.099,h,.12,gold,[0,0,-a]);
+    }
+    part(bead,stone,0,.27,.088,.224,.215,.133,marble);
+  });
+}
+function standard(x,y,z) {
+  box(x,y,z,1.8,4.8,.10,red);
+  for (const s of sides) box(x+s*.78,y,z+.058,.049,4.58,.018,gold,bronze);
+  for (const h of [-2.29,-2.13,2.23]) box(x,y+h,z+.058,1.68,.052,.02,gold,bronze);
+  box(x,y+2.36,z,2.3,.095,.17,gold,bronze);
+  wreath(x,y+.25,z+.077,.54);
+}
+function door(x,y,z,w,h) {
+  box(x,y+h/2,z,w+.35,h+.2,.22,dark);
+  for (const s of sides) {
+    box(x+s*(w/2+.15),y+h/2,z+.12,.21,h,.23,buff);
+    const u=x+s*w*.25;
+    for (let row=0;row<4;row++) {
+      const v=y+(row+.5)*h/4;
+      box(u,v,z+.14,w*.46,h*.23,.08,0x6c3d24,timber);
+      box(u,v,z+.192,w*.37,h*.182,.05,0x3e2820,timber);
+      part(bead,bronze,u,v,z+.23,w*.047,w*.047,.09,gold);
+    }
+  }
+  box(x,y+h+.19,z+.12,w+.83,.38,.55,limestone);
+  box(x,y+h+.412,z+.12,w+.98,.089,.65,marble);
+  box(x,y+h+.051,z+.377,w+.67,.054,.07,gold,bronze);
+}
+
+function temple() {
+  for (let i=0; i<15; i++) {
+    box(0,.08+.16*i,-11.71-i*.2,16,.16,7.42-i*.4,i%2?limestone:0xdecdb2);
+    box(0,.143+.16*i,-7.99-i*.4,16.05,.043,.082,marble);
+  }
+  box(0,1.15,-24.42,18.52,2.3,21.08,buff,ashlar);
+  box(0,2.28,-24.42,18.88,.24,21.32,marble);
+  for (const s of sides) {
+    box(s*8.57,1.18,-10.7,1.11,2.36,5.7,buff,ashlar);
+    box(s*8.57,2.39,-10.7,1.32,.18,5.91,marble);
+  }
+  for (let i=0;i<6;i++) column(-7.5+i*3,2.4,-14.2,1.32);
+  for (const s of sides) {
+    for(let i=1;i<=6;i++) column(7.5*s,2.4,-14.2-i*3.15,1.32,PI/2);
+    local(s*7.5,0,-24.3,s*PI/2,1,()=>cornice(18.6,12.96,1.32));
+    standard(s*6,10.51,-14.68);
+  }
+  box(0,8.4,-25.52,12.6,12,14.5,buff,ashlar);
+  box(0,7.56,-18.2,10.92,10.32,.29,0x823227);
+  for (const s of sides) {
+    box(s*5.44,7.59,-18,.49,10.36,.53,limestone);
+    box(s*3.98,7.59,-18.045,2.18,9.31,.061,0x6c2923);
+    for (const edge of sides) {
+      box(s*(3.98+edge),7.59,-17.997,.038,9.13,.048,gold,bronze);
+      box(s*3.98,7.59+edge*4.55,-17.997,2,.038,.048,gold,bronze);
+    }
+  }
+  door(0,2.4,-18,4.6,8);
+  box(0,11.35,-17.94,5.28,.84,.32,red);
+  box(0,11.854,-17.9,5.82,.19,.74,marble);
+  for (let i=-5;i<=5;i++) part(bead,bronze,i*.447,11.35,-17.768,.095,.095,.05,gold);
+  local(0,0,-14.2,0,1,()=>cornice(18.32,12.96,1.32));
+  roof(0,14.62,-24,18.74,3.5,21.66,tile,templeTiles);
+  for(const s of sides) for(let j=0;j<62;j++) {
+    const z=-34.75+j*.35;
+    beam([0,18.265,z],[9.47*s,14.72,z],.086,.095,
+      tint(tile,1.07+.39*rng()),stone);
+    part(crown,stone,s*9.49,14.77,z,.102,.178,.115,0xd6986e);
+  }
+  part(gable,stone,0,14.64,-13.095,17.46,3.12,.22,red);
+  wreath(0,15.99,-12.89,1.02);
+  for(const s of sides) {
+    beam([0,18.12,-12.97],[s*9.54,14.61,-12.97],.34,.52,marble,stone);
+    beam([0,17.79,-12.88],[s*8.3,14.73,-12.88],.09,.23,gold,bronze);
+    relief(s);
+    palmette(9*s,14.93,.86);
+  }
+  box(0,14.71,-12.941,18.85,.21,.48,marble);
+  palmette(0,18.24,1.23);
+}
+temple();
+
+// The two porticoes share a local plan. X follows the arcade, -Z goes into a bay.
+const BAY=4, SPAN=8, SPRING=4.2;
+const voussoirs=[], spandrels=[];
+for(let j=0;j<17;j++) {
+  const a=j*PI/17, b=(j+1)*PI/17;
+  const polar=(angle,r)=>[r*cos(angle),r*sin(angle)];
+  const outer=j===8?2.04:1.93;
+  voussoirs.push(cut([polar(a+.003,1.5),polar(a+.003,outer),polar(b-.003,outer),polar(b-.003,1.5)]));
+  const [xa,ya]=polar(a,1.927), [xb,yb]=polar(b,1.927);
+  spandrels.push(cut([[xa,ya],[xa,3.20],[xb,3.20],[xb,yb]]));
+}
+// Section of a coffer seen from below. The recessed field sits behind two
+// projecting marble fillets. Local Y follows the arc, local Z follows the nave.
+function cofferFrame() {
+  const loops=[[1.545,.267,.294],[1.46,.267,.294],[1.46,.233,.261],
+    [1.495,.203,.226],[1.495,.186,.21],[1.52,.174,.194]];
+  const positions=[],indices=[];
+  for(const [r,w,d] of loops) {
+    const base=positions.length/3;
+    positions.push(r,-w,-d, r,-w,d, r,w,d, r,w,-d);
+    if(!base) continue;
+    for(let j=0;j<4;j++) {
+      const a=base+j,b=base+(j+1)%4;
+      indices.push(a-4,b-4,b, a-4,b,a);
+    }
+  }
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute("position",new THREE.Float32BufferAttribute(positions,3));
+  geo.setIndex(indices);
+  const carved=geo.toNonIndexed();
+  carved.computeVertexNormals();
+  return carved;
+}
+const coffer=cofferFrame();
+function arcadeBay(x,open) {
+  for (let j=0;j<17;j++) {
+    const key=j===8;
+    part(spandrels[j],stone,x,SPRING,-SPAN,1,1,.88,tint(limestone,.88+.1*rng()));
+    part(voussoirs[j],stone,x,SPRING,-SPAN,1,1,key?1.46:1.19,key?marble:tint(marble,.69+rng()*.31));
+    part(voussoirs[j],stone,x,SPRING,-11.14,1.025,1.025,5.18,tint(buff,.76));
+    const a=(j+.5)*PI/17;
+    if(!key) {
+      box(x+1.697*cos(a),SPRING+1.697*sin(a),-7.398,.237,.216,.025,
+        j%2 ? 0xcebda3 : 0xe3d6bd,stone,[0,0,a]);
+    }
+  }
+  // Align each pair of coffers with its transverse rib.
+  for(let j=0;j<9;j++) {
+    const a=(j+.5)*PI/9, rot=[0,0,a];
+    for(let row=0;row<8;row++) {
+      const z=-8.918-row*.626;
+      part(coffer,plain,x,SPRING,z,1,1,1,limestone,rot);
+      box(x+1.527*cos(a),SPRING+1.527*sin(a),z,.024,.372,.43,
+        j%2 ? 0x7c4031 : 0x864b32,stone,rot);
+      if(j%2===0) part(bead,bronze,x+1.507*cos(a),SPRING+1.507*sin(a),z,
+        .046,.084,.084,gold,rot);
+    }
+  }
+  part(ring,bronze,x,5.98,-7.247,.146,.146,.26,gold);
+  part(leaf,bronze,x,5.98,-7.238,.065,.145,.052,gold);
+  for(const radius of [1.532,1.871]) {
+    for(let j=0;j<17;j++) {
+      const a=PI*(j+.5)/17;
+      box(x+cos(a)*radius,SPRING+sin(a)*radius,-7.384,.056,.185*radius,.066,
+        radius>1.6 ? buff : marble,stone,[0,0,a]);
+    }
+  }
+  for (let j=0;j<=4;j++) {
+    const z=-8.605-1.252*j;
+    part(vaultRib,stone,x,SPRING,z,.968,.968,.109,marble);
+    part(vaultRib,bronze,x,SPRING,z,.962,.962,.032,gold);
+  }
+  for (const s of sides) {
+    box(x+s*1.76,2.4,-11.13,.515,3.6,5.25,tint(buff,.71),ashlar);
+    box(x+s*1.492,1.26,-11.16,.04,1.32,5.22,red);
+    box(x+s*1.47,1.97,-11.16,.073,.089,5.28,limestone);
+    box(x+s*1.46,.724,-11.16,.118,.221,5.24,buff);
+    for(let i=0;i<4;i++) {
+      const z=-9.231-1.252*i;
+      box(x+s*1.464,1.38,z,.029,.879,1.117,0xdaa56d);
+      box(x+s*1.45,1.38,z,.019,.817,1.064,0x70261e);
+      box(x+s*1.431,1.38,z,.023,.338,.338,buff,stone,[PI/4,0,0]);
+    }
+    box(x+s*1.491,4.13,-11.14,.16,.14,5.24,marble);
+  }
+  if (!open) {
+    box(x,3.23,-13.62,3.1,5.27,.29,shade,ashlar);
+    door(x,.6,-13.42,1.87,3.13);
+  }
+}
+const vaultRib = cut(Array.from({length:34},(_,i)=>{
+  const a=(i<17?i:33-i)*PI/16, r=i<17?1.467:1.56;
+  return [r*cos(a),r*sin(a)];
+}));
+
+// Each king-post truss and each bay of tiles is independently seekable.
+const frames=[], panels=[];
+function truss(x) {
+  const y=8.8;
+  beam([x,y,-8.365],[x,y,.365],.33,.32,wood);
+  box(x,y+1,-4,.27,2.16,.27,wood,timber);
+  for (const s of sides) {
+    beam([x,y+2.16,-4],[x,y-.01,-4+s*4.36],.31,.28,wood);
+    beam([x,y+.09,-4],[x,y+1.12,-4+s*2.12],.195,.204,wood);
+    box(x,y,-4+3.89*s,.365,.375,.153,dark,bronze);
+    box(x,y+1.18,-4+2*s,.354,.224,.22,dark,bronze);
+    box(x,y+.167,-4+3.89*s,.384,.071,.435,0x70482c,bronze);
+  }
+  box(x,y,-4,.37,.36,.32,dark,bronze);
+  box(x,y+1.96,-4,.365,.428,.339,dark,bronze);
+  for(const [h,z] of [[0,0],[1.93,0],[0,3.9],[0,-3.9],[1.18,2],[1.18,-2]]) {
+    part(ball,bronze,x+.176,y+h,-4+z,.041,.057,.057,gold);
+  }
+}
+function roofBay(x) {
+  box(x,11.27,-4,4,.165,.23,tile);
+  for (const s of sides) {
+    for(let i=1;i<=4;i++) box(x,11.07-i*.539,-4+s*1.075*i,4,.157,.172,wood,timber);
+    box(x,10.025,-4+2.31*s,4,.19,5.182,tile,bayTiles,[s*Math.atan(.50),0,0]);
+    box(x,8.91,-4+4.61*s,4,.145,.156,0xd18962);
+    for(let j=0;j<12;j++) {
+      part(disc,stone,x-1.833+j/3,8.91,-4+s*4.686,.07,.094,.07,0xcf7854,[PI/2,0,0]);
+    }
+  }
+}
+function portico(east) {
+  local(east?15:-15,0,3,east?-PI/2:PI/2,1,()=>{
+    for(let i=0;i<4;i++) {
+      box(0,.075+i*.15,-5.74-i*.16,37.85-i*.16,.15,16.18-i*.32,limestone);
+      box(0,.075+i*.15,-14.67+i*.2,37.31,.15,1.68-i*.4,buff);
+    }
+    for (let j=0;j<=9;j++) {
+      const x=-18+BAY*j;
+      column(x,.6,0,.85);
+      part(plane,contact,x,.616,-8,2.92,2.92,1,0xffffff,[-PI/2,0,0]);
+      // Large dressed pier blocks with an inset joint bed and a shadow line
+      // under the impost. Preserve the clear three metres between faces.
+      box(x,2.4,-8,.957,3.6,1.031,shade);
+      for(let i=0;i<6;i++)
+        box(x,1.285+i*.463,-8,1,.453,1.08,tint(limestone,.88+.12*noise[i+3*j]));
+      box(x,5.8,-8,.15,3.2,.877,buff);
+      box(x,5.815,-7.529,.105,3.15,.067,limestone);
+      box(x,6.75,-7.46,.51,.5,.18,buff,stone,[0,0,PI/4]);
+      part(ring,bronze,x,6.75,-7.35,.211,.211,.3,gold);
+      part(bead,bronze,x,6.75,-7.331,.132,.132,.088,gold);
+      for(const [y,w,h,c] of [[.78,1.31,.36,buff],[1.01,1.21,.13,marble],[3.87,1.12,.095,buff],
+        [3.928,1.16,.041,shade],[4.018,1.18,.146,limestone],[4.144,1.31,.112,marble]])
+        box(x,y,-8,w,h,1+w*.32,c);
+      if(j<9) arcadeBay(x+2,j%3===1);
+      if(east) {
+        frames.push(assembly(()=>truss(x)));
+        if(j<9) panels.push(assembly(()=>roofBay(x+2)));
+      } else {
+        truss(x);
+        if(j<9) roofBay(x+2);
+      }
+    }
+    cornice(37.4,7.4);
+    local(0,0,-8,0,1,()=>cornice(37.4,7.4));
+    box(0,6.36,-11.09,37,.55,5.42,shade,ashlar);
+    box(0,6.96,-11.22,37.4,.20,5.94,tile,shedTiles,[.24,0,0]);
+    for (const s of sides) {
+      box(0,.608,-4+s*2.95,37.4,.014,.256,green);
+      box(0,.609,-4+s*2.66,37.4,.017,.083,red);
+    }
+    for (let j=0;j<9;j++) {
+      const x=-16+j*4;
+      box(x,.608,-4,.147,.015,5.39,red);
+      box(x,.62,-4,1.29,.02,1.29,green,stone,[0,PI/4,0]);
+      box(x,.633,-4,.95,.015,.95,limestone,stone,[0,PI/4,0]);
+      cyl(x,.645,-4,.347,.018,red);
+    }
+  });
+}
+portico(true);
+portico(false);
+
+// Travertine paving and a compass of porphyry, serpentine and pale stone.
+box(0,-.36,0,330,.52,330,0x9c8968);
+box(0,-.057,1,60,.097,48,shade);
+// Stagger the flagstones through the arch so the route continues into the city.
+const paving=createRng("east lane");
+for(let row=-10;row<=10;row++) {
+  for(let j=0;j<12;j++) {
+    const x=29.5+1.58*j+.79*(row&1);
+    box(x,-.052,1.03*row,1.558,.11,1.01,tint(0xb59d83,.75+.30*paving()));
+  }
+}
+for (let row=0;row<25;row++) {
+  for(let j=-6;j<=6;j++) {
+    const x=2.18*j+(row%2)*1.09;
+    box(x,-.039,1.67*row-17,2.165,.078,1.656,tint(pick([limestone,buff,0xe0cdb1,0xe6d6bf]),.89+.1*rng()));
+  }
+}
+for (const s of sides) {
+  for (const [offset,width,c] of [[0,.31,green],[.37,.077,green],[-.38,.13,red],[.63,.1,red]]) {
+    box(s*(10.97+offset),.003,4,width,.007,34,c);
+    box(0,.004,4+s*(10.97+offset),21.9,.008,width,c);
+  }
+  for(let j=-4;j<=4;j++) {
+    box(10*s,.009,4+j*2,.481,.016,.481,red,stone,[0,PI/4,0]);
+    box(2*j,.009,4+10*s,.481,.016,.481,red,stone,[0,PI/4,0]);
+  }
+}
+let level=.011;
+for(const [r,c] of [[5.8,green],[5.61,marble],[5.48,red],[4.88,marble],[4.66,green],[4.53,limestone]]) {
+  cyl(0,level,4,r,.011,c); level+=.006;
+}
+for (let j=0;j<32;j++) {
+  const a=TAU*j/32;
+  box(5.19*sin(a),.034,4+5.19*cos(a),.316,.014,.316,marble,stone,[0,a+PI/4,0]);
+  if (j%2) continue;
+  part(gable,stone,0,.055,4,1.54,j%4?3.5:4.48,.011,j%4?red:green,[-PI/2,0,a,"XYZ"]);
+}
+cyl(0,.061,4,1.48,.01,red);
+cyl(0,.068,4,1.29,.01,limestone);
+cyl(0,.075,4,1.12,.01,green);
+cyl(0,.083,4,.83,.01,0xcc9564);
+
+const urn=turned([[.23,0],[.32,.08],[.20,.21],[.18,.33],[.34,.43],[.63,.69],
+  [.66,.83],[.69,.91],[.64,.95],[.56,.84],[.20,.62],[0,.62]]);
+function finial(x,z) {
+  part(plane,contact,x,.021,z,3.39,3.39,1,0xffffff,[-PI/2,0,0]);
+  box(x,.14,z,1.67,.28,1.67,buff);
+  box(x,.372,z,1.48,.19,1.48,limestone);
+  box(x,1.42,z,1.24,1.94,1.24,buff);
+  box(x,2.42,z,1.46,.212,1.46,marble);
+  box(x,2.578,z,1.6,.109,1.6,limestone);
+  for (const s of sides) {
+    box(x,1.42,z+.626*s,1.03,1.52,.04,0x95765d);
+    box(x,1.42,z+.649*s,.94,1.415,.03,limestone);
+  }
+  wreath(x,1.5,z+.714,.34);
+  part(urn,bronze,x,2.63,z,1,1,1,0x8b5e35);
+  cyl(x,3.442,z,.669,.053,gold,bronze);
+}
+for (const s of sides) {
+  finial(s*8.52,-5.73);
+  finial(s*8.52,14.4);
+  part(urn,bronze,s*8.55,2.48,-8.42,.86,.86,.86,0x926538);
+}
+
+// Roughen a closed canopy in object space so the silhouette stays put as the
+// camera passes it. The cutouts also break up its shadow on the stone.
+const garden=createRng("umbrella pines");
+const foliage=surface((u,v,n)=>.76+.55*n+.53*grain(u,v,32)+.37*grain(u,v,128),256,.94,.75);
+const pixels=foliage.map.image.data;
+for(let i=0;i<pixels.length;i+=4) pixels[i+3]=pixels[i]<119 ? 0 : 255;
+foliage.alphaTest=.47;
+foliage.vertexColors=true;
+const bough=new THREE.SphereGeometry(1,10,7);
+const verts=bough.attributes.position, colors=[];
+for(let i=0;i<verts.count;i++) {
+  const x=verts.getX(i), y=verts.getY(i), z=verts.getZ(i);
+  const r=1+.46*grain(.31*x+.29*y,.25*z-.23*y,16);
+  const sunlit=.74+.32*y+.13*garden();
+  verts.setXYZ(i,x*r,y*r,z*r);
+  colors.push(sunlit,sunlit,.87*sunlit);
+}
+bough.computeVertexNormals();
+bough.setAttribute("color",new THREE.Float32BufferAttribute(colors,3));
+const trunk=new THREE.CylinderGeometry(.56,1,1,9);
+function tree(x,z,h,pine=false) {
+  const color=pick(pine?[0x536339,0x68723e,0x596138]:[0x34442b,0x455732,0x3c512f]);
+  part(trunk,timber,x,h*.40,z,.021*h,.83*h,.021*h,0x73563d);
+  const count=pine?24:17;
+  for(let i=0;i<count;i++) {
+    const t=i/count,a=i*2.4, r=h*(pine ? .288*Math.sqrt(t) : .029*(1-t*t));
+    const w=h*(pine ? .135 : .065)*(.77+.44*garden())*(pine ? 1 : 1-.92*t**3);
+    const y=h*(pine ? .957-.105*t+.055*garden() : .22+.773*t);
+    const dx=r*cos(a), dz=r*sin(a);
+    part(bough,foliage,x+dx,y,z+dz,w,pine?w*.59:w*1.87,w,
+      tint(color,.74+.53*garden()),[.17*garden(),a,.19*garden()]);
+    if(pine && i%3===1) {
+      beam([x,h*.52,z],[x+dx,y,z+dz],.015*h,.017*h,0x5f442d,timber);
+      part(bough,foliage,x+dx*1.29,y-.035*h,z+dz*1.29,w*.64,w*.4,w*.67,color,[0,a,.12]);
+    }
+  }
+}
+for (const s of sides) {
+  for (let i=0;i<3;i++) tree(s*(11.73+.22*i),-9.4-3.31*i,8.9+rng()*3.1);
+  tree(s*16.7,-22,15.68,true);
+  tree(s*28.8,7.31,10.4,true);
+  tree(s*11.43,18,8.78);
+}
+
+// Recessed, shuttered openings and timber balconies break up the street fronts.
+const street=createRng("vicus");
+function windowBay(u,y,z,detail) {
+  const shutter=street()>.54;
+  const c=street()>.54 ? 0x6d4937 : 0x494638;
+  box(u,y,z,.86,1.26,.072,pick([dark,0x44332c,0x302722]),plain);
+  box(u,y-.674,z,1.18,.113,.32,limestone,plain);
+  if(!detail) return;
+  box(u,y+.656,z,1.17,.158,.253,buff,plain);
+  box(u,y+.217,z+.054,.81,.054,.067,0x5e4632,plain);
+  box(u,y,z+.065,.045,1.24,.067,0x755740,plain);
+  for(const s of sides) {
+    box(u+s*.465,y,z,.085,1.28,.218,0xbc9c79,plain);
+    if(shutter) box(u+s*.674,y,z+.16,.36,1.18,.064,c,plain,[0,-s*.39,0]);
+  }
+}
+function balcony(y,z,width) {
+  box(0,y,z+.421,width,.147,.947,wood,timber);
+  box(0,y+.84,z+.832,width,.081,.085,dark,timber);
+  const count=Math.ceil(width/.47);
+  for(let i=0;i<=count;i++) {
+    const x=(i/count-.5)*(width-.098);
+    box(x,y+.405,z+.832,.063,.82,.067,wood,timber);
+    if(i%3===0) beam([x,y-.69,z],[x,y-.048,z+.761],.1,.094,dark);
+  }
+}
+function insula(x,z,turn,w,d,h,detail) {
+  local(x,0,z,turn,1,()=>{
+    const c=pick([0xbc9578,0xceb193,0xbea58b,0xe1cbb1,0xb17962,0xd6b694]);
+    const acrossLane=x>45 && x<54 && abs(z)<6;
+    const near=(abs(x)<43 && abs(z)<55) || acrossLane;
+    box(0,h/2,0,w,h,d,c,street()>.4?ashlar:stone);
+    box(0,h-.17,0,w+.28,.24,d+.28,tint(c,.7));
+    roof(0,h,0,w,(.14+.11*street())*w,d+.38,pick([tile,0x914833,0xb56a49,0x925039,0x834432]));
+    if (!detail) return;
+    box(0,.694,0,w+.085,1.42,d+.085,tint(c,.51),ashlar);
+    box(0,h-.39,0,w+.152,.094,d+.152,buff);
+    for(let y=h-3;y>1.4;y-=3) box(0,y,0,w+.144,.113,d+.144,tint(c,1.16),plain);
+    for (let j=0;j<4;j++) {
+      local(0,0,0,j*PI/2,1,()=>{
+        const width=j%2?d:w, depth=j%2?w:d;
+        const count=Math.max(2,floor(width/2.28));
+        const facade=near && ((j===0&&z<0)||(j===1&&x<0)||(j===2&&z>0)||(j===3&&x>0));
+        if(acrossLane && j===2) door(3.05,0,depth*.5+.11,1.6,2.47);
+        for(let y=h-1.52;y>1.5;y-=3) {
+          for(let i=0;i<count;i++) windowBay(width*((i+.5)/count-.5),y,depth*.5,facade);
+          if(facade && y>4 && street()<.30) balcony(y-1.19,depth*.5,width*.87);
+        }
+      });
+    }
+  });
+}
+for(let row=-8;row<=5;row++) for(let col=-8;col<=8;col++) {
+  const x=col*13, z=row*13;
+  if (abs(x)<33 && z>=-39 && z<=39) continue;
+  const detail=abs(x)<59 && abs(z)<70;
+  const entrance=row===0 && abs(col)===3;
+  if (rng()<.135 || entrance) {
+    tree(x,z-(entrance?1.5:0),9+6*rng(),true);
+    tree(x-3,z+(entrance?6.05:2),7+rng()*3);
+  } else {
+    insula(x+rng()-.5,z+rng()-.5,floor(4*rng())*PI/2+(rng()-.5)*.32,
+      8.5+2.72*rng(),9.2+2.31*rng(),5.2+8.7*rng(),detail);
+  }
+}
+for(const s of sides) {
+  for(let i=0;i<6;i++) insula(s*(16.7+i%2*9.97),-24.5-11.3*floor(i/2),0,8.89,9.62,7+rng()*5,true);
+}
+// A broken silhouette beyond the last streets keeps the horizon in the haze.
+for(let i=0;i<30;i++) {
+  const a=TAU*i/30;
+  part(ball,plain,151*cos(a),-6,151*sin(a),32+22*rng(),25+16*rng(),34,0x859184);
+}
+bake();
+
+// Aerial descent, two walking passes, the roof cutaway, then the processional axis.
+// Each key holds eye, target and vertical field of view for one end of the move.
+const wide = [
+  [[39,41,43, 0,2.4,-3.4, 40], [10,26,31, 0,6.1,-8, 45]],
+  [[6.8,1.84,12.8, 15,4.02,4, 48], [5.05,2.48,3.96, 15,4.1,2.4, 47]],
+  [[15.96,2.12,5.95, 23,3.29,2.72, 50], [23.84,2.08,3.04, 26.74,3.64,3, 64]],
+  [[8.1,19.55,24, 19,8.42,4, 37], [18.93,12.34,32.25, 19,8.75,20.45, 38]],
+  [[-9.2,2.17,12.8, .15,8.3,-14, 51], [0,3.78,3.21, 0,9.7,-14, 58]]
+];
+const tall = [
+  [[19,50,57, 0,3,0, 54], [4,36,39, 0,4,-3, 58]],
+  [[3.2,1.68,11.5, 15,3.98,3.65, 56], [4.15,2.21,4.61, 15,3.89,2.53, 56]],
+  [[15.88,1.91,5.62, 23,3.19,2.72, 69], [23.4,1.99,3.07, 26.71,3.45,3, 77]],
+  [[10.2,23.7,30.4, 19,7.9,5, 55], [18.87,15.67,38, 19,8.42,20.4, 58]],
+  [[-6.1,1.67,18.8, 0,7.18,-14, 69], [0,3.07,9.38, 0,8.65,-14, 80]]
+];
+function moveCamera(st,shot,p) {
+  const [a,b]=(st.isPortrait?tall:wide)[shot];
+  const ease = shot===3 ? p+.94*p*(1-p) : .61*p+.39*smoothstep(0,1,p);
+  const arc=sin(PI*ease);
+  // Turn into the vault first, then pass the spring line with the camera level in roll.
+  let [x,y,z,tx,ty,tz,fov]=a.map((v,i)=>{
+    if(shot===2 && (i===0 || i===3)) return lerp(v,b[i],p**1.64);
+    return lerp(v,b[i],ease);
+  });
+  // Bow out around the court, skim the capital line and tilt up into the coffers.
+  if(shot===0) {
+    z+=arc*(st.isPortrait?1.55:3.4);
+    tx+=arc*(st.isPortrait ? .82 : 1.45);
+    ty-=arc*(st.isPortrait ? .78 : 3.44);
+    if(!st.isPortrait) fov+=3.5*arc;
+  } else if(shot===1) {
+    x-=arc*.57;
+    ty+=arc*.24;
+  } else if(shot===2) {
+    ty+=.43*sin(PI*p*p);
+  } else if(shot===4) {
+    x=a[0]*(1-ease)**1.74;
+    y-=.53*arc;
+    z+=1.16*arc;
+  }
+  camera.position.set(x,y,z);
+  camera.lookAt(tx,ty,tz);
+  camera.fov=fov;
+  camera.aspect=st.W/st.H;
+  camera.updateProjectionMatrix();
+  camera.updateMatrixWorld();
+}
+let lastRoof;
+function raiseRoof(shot,sec) {
+  // Reuse a shadow map only when the geometry is identical at the requested time.
+  const time=shot===3?sec:BAR;
+  if (time===lastRoof) return;
+  lastRoof=time;
+  frames.forEach((group,i)=>{
+    const z=-15+i*BAY;
+    const angle=-PI/2*(1-smoothstep(.02+.288*i,.77+.288*i,time));
+    group.rotation.x=angle;
+    group.position.set(0,8.8*(1-cos(angle))+z*sin(angle),z*(1-cos(angle))-8.8*sin(angle));
+  });
+  panels.forEach((group,i)=>{
+    const p=smoothstep(2.32+i*.215,2.99+i*.215,time);
+    group.visible=p>0;
+    group.scale.z=Math.max(.001,p);
+    group.position.z=(-15+i*BAY)*(1-p);
+  });
+  renderer.shadowMap.needsUpdate=true;
+}
+
+const family='"Times New Roman", Georgia, serif';
+function lettering(st,text,x,y,size,alpha,options={}) {
+  st.drawText(text,x,y,{
+    family,size,alpha,weight:700,align:"center",baseline:"middle",
+    color:"#fffdf6",strokeColor:"rgba(15,11,9,.98)",strokeWidth:Math.max(3.4,size*.086),
+    shadowBlur:7,shadowColor:"#120e0a",maxWidth:st.safe.w-42,...options
+  });
+}
+function line(ctx,x,y,u,v) {
+  ctx.beginPath(); ctx.moveTo(x,y); ctx.lineTo(u,v); ctx.stroke();
+}
+function lozenge(ctx,x,y,r) {
+  ctx.beginPath(); ctx.moveTo(x-r,y); ctx.lineTo(x,y-r);
+  ctx.lineTo(x+r,y); ctx.lineTo(x,y+r); ctx.closePath(); ctx.fill();
+}
+// Small inlaid corners leave the skyline and the vanishing point unobstructed.
+function frameMarks(st,alpha) {
+  const {ctx,safe,W,H}=st;
+  ctx.save();
+  ctx.globalAlpha=.68*alpha;
+  ctx.strokeStyle=ctx.fillStyle="#fee0a1";
+  ctx.lineWidth=1.8;
+  ctx.shadowColor="#231309"; ctx.shadowBlur=4;
+  for(const dx of sides) for(const dy of sides) {
+    const x=dx>0?safe.left*.61:W-safe.left*.61, y=dy>0?safe.top*.56:H-(H-safe.bottom)*.49;
+    line(ctx,x+dx*9,y,x+dx*66,y);
+    line(ctx,x,y+dy*9,x,y+dy*40);
+    lozenge(ctx,x,y,3.7);
+    line(ctx,x+dx*10,y+dy*10,x+dx*29,y+dy*10);
+  }
+  ctx.restore();
+}
+function divider(ctx,x,y,span,alpha) {
+  ctx.save();
+  ctx.globalAlpha=alpha;
+  ctx.shadowColor="#36200e"; ctx.shadowBlur=4;
+  ctx.lineWidth=2;
+  ctx.strokeStyle=ctx.fillStyle="#f4d493";
+  for(const s of sides) {
+    line(ctx,x+s*22,y,x+s*span,y);
+    lozenge(ctx,x+s*(span+7),y,3.6);
+    lozenge(ctx,x+s*15,y,2.8);
+  }
+  lozenge(ctx,x,y,8.7);
+  ctx.fillStyle="#704527";
+  lozenge(ctx,x,y,4.1);
+  ctx.restore();
+}
+function project(st,point) {
+  const v=V(...point).project(camera);
+  return [(1+v.x)*st.W*.5,(1-v.y)*st.H*.5];
+}
+// End marks and subdivisions follow the actual perspective, including foreshortening.
+function dimension(st,a,b,meters,alpha) {
+  if(alpha<.001) return;
+  const {ctx,safe}=st;
+  const [x,y]=project(st,a), [u,v]=project(st,b);
+  const len=hypot(u-x,v-y), nx=(v-y)/len, ny=(x-u)/len;
+  const size=st.isPortrait?50:40;
+  ctx.save();
+  ctx.globalAlpha=alpha;
+  ctx.lineCap="round";
+  ctx.shadowColor="rgba(20,12,6,.93)"; ctx.shadowBlur=5;
+  for (const ink of [true,false]) {
+    ctx.strokeStyle=ctx.fillStyle=ink?"#372418":"#ffe2a0";
+    ctx.lineWidth=ink?6.5:2.6;
+    line(ctx,x,y,u,v);
+    for(let j=0;j<=meters;j++) {
+      const [px,py]=project(st,a.map((n,i)=>lerp(n,b[i],j/meters)));
+      const end=j===0||j===meters;
+      const r=end?18:6;
+      line(ctx,px-nx*r,py-ny*r,px+nx*r,py+ny*r);
+      if(end) lozenge(ctx,px,py,ink?9:6);
+    }
+  }
+  ctx.restore();
+  const cx=clamp((x+u)*.5+nx*size*.55,safe.left+84,safe.right-84);
+  const cy=clamp((y+v)*.5-size*1.12,safe.top+size,safe.bottom-290);
+  lettering(st,meters+" m",cx,cy,size,alpha,{role:"dimension",letterSpacing:1.1,strokeWidth:5});
+}
+const headings = [
+  ["Forum & Colonnade","Rebuilding Stone by Stone"],
+  ["The Colonnade","Stone beams span the gaps","between columns."],
+  ["The Barrel Vault","Wedge-shaped stones","transfer the load to the piers."],
+  ["The Timber Roof","A tie beam keeps the rafters","from spreading."],
+  ["The Temple","Fifteen steps lead up","from the square."]
+];
+function title(st,shot,sec) {
+  const {ctx,W,H,safe,isPortrait:p}=st;
+  const first=shot===0;
+  // Let the compass fill the foreground once the opening inscription clears.
+  const fadeOut=first ? smoothstep(2.4,2.79,sec) :
+    shot===4 ? smoothstep(3.68,4.05,sec) : smoothstep(4.32,4.72,sec);
+  const alpha=(first?1:smoothstep(0,.24,sec))*(1-fadeOut);
+  if (alpha<=.001) return;
+  const [heading,...phrases]=headings[shot];
+  const lines=p?phrases:[phrases.join(" ")];
+  const subY=safe.bottom-(p?39:34)-(lines.length-1)*55;
+  const size=first?(p?94:111):(p?79:69);
+  const ruleY=subY-(p?54:48);
+  const headY=ruleY-size*.576;
+  const cx=W/2;
+  ctx.save();
+  const veil=ctx.createLinearGradient(0,headY-size*1.47,0,H);
+  veil.addColorStop(0,"rgba(16,12,10,0)");
+  veil.addColorStop(p ? .49 : .67,"rgba(18,13,11,.64)");
+  veil.addColorStop(1,"rgba(13,10,8,.76)");
+  ctx.globalAlpha=alpha;
+  ctx.fillStyle=veil; ctx.fillRect(0,0,W,H);
+  ctx.restore();
+  divider(ctx,cx,ruleY,first?(p?324:419):224,alpha);
+  lettering(st,heading,cx,headY,size,alpha,{style:"small-caps",letterSpacing:first?2.6:3,role:"title"});
+  lines.forEach((text,i)=>lettering(st,text,cx,subY+55*i,first?50:(p?46:38),alpha,{
+    style:first?"small-caps":"normal",weight:first?700:400,letterSpacing:first?1.7:.24,role:"caption"
+  }));
+}
+function draw(st,shot,sec) {
+  const {ctx,W,H}=st;
+  if(renderer.domElement.width!==W || renderer.domElement.height!==H) renderer.setSize(W,H,false);
+  const sky=ctx.createLinearGradient(0,0,0,H*.65);
+  sky.addColorStop(0,"#739eb9"); sky.addColorStop(.60,"#b9cdd4"); sky.addColorStop(1,"#fff1d2");
+  ctx.fillStyle=sky;ctx.fillRect(0,0,W,H);
+  renderer.render(scene,camera);
+  ctx.drawImage(renderer.domElement,0,0,W,H);
+  const vignette=ctx.createRadialGradient(W*.5,H*.46,Math.min(W,H)*.24,W*.5,H*.46,hypot(W,H)*.54);
+  vignette.addColorStop(0,"rgba(42,23,12,0)");
+  vignette.addColorStop(1,"rgba(39,18,9,.29)");
+  ctx.fillStyle=vignette; ctx.fillRect(0,0,W,H);
+
+  frameMarks(st,shot===4?1-smoothstep(3.68,4.05,sec):1);
+  const show=smoothstep(.38,.79,sec)*(1-smoothstep(3.67,4.22,sec));
+  if(shot===1) dimension(st,[15,5.72,1],[15,5.72,5],BAY,show);
+  if(shot===2) dimension(st,[22.31,SPRING,1.5],[22.31,SPRING,4.5],3,show*(1-smoothstep(1.86,2.32,sec)));
+  if(shot===3) dimension(st,[15,8.84,21.26],[23,8.84,21.26],SPAN,smoothstep(2.84,3.21,sec)*show);
+  title(st,shot,sec);
+}
+
+stage.start((t,st)=>{
+  const shot=Math.min(4,floor(t/BAR));
+  const sec=t-BAR*shot;
+  moveCamera(st,shot,sec/BAR);
+  raiseRoof(shot,sec);
+  draw(st,shot,sec);
+});
+</script>
+</body>
+</html>

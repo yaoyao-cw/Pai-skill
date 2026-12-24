@@ -1,0 +1,54 @@
+{
+  "id": "branch-hardware-3d",
+  "station": "03-ai-tech",
+  "stationTitleEn": "AI Workflows & Tech Reviews",
+  "stationTitleZh": "AI 工作流与科技横评",
+  "order": 39,
+  "titleEn": "3D Microchip & Silicon Cutaway",
+  "titleZh": "三维芯片与硬件剖视",
+  "taglineEn": "Follow a processor from its voltage regulators down to a single conducting channel.",
+  "taglineZh": "从主板供电区推向芯片内部，看晶体管的导电沟道如何形成。",
+  "palette": [
+    "#1E1E1E",
+    "#BEBFBA",
+    "#58615E",
+    "#AAA9A3",
+    "#C77B4E",
+    "#FBEC65",
+    "#30D7F4"
+  ],
+  "bgm": "editorial_pulse",
+  "bestForEn": [
+    "CPU architecture and electronics",
+    "Product teardowns",
+    "Semiconductor explainers"
+  ],
+  "bestForZh": [
+    "处理器架构与电子电路",
+    "消费硬件拆解",
+    "半导体原理科普"
+  ],
+  "demoTitleEn": "Inside a Processor · From Power Delivery to a Single Switch",
+  "demoTitleZh": "拆开处理器 · 从主板供电到一枚晶体管",
+  "duration": 24,
+  "fps": 30,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js",
+    "Instanced components",
+    "Procedural PCB and die textures",
+    "Projected callouts"
+  ],
+  "benchmarkChannel": {
+    "name": "Branch Education",
+    "handle": "@BranchEducation",
+    "url": "https://www.youtube.com/@BranchEducation",
+    "subscribers": 2780000,
+    "subscribersDisplay": "2.78M",
+    "referenceVideo": "https://www.youtube.com/watch?v=16zrEPOsIcI",
+    "referenceTitle": "The Engineering that Runs the Digital World 🛠️⚙️💻 How do CPUs Work?"
+  }
+}

@@ -1,0 +1,69 @@
+{
+  "id": "sports-telestrator",
+  "station": "08-creative-brand",
+  "stationTitleEn": "Cinematic Essays & Visual Craft",
+  "stationTitleZh": "电影感视觉随笔与先锋美学",
+  "order": 132,
+  "titleEn": "3D Sports Tactical Telestrator",
+  "titleZh": "赛场定格战术图解",
+  "taglineEn": "A winger pulls a defender wide. Freeze the play, draw the passing lane and watch the move unfold.",
+  "taglineZh": "边锋拉开防线，定格画出传球线路，再回到实战看空当如何形成。",
+  "palette": [
+    "#2BCE7D",
+    "#128455",
+    "#FFDA59",
+    "#101827",
+    "#F5FF40",
+    "#ED3651",
+    "#FFFEF2"
+  ],
+  "bgm": "minimal_pad",
+  "bestForEn": [
+    "Football & basketball tactical breakdowns",
+    "Competitive strategy & market positioning analogies",
+    "Esports VOD reviews & frame-by-frame playbooks"
+  ],
+  "bestForZh": [
+    "足球与体育赛事战术定格复盘",
+    "商业博弈、错位竞争与战略拆解",
+    "电竞赛事关键团战逐帧画笔精讲"
+  ],
+  "demoTitleEn": "Positional Play",
+  "demoTitleZh": "位置打法",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js perspective camera",
+    "Cel-shaded vector illustration",
+    "Seeded letterpress type",
+    "Freeze-frame telestration",
+    "Projected goal net and ball physics"
+  ],
+  "fps": 30,
+  "benchmarkChannel": {
+    "name": "Tifo Football by The Athletic",
+    "handle": "@Tifo",
+    "url": "https://www.youtube.com/@Tifo",
+    "subscribers": 1830000,
+    "subscribersDisplay": "1.83M",
+    "referenceVideo": "https://www.youtube.com/watch?v=dhmCwI5vAlE",
+    "referenceTitle": "What is Positional Play?"
+  },
+  "darkHorses": [
+    {
+      "name": "DK FALCON",
+      "handle": "@DK_FALCON",
+      "subscribers": 259000,
+      "subscriber_source": "yt-dlp channel/videos or ytsearch metadata",
+      "recent_hit_title": "The ENTIRE History of Football Tactics",
+      "recent_hit_url": "https://www.youtube.com/watch?v=nAsLa3wWypQ",
+      "views": 1684267,
+      "why_code_can_replicate": "Animated tactics history with formation boards—pucks, arrows, and freezes are Canvas/WebGL sprites",
+      "faceless": true,
+      "checked_at": "2026-12-12T16:10:00+08:00"
+    }
+  ]
+}

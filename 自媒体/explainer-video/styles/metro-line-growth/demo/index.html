@@ -1,0 +1,718 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>1900 to 2026: How One Rail Grid Rewired a Megacity</title>
+  <script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import { CatmullRomCurve3, Vector3 } from "three";
+import { ExplainerStage } from "/core/runtime/stage.js";
+import { TAU, clamp, lerp, smoothstep, createRng, noise2D, Easing } from "/core/runtime/motion.js";
+
+const DURATION = 24, FINISH = 22.6, KM_PER_UNIT = 0.027;
+const FONT = '"DIN Alternate", "Arial Narrow", Arial, sans-serif';
+const INK = "#090b10", WATER = "#acc7dd", LAND = "#d6d6d5";
+const BLEED = 272, MAP_W = 1920 + 2*BLEED, MAP_H = 1080 + 2*BLEED;
+const COLORS = {
+  red: "#ed101a", blue: "#113ccb", gold: "#e7ad00", green: "#00823e",
+  violet: "#652868", cyan: "#00a4d5", pink: "#ed1675", orange: "#db6306",
+  navy: "#151849", teal: "#009B87"
+};
+
+// Bay City is a model city. Shared anchors are physical stations, even when
+// opened in different decades. Other coordinate pairs only shape the track.
+const west = [570,461], market = [659,513], central = [793,424], bank = [888,414],
+      east = [985,425], port = [1190,458], junction = [1374,402], hill = [1558,360],
+      south = [786,598], quay = [790,536], library = [792,351], north = [815,250],
+      heights = [604,140], gardens = [656,315], museum = [948,302],
+      island = [965,508], mills = [920,558], opera = [902,505], park = [371,267],
+      union = [1136,636], foundry = [1242,626], crest = [1183,264], arc = [1301,309],
+      ford = [279,494], college = [452,424], stadium = [310,395], lakes = [1518,265],
+      court = [1288,612], ridge = [510,265], plaza = [1266,427], fields = [384,191], docks = [611,543],
+      vale = [992,169], cliffs = [1648,309];
+
+// Each entry is a construction front in film seconds. The first section
+// is already running when the calendar opens on 1900.
+const SECTIONS = [
+  ["red", -1, 0, west,[622,491],market,[700,504],[728,479],[749,470],central,[834,412],bank],
+  ["red", 0, 2.8, bank,[927,397],[950,398],east],
+  ["red", 0.2, 4.3, west,[514,436],college],
+  ["blue", 1.05, 4.5, central,[810,461],[806,489],quay,south,[817,647],[825,700]],
+  ["blue", 1.05, 4.0, central,library,[808,302],north],
+  ["gold", 3.3, 6.8, south,[726,591],[655,563],docks,[586,511],west,[588,387],gardens,[735,280],north],
+  ["gold", 3.3, 7.4, south,[850,589],mills,island,east,[973,360],museum,[893,264],north],
+  ["red", 4.6, 8.2, east,[1030,459],[1110,470],port,[1234,447],plaza,[1320,421],junction],
+  ["green", 5.5, 8.8, bank,[865,383],library,[728,362],gardens,[597,293],ridge,[458,289],[421,283],park],
+  ["green", 5.5, 9.6, bank,[887,456],opera,mills,[978,608],[1036,617],union,foundry],
+  ["blue", 7.5, 10.7, north,[802,218],[752,189],[723,156],[678,147],heights],
+  ["red", 8.3, 11.9, college,[396,449],[346,452],ford,[222,499],[176,481]],
+  ["violet", 9.0, 13.2, junction,[1351,349],arc,[1246,302],crest,[1131,256],[1010,304],museum],
+  ["violet", 9.1, 12.6, junction,[1386,464],[1410,508],[1387,549],court,foundry,[1177,703],[1164,753],[1193,831]],
+  ["cyan", 10.1, 13.9, park,[373,311],[337,343],stadium,[309,444],ford,[245,532],[180,537]],
+  ["cyan", 10.1, 14.8, park,fields,[404,164],[482,117],heights,[662,93],[739,81]],
+  ["green", 11.1, 15.8, foundry,[1315,678],[1374,735],[1410,754],[1461,792],[1502,852],[1576,881]],
+  ["red", 11.7, 15.5, junction,[1443,392],[1490,362],hill,[1625,334],cliffs,[1680,269],[1736,234]],
+  ["violet", 12.8, 15.9, museum,[967,230],vale,[995,132],[1050,69]],
+  ["green", 13.1, 16.3, park,[340,232],[251,214],[198,178],[130,187]],
+  ["pink", 13.6, 17.8, opera,[847,522],quay,[734,565],market,docks,[581,567],[525,556],[486,516],college],
+  ["pink", 13.6, 17.8, opera,island,[1041,531],[1116,512],port,[1211,373],crest,[1197,222],[1305,163],[1344,106],[1414,79]],
+  ["orange", 15.1, 19.6, hill,[1544,428],[1494,492],[1502,546],[1561,633],[1614,660],[1697,653],[1798,708]],
+  ["orange", 15.1, 18.5, hill,[1517,314],lakes,[1563,191],[1556,125],[1611,92],[1678,81]],
+  ["blue", 15.5, 17.4, heights,[579,89],[534,64]],
+  ["red", 16.4, 18.4, [176,481],[122,480],[73,519]],
+  ["navy", 16.9, 20.0, north,[766,236],[711,244],[655,253],[566,218],ridge,[445,228],fields,[276,158],[205,97],[106,88]],
+  ["navy", 16.9, 21.1, north,[857,198],[893,184],[943,172],vale,[1086,168],[1147,196],crest],
+  ["pink", 17.8, 21.3, college,[384,399],stadium,[262,380],[181,378],[131,332],[74,335]],
+  ["teal", 18.0, 22.6, plaza,[1260,494],[1292,562],court,[1315,678],[1318,800],[1355,849],[1377,929],[1430,986]],
+  ["teal", 18.0, 21.8, plaza,[1299,373],arc,[1353,274],[1447,256],lakes,[1598,268],cliffs,[1680,369],[1754,453],[1844,461]],
+  ["green", 19.2, 22.3, [1576,881],[1608,953],[1665,986],[1744,1003]],
+  ["red", 19.5, 22.6, [1736,234],[1782,187],[1846,180]]
+];
+
+// Measure the actual curves once. Split the spacing at every connection so
+// the white centre of a transfer lands on both lines to subpixel precision.
+const visits = new Map(), stations = new Map();
+for (const [, , , ...points] of SECTIONS) {
+  for (const p of points) visits.set(String(p), (visits.get(String(p)) || 0) + 1);
+}
+
+function pointOn(path, d) {
+  let lo = 0, hi = path.length - 1;
+  while (hi > lo + 1) {
+    const mid = (lo + hi) >> 1;
+    if (path[mid].d <= d) lo = mid;
+    else hi = mid;
+  }
+  const a = path[lo], b = path[hi], u = clamp((d - a.d) / (b.d - a.d));
+  return { x: lerp(a.x,b.x,u), y: lerp(a.y,b.y,u), index: lo };
+}
+
+function measure([color, start, end, ...points]) {
+  const curve = new CatmullRomCurve3(points.map(([x,y]) => new Vector3(x,y,0)), false, "centripetal");
+  const path = [], stops = [0];
+  let d = 0;
+  for (let i = 1; i < points.length; i++) {
+    const samples = Math.ceil(curve.points[i-1].distanceTo(curve.points[i]) / 2);
+    for (let k = i === 1 ? 0 : 1; k <= samples; k++) {
+      const {x,y} = curve.getPoint((i-1 + k/samples) / (points.length-1));
+      const prev = path.at(-1);
+      if (prev) d += Math.hypot(x-prev.x, y-prev.y);
+      path.push({x,y,d});
+    }
+    if (i === points.length-1 || visits.get(String(points[i])) > 1) {
+      const from = stops.at(-1);
+      const spacing = path.at(-1).x > 1060 || path.at(-1).x < 510 ? 46 : 36;
+      const n = Math.max(1, Math.round((d-from) / spacing));
+      for (let k = 1; k <= n; k++) stops.push(lerp(from,d,k/n));
+    }
+  }
+  for (const distance of stops) {
+    const {x,y} = pointOn(path,distance), key = Math.round(x) + "," + Math.round(y);
+    if (!stations.has(key)) stations.set(key, {x,y,lines: new Map(), degree: 0});
+    const s = stations.get(key);
+    const time = lerp(start,end,distance/d);
+    if (time < (s.lines.get(color)?.time ?? Infinity)) {
+      const a = pointOn(path, distance-4), b = pointOn(path, distance+4);
+      s.lines.set(color, {color: COLORS[color], time, bearing: Math.atan2(b.y-a.y,b.x-a.x)});
+    }
+    s.degree += distance === 0 || distance === d ? 1 : 2;
+  }
+  return { color: COLORS[color], start, end, path, stops, length: d };
+}
+
+const tracks = SECTIONS.map(measure);
+for (const s of stations.values()) {
+  s.arrivals = [...s.lines.values()].sort((a,b) => a.time-b.time);
+}
+
+function built(track,t) {
+  const {start,end,length,stops} = track;
+  if (t >= end) return length;
+  if (t <= start) return 0;
+  const d = length * (t-start)/(end-start);
+  const i = stops.findIndex(stop => stop > d);
+  const a = stops[i-1], b = stops[i];
+  // A short deceleration on approach, with no dwell or jump in the counter.
+  const u = (d-a)/(b-a);
+  return lerp(a,b,lerp(u, smoothstep(0,1,u), 0.36));
+}
+
+const stage = new ExplainerStage({
+  id: "metro-line-growth", title: document.title, bg: WATER, duration: DURATION, fps: 30,
+  chapters: [
+    {start:0, end:4.6, title:"The waterfront"},
+    {start:4.6, end:9, title:"Under the river"},
+    {start:9, end:13.6, title:"The second bank"},
+    {start:13.6, end:18, title:"Airport link"},
+    {start:18, end:24, title:"One network"}
+  ],
+  events: [
+    {t:0.1, sfx:"data_tick", gain:0.38}, {t:1.05, sfx:"pop", gain:0.5},
+    {t:3.3, sfx:"click", gain:0.43}, {t:5.5, sfx:"pop", gain:0.42},
+    {t:7.4, sfx:"chime", gain:0.26}, {t:9, sfx:"click", gain:0.5},
+    {t:10.1, sfx:"pop", gain:0.38}, {t:13.6, sfx:"click", gain:0.48},
+    {t:15.1, sfx:"pop", gain:0.4}, {t:16.9, sfx:"data_tick", gain:0.38},
+    {t:18, sfx:"pop", gain:0.46}, {t:22.6, sfx:"chime", gain:0.45}
+  ]
+});
+
+// The ink is live vector artwork. Only the stationary survey underneath is
+// rasterised, at twice chart resolution, with bleed beyond the widest frame.
+function paintAtlas() {
+  const canvas = document.createElement("canvas");
+  canvas.width = MAP_W*2;
+  canvas.height = MAP_H*2;
+  const c = canvas.getContext("2d"), rng = createRng("Bay City survey");
+  c.setTransform(2,0,0,2,2*BLEED,2*BLEED);
+  c.fillStyle = LAND;
+  c.fillRect(-BLEED,-BLEED,MAP_W,MAP_H);
+  c.lineJoin = c.lineCap = "round";
+  function fill(path, color) {
+    c.fillStyle = color;
+    c.fill(path);
+  }
+  function line(path, width, color) {
+    c.strokeStyle = color;
+    c.lineWidth = width;
+    c.stroke(path);
+  }
+  function road(path, width) {
+    line(path, width+1.15, "#cccdca");
+    line(path, width, "#f2f1ed");
+  }
+  function patch(x,y,rx,ry,id) {
+    const p = new Path2D();
+    for (let i = 0; i < 93; i++) {
+      const angle = i*TAU/93, dx = Math.cos(angle), dy = Math.sin(angle);
+      const r = 1 + 0.31*noise2D(dx*2,dy*2,id) + 0.09*noise2D(dx*9,dy*9,id);
+      p.lineTo(x+dx*rx*r,y+dy*ry*r);
+    }
+    p.closePath();
+    return p;
+  }
+
+  // Neighbourhoods meet on surveying boundaries. Each owns a street bearing,
+  // block size, courtyard density and a handful of small green squares.
+  const districts = [];
+  for (let j = -1; j < 8; j++) {
+    for (let i = -1; i < 11; i++) {
+      const x = (i + 0.2 + rng()*0.64)*202, y = (j + 0.14 + rng()*0.74)*167;
+      const angle = (rng()-0.5)*1.45;
+      districts.push({x,y,angle});
+    }
+  }
+  for (const centre of districts) {
+    const {x,y,angle} = centre;
+    const xMax = 1920+BLEED, yMax = 1080+BLEED;
+    let corners = [[-BLEED,-BLEED],[xMax,-BLEED],[xMax,yMax],[-BLEED,yMax]];
+    for (const other of districts) {
+      if (centre === other || !corners.length) continue;
+      const dx = other.x-x, dy = other.y-y;
+      const side = ([a,b]) => (a-x-dx/2)*dx + (b-y-dy/2)*dy;
+      const poly = [];
+      corners.forEach((a,i) => {
+        const b = corners[(i+1)%corners.length], u = side(a), v = side(b);
+        if (u <= 0) poly.push(a);
+        if ((u > 0) !== (v > 0)) poly.push([lerp(a[0],b[0],u/(u-v)),lerp(a[1],b[1],u/(u-v))]);
+      });
+      corners = poly;
+    }
+    if (!corners.length) continue;
+    const outline = new Path2D();
+    for (const p of corners) outline.lineTo(...p);
+    outline.closePath();
+    const radius = Math.max(...corners.map(([a,b]) => Math.hypot(a-x,b-y)));
+    c.save();
+    c.clip(outline);
+    c.translate(x,y);
+    c.rotate(angle);
+    const size = 0.85 + rng()*0.54, w = (17 + rng()*8)*size, h = (8 + rng()*6)*size;
+    const base = 209 + Math.floor(8*rng());
+    c.fillStyle = "#e8e8e5";
+    c.fillRect(-radius,-radius,2*radius,2*radius);
+    for (let j = -Math.ceil(radius/h); j <= radius/h; j++) {
+      for (let i = -Math.ceil(radius/w); i <= radius/w; i++) {
+        const u = i*w, v = j*h, a = w-(i%5 ? 1.05 : 2.1), b = h-(j%7 ? 0.95 : 2.3);
+        const tone = base + Math.floor(rng()*9-5);
+        c.fillStyle = rng()<0.03 ? "#c9d3c5" : `rgb(${tone},${tone+1},${tone})`;
+        c.fillRect(u,v,a,b);
+        if (rng() < 0.15) continue;
+        // Offset building footprints and internal alleys.
+        c.fillStyle = "rgba(145,146,145,0.1)";
+        for (let off = 1; off < a-4;) {
+          const span = Math.min(2.6+rng()*6,a-off-0.6);
+          c.fillRect(u+off,v+1.1,span,b*(0.23+rng()*0.21));
+          c.fillRect(u+off,v+b*0.61,span*0.9,b*0.24);
+          off += span + 1;
+        }
+      }
+    }
+    c.restore();
+    line(outline, 1.4, "#eeede9");
+  }
+
+  // Let the blocks dissolve into open land in the foothills.
+  const outskirts = c.createRadialGradient(860,412,250,860,412,1090);
+  outskirts.addColorStop(0,"rgba(215,215,214,0.08)");
+  outskirts.addColorStop(0.65,"rgba(215,215,214,0.35)");
+  outskirts.addColorStop(1,"rgba(215,215,214,0.78)");
+  c.fillStyle = outskirts;
+  c.fillRect(-BLEED,-BLEED,MAP_W,MAP_H);
+
+  // The wooded ridges, reservoirs, botanical gardens and a racetrack.
+  for (const [x,y,w,h] of [[58,90,182,65],[225,655,83,93],[869,32,129,104],
+    [1449,39,133,104],[1790,80,171,55],[1857,303,175,64],[1759,860,135,67],
+    [590,360,46,42],[856,321,33,49],[1341,550,39,61],[1414,212,76,26],
+    [462,182,64,42],[43,411,80,31],[1496,1020,84,57],[329,90,33,50],
+    [-80,596,182,109],[332,-72,201,98],[1644,-122,126,187],[2022,228,155,184],
+    [1958,1043,234,139],[1440,1170,178,149],[601,12,82,36]]) {
+    const shape = patch(x,y,w,h,x);
+    fill(shape, "#c8d4c2");
+    c.save();
+    c.clip(shape);
+    for (let i=0; i<35; i++) {
+      const u = x+w*(rng()*2-1), v = y+h*(rng()*2-1);
+      fill(patch(u,v,w*rng()*0.36,h*rng()*0.42,i), "rgba(145,169,137,0.12)");
+    }
+    for (let i = -3; i <= 3; i++) {
+      line(patch(x+0.7*w,y-0.8*h,w*(1+i*0.19),h*(1+i*0.21),x),0.85,"#d8e1d1");
+    }
+    c.restore();
+  }
+  for (const p of [[410,40,71,23],[883,57,47,39],[1776,848,69,31],[1392,208,27,11],[1900,312,74,22],[864,304,9,18]]) {
+    fill(patch(...p,175),WATER);
+  }
+  c.save();
+  c.translate(288,356);
+  c.rotate(-0.38);
+  c.fillStyle = "#c3d4bf";
+  c.fillRect(-33,-23,66,46);
+  const oval = new Path2D();
+  oval.roundRect(-23,-15,46,30,15);
+  line(oval, 9, "#bdbdb8");
+  line(oval, 6, "#fbfaf5");
+  line(oval, 1.6, "#d7d8d4");
+  c.restore();
+
+  // Arteries cut across the local grids. Finer feeder roads radiate out
+  // from the old centre and break up the rectangular parcels.
+  for (const [x,y,count] of [[793,424,11],[1393,410,12],[358,268,10]]) {
+    for (let i=0; i<count; i++) {
+      const angle = (i+rng()*0.65)*TAU/count;
+      c.save();
+      c.translate(x,y);
+      c.rotate(angle);
+      const dist = 250+rng()*570;
+      const p = new Path2D();
+      p.moveTo(0,0);
+      p.lineTo(125,0);
+      p.bezierCurveTo(215,0,dist*0.72,rng()*132-66,dist,rng()*180-90);
+      road(p,1.2+rng()*0.75);
+      c.restore();
+    }
+  }
+  const arteries = [
+    "M-258 197 L-80 219 C117 271 236 369 351 321 S492 223 594 252 L770 328 Q854 362 922 323 L1178 155 Q1224 123 1381 167 T1720 128 L2206 2",
+    "M-174 -293 L46 -85 L244 125 Q283 158 319 151 L649 86 Q712 73 735 23 L887 -267",
+    "M-254 683 L-61 550 L116 428 C227 365 409 619 548 503 L712 385 C797 311 836 454 949 474 L1222 555 Q1431 603 1577 426 T2010 277",
+    "M179 -82 Q197 94 344 186 T509 376 T658 604 L687 700",
+    "M-266 252 L-81 376 C154 553 228 250 514 420 Q662 516 708 500 L843 465 C970 441 928 279 869 232 S666 193 618 299 L570 419 C546 504 664 627 800 637 Q951 646 982 513 L1017 370",
+    "M659 -84 L855 173 C953 298 986 90 1168 213 S1355 464 1439 394 Q1546 287 1646 398 L2190 960",
+    "M1175 920 C1162 713 1271 782 1336 656 L1515 345 C1591 218 1396 195 1542 -70",
+    "M1097 1298 L1250 1160 C1523 922 1430 830 1610 763 S1861 669 1997 540",
+    "M1116 460 C1216 321 1334 353 1442 463 Q1567 570 1435 642 C1289 726 1198 526 1155 779",
+    "M1720 -80 C1697 197 1658 291 1612 382 Q1540 525 1675 625 L2214 1140"
+  ];
+  for (const s of arteries) road(new Path2D(s),3.25);
+  // Approaches continue the bridges into the arterial system.
+  for (const s of [
+    "M946 -105 L1054 14 L1131 95 L1277 119 L1351 91",
+    "M919 191 L979 261 L1084 314 L1194 302",
+    "M938 346 L1000 379 L1144 422 Q1171 429 1202 412 L1346 330",
+    "M913 540 L981 511 L1162 567 L1264 626",
+    "M696 584 L832 667 L1092 735 Q1142 743 1212 816",
+    "M111 166 L172 266 L229 239 L264 191",
+    "M320 348 L356 405 L404 418 L525 483",
+    "M559 503 L527 545 L522 555",
+    "M802 639 L777 613 L830 555 L920 531"
+  ]) road(new Path2D(s),3.2);
+  for (const [x,y] of [[855,173],[715,386],[344,186],[949,474],[1180,155],[1540,300],[509,376]]) {
+    const p = new Path2D();
+    p.arc(x,y,5.3,0,TAU);
+    fill(p,"#c5d4c1");
+    road(p,2.6);
+  }
+
+  // Tidal estuary. The quays are rectilinear, the upstream banks scalloped.
+  const bay = new Path2D([
+    "M1440 -270 C1404 -174 1283 -182 1280 -90 C1276 -6 1214 12 1189 43 S1197 117 1154 156",
+    "C1129 183 1057 197 1029 224 S997 269 997 298",
+    "C999 341 1057 361 1053 411 L1044 460 Q1040 490 1013 514",
+    "L980 555 L975 574 L944 602 L920 633 L919 661 L891 683",
+    "L875 713 L854 725 L839 718 L832 733 L799 731 L797 719 L780 708",
+    "L759 680 L744 669 L754 656 L733 640 L719 653 L686 636",
+    "L688 624 L619 589 L566 563 L531 557 L504 552 L480 542",
+    "Q441 532 419 546 L396 570 L366 575 L353 585 L321 602",
+    "L298 594 L273 589 L256 597 L233 596 L211 618 L154 606 L130 611",
+    "Q87 624 47 621 L13 646 L-102 661 L-153 583 L-275 552 V1360 H1482 L1423 1210 L1387 1170",
+    "L1364 1066 L1336 1049 L1330 1010 L1286 959 L1227 917",
+    "L1215 893 L1178 884 L1155 850 L1118 843 L1125 824 L1096 797",
+    "L1077 804 L1054 776 L1059 753 L1037 742 L1031 715",
+    "L1052 666 L1042 645 L1051 612 L1082 570 L1098 517",
+    "C1136 455 1126 385 1086 346 S1021 273 1082 239",
+    "C1158 195 1197 212 1227 149 C1254 103 1211 83 1278 41",
+    "Q1338 -6 1340 -90 C1345 -138 1492 -153 1512 -270 Z"
+  ].join(" "));
+  const creek = new Path2D("M-262 -95 L-70 117 Q30 208 134 230 C222 249 174 319 250 324 S363 327 377 380 C403 471 329 499 408 540 L430 570");
+  const canal = new Path2D("M1022 709 Q1167 631 1156 542 C1149 474 1223 505 1328 497 Q1458 484 1514 606 C1575 699 1717 534 1762 547 Q1840 575 1999 467 T2240 321");
+  const fork = new Path2D("M990 662 C911 615 856 647 806 590 S739 563 700 555 C619 539 626 456 579 385");
+  for (const [path,w] of [[creek,10],[canal,13],[fork,9]]) {
+    road(path,w+7);
+    line(path,w+2,"#c6d5d9");
+    line(path,w,WATER);
+  }
+  fill(patch(575,377,12,17,82),WATER);
+  line(bay,13,"#c3c9c7");
+  line(bay,10,"#f3f1ea");
+  line(bay,4,"#c9d1cf");
+  const sea = c.createLinearGradient(1080,320,840,1080);
+  sea.addColorStop(0,"#a8c5dd");
+  sea.addColorStop(0.6,WATER);
+  sea.addColorStop(1,"#a7c2da");
+  fill(bay,sea);
+  c.save();
+  c.clip(bay);
+  line(bay,20,"rgba(218,233,234,0.12)");
+  line(bay,6,"rgba(219,236,237,0.23)");
+  // Breakwaters and ferry slips follow the two industrial shorelines.
+  for (const d of [
+    "M607 572 l-10 31 18 9", "M706 645 l-16 25 -28 -13",
+    "M855 721 l-8 31 -25 3", "M1082 780 l-54 22 -13 -27",
+    "M1224 887 l-40 63 22 14"
+  ]) {
+    const wall = new Path2D(d);
+    line(wall,4.2,"#cbd0cd");
+    line(wall,2.4,"#efeeea");
+  }
+  c.restore();
+  for (const [x,y,w,h] of [[1010,588,10,29],[1198,109,6,25],[907,826,69,22],
+    [978,811,22,12],[931,870,11,9],[760,944,47,21],[816,927,15,10],[1078,1113,62,25]]) {
+    const p = patch(x,y,w,h,x);
+    line(p,6,"#c4d9de");
+    line(p,2,"#eeeee8");
+    fill(p,"#c8d5c3");
+  }
+  for (const [x,y,a,n] of [[636,596,0.41,6],[444,539,0.08,4],[1056,724,1.22,6],[800,724,0,4],[1180,868,0.6,4]]) {
+    c.save();
+    c.translate(x,y);
+    c.rotate(a);
+    for (let i=0; i<n; i++) {
+      const h = 19+rng()*36;
+      c.fillStyle="#efefea";
+      c.fillRect(i*11,-4,6,h);
+      c.fillStyle="#cccfcf";
+      c.fillRect(i*11+1,-3,4,h-3);
+    }
+    c.restore();
+  }
+  for (const s of [
+    "M1154 100 L1262 117","M986 264 L1061 302","M1023 386 L1128 417",
+    "M1004 518 L1136 560","M888 681 L1087 734","M357 406 L402 418",
+    "M1184 461 L1194 514","M1421 494 L1403 542",
+    "M788 602 L814 573","M181 262 L215 246"
+  ]) {
+    const bridge = new Path2D(s);
+    c.save();
+    c.translate(0.6,1.5);
+    line(bridge,7,"rgba(44,73,98,0.22)");
+    c.restore();
+    line(bridge,6.8,"#a5b9ca");
+    line(bridge,5.2,"#fbfbf9");
+    line(bridge,0.95,"#c9ced0");
+    if (s.startsWith("M888")) {
+      for (const u of [0.26,0.74]) {
+        const x = lerp(888,1087,u), y = lerp(681,734,u);
+        c.save();
+        c.translate(x,y);
+        c.rotate(0.26);
+        c.fillStyle="#b9c5c9";
+        c.fillRect(-1.9,-6.8,3.8,13.6);
+        c.fillStyle="#fbfaf7";
+        c.fillRect(-1.6,-5.8,3.2,11.6);
+        c.restore();
+      }
+    }
+  }
+
+  // Twin runways, taxiways and concourses at the end of the airport branch.
+  c.save();
+  c.translate(1800,708);
+  c.rotate(-0.34);
+  c.fillStyle = "#cbd7c6";
+  c.fillRect(-118,-58,257,116);
+  for (const side of [-1,1]) {
+    c.fillStyle = "#b0b6b8";
+    c.fillRect(-107,side*41-3,231,6);
+    c.fillRect(-105,side*32-1,226,2.2);
+    for (let i=-103; i<=120; i+=16) {
+      c.fillStyle = "#f7f7ef";
+      c.fillRect(i,side*41-0.5,8,1);
+      c.fillStyle = "#b7bfc0";
+      c.fillRect(i,side*31-3,2,8);
+    }
+    c.fillStyle = "#d9dad9";
+    c.fillRect(-37,side*16-12,97,24);
+    c.fillStyle = "#f5f4ec";
+    c.fillRect(-25,side*14-2,66,5);
+    for (let i=-25; i<49; i+=12) c.fillRect(i,side*13-6,4,13);
+  }
+  c.restore();
+  c.fillStyle = "rgba(218,218,216,0.12)";
+  c.fillRect(-BLEED,-BLEED,MAP_W,MAP_H);
+  return canvas;
+}
+const atlas = paintAtlas();
+
+function disc(c,x,y,r,fill,stroke,width) {
+  c.beginPath();
+  c.arc(x,y,r,0,TAU);
+  if (fill) { c.fillStyle=fill; c.fill(); }
+  if (stroke) { c.lineWidth=width; c.strokeStyle=stroke; c.stroke(); }
+}
+
+function ring(c,x,y,r,color,age,duration) {
+  if (age < 0 || age >= duration) return;
+  const u = age/duration;
+  c.save();
+  c.globalAlpha = 0.74*(1-u)**2;
+  disc(c,x,y,r*(1.1+2.8*Easing.easeOutQuad(u)),null,color,r*0.35*(1-0.65*u));
+  c.restore();
+}
+
+// Project the key light onto the curved enamel rim. Sample the GGX
+// reflection once, retaining vector edges at every scale.
+const rimLight = Array.from({length:17},(_,i) => {
+  const u = i/16, angle = (1-2*u)*Math.PI/2;
+  const nh = Math.max(0,Math.cos(angle-0.54));
+  const a2 = 0.49**4;
+  const ggx = a2/(Math.PI*(1+(a2-1)*nh*nh)**2);
+  const v = Math.round(7 + 6.5*ggx);
+  return [u,`rgb(${v},${v+1},${v+4})`];
+});
+
+function platform(c,s,scale,radius,half,bearing,portrait) {
+  c.save();
+  c.translate(s.x,s.y);
+  c.scale(scale,scale);
+  c.rotate(bearing);
+  // Keep the light fixed in screen space when the atlas turns.
+  const angle = bearing + (portrait ? Math.PI/2 : 0);
+  const dx = Math.cos(0.93-angle), dy = Math.sin(0.93-angle);
+  const extent = radius + half*Math.abs(dx);
+  const rim = c.createLinearGradient(-dx*extent,-dy*extent,dx*extent,dy*extent);
+  for (const [u,color] of rimLight) rim.addColorStop(u,color);
+  for (const [r,paint] of [[radius,rim],[radius*0.64,"#fff"]]) {
+    c.fillStyle = paint;
+    c.beginPath();
+    c.roundRect(-half-r,-r,2*(half+r),2*r,r);
+    c.fill();
+  }
+  c.restore();
+}
+
+function network(c,t,zoom,portrait) {
+  const unit = zoom ** -0.42, width = 9.15*unit;
+  const fronts = [];
+  let distance = 0, count = 0;
+  c.lineJoin = c.lineCap = "round";
+  for (const route of tracks) {
+    const d = built(route,t);
+    if (!d) continue;
+    distance += d;
+    const tip = pointOn(route.path,d);
+    const path = new Path2D();
+    path.moveTo(route.path[0].x,route.path[0].y);
+    for (let i=1; i<=tip.index; i++) path.lineTo(route.path[i].x,route.path[i].y);
+    path.lineTo(tip.x,tip.y);
+    fronts.push({path,tip,route,d});
+  }
+
+  // Lay all the casings first. Adjacent sections of the same service
+  // should read as a single ribbon, including at old construction seams.
+  c.save();
+  c.translate((portrait ? 1.55 : 0.8)*unit,(portrait ? -0.8 : 1.55)*unit);
+  c.strokeStyle = "rgba(26,41,56,0.24)";
+  c.lineWidth = width+2.4*unit;
+  for (const {path} of fronts) c.stroke(path);
+  c.restore();
+  c.strokeStyle = "rgba(255,255,255,0.88)";
+  c.lineWidth = width+2.2*unit;
+  for (const {path} of fronts) c.stroke(path);
+  c.lineWidth = width;
+  for (const {path,route} of fronts) {
+    c.strokeStyle = route.color;
+    c.stroke(path);
+  }
+  for (const {tip,route,d} of fronts) {
+    if (t >= route.end) continue;
+    const {color,stops} = route;
+    disc(c,tip.x,tip.y,(13+2.8*Math.sin(t*TAU*1.6))*unit,color+"2a");
+    // Hand off to the white station dot instead of stacking two outlines.
+    const gap = Math.min(...stops.map(stop => Math.abs(stop-d)));
+    c.save();
+    c.globalAlpha = smoothstep(7,14,gap/unit);
+    disc(c,tip.x,tip.y,7*unit,color,"#fff",1.8*unit);
+    c.restore();
+  }
+
+  for (const s of stations.values()) {
+    const [first,second,third] = s.arrivals;
+    if (t < first.time) continue;
+    count++;
+    const transfer = second && t >= second.time;
+    const scale = unit*(1+0.24*Math.sin(Math.PI*clamp((t-first.time)/0.2)));
+    if (!transfer && s.degree !== 1) {
+      disc(c,s.x,s.y,4.1*scale,"#fff",first.color,1.65*unit);
+      continue;
+    }
+    if (transfer) {
+      for (const {time,color} of s.arrivals.slice(1)) {
+        ring(c,s.x,s.y,10*unit,color,t-time,1.05);
+        ring(c,s.x,s.y,10*unit,color,t-time-0.22,0.84);
+      }
+    } else {
+      ring(c,s.x,s.y,8*unit,first.color,t-first.time,0.82);
+    }
+    // Elongate shared platforms at shallow crossings and three-line hubs.
+    const triple = third && t >= third.time;
+    const shared = transfer && Math.abs(Math.cos(first.bearing-second.bearing)) > 0.68;
+    const half = triple ? 6 : shared ? 4.3 : 0;
+    platform(c,s,scale,transfer ? 8.7 : 6.8,half,half ? first.bearing : 0,portrait);
+  }
+  return {km:distance*KM_PER_UNIT, count};
+}
+
+// Start over the founding line, follow the crossing, then ease back as
+// suburban branches open. The final small push settles on the complete map.
+function camera(t,st) {
+  const local = smoothstep(-0.3,5.1,t);
+  const crossing = smoothstep(3.6,10.5,t);
+  const regional = smoothstep(8.85,16.1,t);
+  const outer = smoothstep(14.3,21.2,t);
+  const settle = smoothstep(21,23.9,t);
+  const cx = 754 + 53*local + 88*crossing + 49*regional + 16*outer;
+  const cy = 536 - 36*local + 32*smoothstep(11.4,18.8,t);
+  const span = 2.72 - 1.12*local - 0.37*crossing - 0.268*regional - 0.036*outer + 0.014*settle;
+  const {safe,isPortrait:p} = st;
+  const zoom = span * (p ? 1-0.106*smoothstep(1.9,13.65,t) : 1);
+  // Use the centre of the visible safe area, including the Shorts controls.
+  const offset = (st.H-safe.top-safe.bottom)/(2*zoom);
+  return {cx:cx+(p ? offset : 0), cy:cy+(p ? lerp(-11,15,regional) : offset), zoom};
+}
+
+// Print only the stops that orient the viewer during the close survey.
+function labels(st,t,{cx,cy,zoom}) {
+  const p = st.isPortrait;
+  function label(anchor,name,wide,tall,from,to) {
+    const alpha = smoothstep(from,from+0.35,t)*(1-smoothstep(to-0.52,to,t));
+    if (!alpha) return;
+    const [dx,dy,align] = p ? tall : wide;
+    const u = (anchor[0]-cx)*zoom, v = (anchor[1]-cy)*zoom;
+    const x = st.W/2 + (p ? -v : u), y = st.H/2 + (p ? u : v);
+    st.drawText(name,x+dx,y+dy,{
+      family:FONT, size:p ? 37 : 35, weight:700, align, alpha, baseline:"middle",
+      color:"#20252c", strokeColor:"#f2f2ef", strokeWidth:6, role:"station"
+    });
+  }
+  label(west,"West End",[24,-72,"center"],[40,28,"left"],-1,3.6);
+  label(market,"Market",[0,48,"center"],[-42,16,"right"],-1,3.35);
+  label(central,"Central",[-40,-47,"right"],[-42,90,"right"],-1,5.9);
+  label(bank,"Bank",[5,-76,"center"],[45,-41,"left"],-1,4.5);
+  label(port,"Eastport",[-12,-62,"center"],[39,12,"left"],6.55,10.1);
+}
+
+// Keep the two totals anchored when the counter crosses a power of ten.
+function imprint(st,t,{km,count}) {
+  const {ctx:c,safe,isPortrait:p} = st;
+  const span = p ? 406 : 470, k = span/470;
+  const x = safe.left+10, top = p ? safe.top+10 : safe.bottom-346;
+  const progress = clamp((t-0.28)/(FINISH-0.28));
+  const year = Math.floor(1900 + progress*126 + 1e-7);
+  const type = (text,dy,size,role,align="left",width=470) => {
+    const small = role === "network";
+    st.drawText(text,x+(align==="right" ? span : 0),top+dy*k,{
+      family:FONT, weight:700, size:size*k, maxWidth:width*k, align, role,
+      baseline:"middle", color:"#050609", strokeWidth:small ? 0 : size*k*0.021,
+      strokeColor:"#050609", letterSpacing:(role==="year" ? 4.6 : small ? 0 : 1.2)*k,
+      shadowBlur:small ? 3 : 12, shadowColor:"rgba(17,26,37,0.45)"
+    });
+  };
+  c.save();
+  c.shadowOffsetY = 1.5*k;
+  type("BAY CITY METRO",34,68,"title");
+  type(year,161,236,"year");
+  type(km.toFixed(1)+" km",315,44,"network","left",196);
+  type(count+" stations",315,44,"network","right",235);
+  c.restore();
+
+  c.save();
+  c.translate(x+5*k,top+273*k);
+  c.scale(k,k);
+  const length = 460, cursor = length*progress;
+  c.fillStyle = "rgba(19,45,64,0.46)";
+  c.fillRect(0,-1,length,2);
+  for (let i=0; i<=126; i+=2) {
+    const h = i%10 === 0 || i===126 ? 15 : 6;
+    c.fillStyle = i/126 <= progress ? INK : "#617b8e";
+    c.fillRect(length*i/126-1,-h/2,2,h);
+  }
+  c.fillStyle = INK;
+  c.fillRect(0,-2,cursor,4);
+  disc(c,cursor,0,8.4,"white",INK,4);
+  disc(c,200,42,3.6,INK);
+  c.restore();
+}
+
+// Feather the edge of the chart underneath the ink, preserving white stops
+// and the full line colours at the ends of the network.
+function frameMap(st) {
+  const {W,H,ctx:c,isPortrait:p} = st;
+  c.save();
+  c.resetTransform();
+  const x = p ? 231 : 307, y = p ? 252 : 840;
+  const water = c.createRadialGradient(x,y,134,x,y,p ? 390 : 434);
+  water.addColorStop(0,"rgba(172,199,221,0.85)");
+  water.addColorStop(1,"rgba(172,199,221,0)");
+  c.fillStyle = water;
+  c.fillRect(0,0,W,H);
+  c.translate(W/2,H/2);
+  c.scale(W/2,H/2);
+  const shade = c.createRadialGradient(0,0,0.68,0,0,1.43);
+  shade.addColorStop(0,"rgba(19,26,33,0)");
+  shade.addColorStop(0.46,"rgba(19,26,33,0.09)");
+  shade.addColorStop(0.8,"rgba(19,26,33,0.18)");
+  shade.addColorStop(1,"rgba(19,26,33,0.41)");
+  c.fillStyle = shade;
+  c.fillRect(-1,-1,2,2);
+  c.restore();
+}
+
+stage.start((t,st) => {
+  const {W,H,ctx:c} = st;
+  const view = camera(t,st);
+  const {cx,cy,zoom} = view;
+  let stats;
+  st.useCamera({x:cx-W/2,y:cy-H/2,zoom,rotate:st.isPortrait ? Math.PI/2 : 0}, () => {
+    c.drawImage(atlas,-BLEED,-BLEED,MAP_W,MAP_H);
+    frameMap(st);
+    stats = network(c,t,zoom,st.isPortrait);
+  });
+  labels(st,t,view);
+  imprint(st,t,stats);
+});
+</script>
+</body>
+</html>

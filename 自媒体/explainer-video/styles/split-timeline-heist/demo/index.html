@@ -1,0 +1,860 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Ten Seconds Before the Landing</title>
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from "three";
+import { ExplainerStage } from "/core/runtime/stage.js";
+import { clamp, lerp, smoothstep, TAU, createRng, Easing } from "/core/runtime/motion.js";
+import { resolveScene, drawCutTransition } from "/core/runtime/cinema.js";
+
+const cuts = [0, 4, 7.6, 12.8, 14.5, 19, 24];
+const chapters = ["The drop", "Ten seconds earlier", "Two views", "Contact", "The passenger", "Gone"]
+  .map((title,i) => ({title, start:cuts[i], end:cuts[i+1]}));
+const st = new ExplainerStage({
+  id:"split-timeline-heist", title:document.title, duration:24, fps:30, chapters,
+  events:[
+    {t:0.06, sfx:"shutter"}, {t:3.78, sfx:"whoosh"}, {t:4, sfx:"stamp"},
+    {t:7.6, sfx:"click"}, {t:8.4, sfx:"click"},
+    ...[9,10,11,12,13].map(t => ({t,sfx:"data_tick",gain:0.55})),
+    {t:13.07, sfx:"whoosh"}, {t:14, sfx:"sub_drop"}, {t:16.2,sfx:"stamp"},
+    {t:16.75,sfx:"click"}, {t:18.85,sfx:"stamp"}, {t:20.89,sfx:"whoosh"}
+  ]
+});
+st.meta.bgm = "docu_drone";
+st.meta.narration = "He vanished. Ten seconds earlier, a gold car turned into the street. As the window swung open, the driver started to brake. The car stopped just as he landed on the roof. He slipped into the back seat and was never seen again.";
+
+const V = (x,y,z) => new THREE.Vector3(x,y,z);
+const PI = Math.PI, {sin, cos} = Math;
+const scene = new THREE.Scene();
+const camera = new THREE.OrthographicCamera(-1,1,1,-1,0.1,110);
+const renderer = new THREE.WebGLRenderer({antialias:true, alpha:false});
+renderer.setPixelRatio(1);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.NeutralToneMapping;
+renderer.toneMappingExposure = 1.04;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate = false;
+const resize = () => renderer.setSize(st.W,st.H,false);
+st.onResize(resize);
+resize();
+
+// A photographic light tent. The high white slits travel across the enamel,
+// chrome and smoked glass as the camera rounds the car.
+function lightTent() {
+  const w=512, h=256, pixels=new Uint16Array(w*h*4);
+  const half=THREE.DataUtils.toHalfFloat;
+  for(let j=0; j<h; ++j) for(let i=0; i<w; ++i) {
+    const u=i/w, v=j/h, k=4*(j*w+i);
+    const strip = v>.62 && v<.68 && u>.12 && u<.48;
+    const skylight = v>.8 && v<.97;
+    const card = v>.37 && v<.77 && (Math.abs(u-.81)<.038 || Math.abs(u-.53)<.01);
+    const l=strip ? 6.2 : skylight ? 2.3 : card ? 4.8 : v<.48 ? .12 : v<.57 ? .026 : .42;
+    pixels[k]=half(l*.96); pixels[k+1]=half(l); pixels[k+2]=half(l*1.08); pixels[k+3]=half(1);
+  }
+  const env=new THREE.DataTexture(pixels,w,h,THREE.RGBAFormat,THREE.HalfFloatType);
+  env.mapping=THREE.EquirectangularReflectionMapping;
+  env.needsUpdate=true;
+  return env;
+}
+scene.environment=lightTent();
+scene.environmentIntensity=.32;
+scene.background=new THREE.Color(0xc2b8a7);
+const key=new THREE.DirectionalLight(0xfff2de,2.93);
+key.castShadow=true;
+key.shadow.mapSize.set(2048,2048);
+Object.assign(key.shadow.camera,{left:-7,right:7,top:7,bottom:-7,near:1,far:36});
+key.shadow.camera.updateProjectionMatrix();
+key.shadow.normalBias=.009;
+key.shadow.bias=-.00016;
+const edge=new THREE.DirectionalLight(0xe1f0ff,1.82);
+edge.position.set(4,2.9,-6);
+scene.add(key,key.target,edge,new THREE.HemisphereLight(0xf6f8ff,0xa89e98,.56));
+
+function group(parent,x=0,y=0,z=0) {
+  const g=new THREE.Group();
+  parent.add(g);
+  g.position.set(x,y,z);
+  return g;
+}
+function mat(color,roughness=.78,metalness=0,props={}) {
+  return new THREE.MeshStandardMaterial({color,roughness,metalness,...props});
+}
+function part(parent,geo,m,x=0,y=0,z=0) {
+  const a=new THREE.Mesh(geo,m);
+  a.position.set(x,y,z);
+  a.castShadow=a.receiveShadow=true;
+  parent.add(a);
+  return a;
+}
+const unit=new THREE.BoxGeometry();
+const roundBoxes=new Map();
+function box(p,m,x,y,z,w,h,d,r=0) {
+  if(!r) {
+    const a=part(p,unit,m,x,y,z);
+    a.scale.set(w,h,d);
+    return a;
+  }
+  const id=[w,h,d,r].join();
+  if(!roundBoxes.has(id)) {
+    // Clamp a subdivided shell to the inner box, then offset along its normals.
+    const geo=new THREE.BoxGeometry(2,2,2,5,5,5);
+    const {position,normal}=geo.attributes, point=V(), n=V();
+    const inner=V(w/2-r,h/2-r,d/2-r);
+    for(let i=0;i<position.count;i++) {
+      point.fromBufferAttribute(position,i);
+      n.copy(point).clampScalar(-.2,.2);
+      n.subVectors(point,n).normalize();
+      point.clampScalar(-.2,.2).multiplyScalar(5).multiply(inner).addScaledVector(n,r);
+      position.setXYZ(i,...point);
+      normal.setXYZ(i,...n);
+    }
+    roundBoxes.set(id,geo);
+  }
+  return part(p,roundBoxes.get(id),m,x,y,z);
+}
+function cylinder(p,m,x,y,z,r,len,axis="y",count=32) {
+  const a=part(p,new THREE.CylinderGeometry(r,r,len,count),m,x,y,z);
+  if(axis==="z") a.rotation.x=PI/2;
+  if(axis==="x") a.rotation.z=PI/2;
+  return a;
+}
+function plate(p,m,outline,depth,x,y,z,r=.008) {
+  const shape=new THREE.Shape(outline.map(([a,b])=>new THREE.Vector2(a,b)));
+  return part(p,new THREE.ExtrudeGeometry(shape,{
+    depth,bevelEnabled:r>0,bevelThickness:r,bevelSize:r,bevelSegments:3
+  }),m,x,y,z-depth/2);
+}
+function bar(p,m,a,b,r) {
+  const d=b.clone().sub(a);
+  const o=cylinder(p,m,...a.clone().lerp(b,.5),r,d.length(),"y",12);
+  o.quaternion.setFromUnitVectors(V(0,1,0),d.normalize());
+  return o;
+}
+
+// Soft occlusion painted into the contact planes complements the cast shadows.
+const quad=new THREE.PlaneGeometry();
+function shade(p,x,y,z,w,h,opacity,wall=false,spread=2) {
+  const tex=document.createElement("canvas");
+  tex.width=tex.height=96;
+  const c=tex.getContext("2d"), pix=c.createImageData(96,96);
+  for(let i=0;i<96*96;i++) {
+    const a=Math.abs((i%96-47.5)/48), b=Math.abs((Math.floor(i/96)-47.5)/48);
+    pix.data[i*4+3]=255*(1-smoothstep(.05,1,a**spread))*(1-smoothstep(.05,1,b**spread));
+  }
+  c.putImageData(pix,0,0);
+  const map=new THREE.CanvasTexture(tex);
+  const o=part(p,quad,new THREE.MeshBasicMaterial({map,transparent:true,opacity,depthWrite:false}),x,y,z);
+  o.scale.set(w,h,1);
+  if(!wall) o.rotation.x=-PI/2;
+  o.castShadow=o.receiveShadow=false;
+  return o;
+}
+// A low-amplitude, repeating mineral surface catches the raking key.
+const surface=document.createElement("canvas");
+surface.width=surface.height=256;
+const paintCtx=surface.getContext("2d"), noise=paintCtx.createImageData(256,256);
+const rand=createRng(731);
+for(let i=0;i<noise.data.length;i+=4) {
+  const value=rand()>.978?62:110+rand()*45;
+  noise.data.set([value,value,value,255],i);
+}
+paintCtx.putImageData(noise,0,0);
+function relief(x,y) {
+  const tex=new THREE.CanvasTexture(surface);
+  tex.wrapS=tex.wrapT=THREE.RepeatWrapping;
+  tex.repeat.set(x,y);
+  return tex;
+}
+const stone=mat(0xc9bfac), trim=mat(0xeee3cc), bevel=mat(0xaa9f89);
+const street=mat(0x908b81), iron=mat(0x494846,.43,.46);
+const voidMat=mat(0x101d22), glass=mat(0x282630,.26,.19);
+const plaster=mat(0xc9bfac,.92,0,{bumpMap:relief(19,2.5),bumpScale:.008});
+street.bumpMap=relief(27,15);
+street.bumpScale=.018;
+const wall=group(scene);
+const sill=4.52;
+box(wall,street,0,-.14,10,90,.28,50);
+box(wall,plaster,0,sill/2,-.4,80,sill,.8);
+box(wall,plaster,0,11.76,-.4,80,9.52,.8);
+for(const s of [-1,1]) box(wall,plaster,s*20.54,5.76,-.4,38.92,2.48,.8);
+box(wall,voidMat,0,5.76,-1.12,2.8,2.7,.13);
+box(wall,voidMat,0,sill-.06,-.85,2.2,.12,.5);
+// The dark returns let the figure emerge from the depth of the room.
+for(const s of [-1,1]) box(wall,voidMat,s*1.059,5.73,-.546,.046,2.42,1.056);
+shade(wall,0,.106,.11,75,.95,.65);
+shade(wall,0,.24,.005,75,.98,.35,true);
+shade(wall,0,.004,1.4,75,.64,.48);
+for(let i=-24;i<=24;i++) {
+  box(wall,bevel,i*1.38,.024,.75,1.375,.15,1.49,.014);
+  box(wall,trim,i*1.38,.05,1.42,1.373,.116,.19,.012);
+}
+// Thin recessed catches of light on the stone courses between bays.
+for(const y of [1.49,5.94,7.45]) {
+  for(const s of [-1,1]) {
+    box(wall,bevel,s*5.91,y,.001,8.1,.017,.009);
+    box(wall,stone,s*5.91,y-.018,.004,8.1,.013,.015);
+  }
+}
+for(const [y,d,h] of [[.28,.12,.35],[.49,.16,.06],[2.49,.045,.06],[2.67,.07,.08],
+  [2.76,.044,.08],[3.78,.055,.045],[3.89,.09,.095],[7.57,.14,.15],[7.7,.24,.09]]) {
+  box(wall,y<.4?bevel:stone,0,y,0,75,h,d*2);
+  shade(wall,0,y-h*.5,.003,75,.13,.24,true);
+}
+for(let i=-5;i<=5;i++) {
+  if(Math.abs(i)===1) continue;
+  const x=i*5.86;
+  box(wall,stone,x,2.07,.048,3.72,3.19,.108);
+  box(wall,bevel,x,1.44,.11,1.82,1.94,.02);
+  box(wall,stone,x,1.423,.126,1.758,1.9,.022);
+  for(const s of [-1,1]) {
+    box(wall,stone,x+s*1.78,3.91,.1,.23,7.55,.17);
+    for(const y of [.54,2.61,3.76,7.22]) box(wall,trim,x+s*1.78,y,.14,.35,.151,.23,.015);
+  }
+  const pipe=x+2.17;
+  cylinder(wall,iron,pipe,8.15,.309,.068,15.9);
+  shade(wall,pipe+.01,7.8,.006,.42,18,.34,true);
+  for(const y of [.34,1.86,4.18,6.66,8.7,11.1]) {
+    cylinder(wall,iron,pipe,y,.309,.09,.096);
+    cylinder(wall,iron,pipe,y+.045,.309,.096,.019);
+    box(wall,iron,pipe,y,.151,.22,.067,.302);
+  }
+  cylinder(wall,iron,pipe,.176,.309,.103,.154);
+  box(wall,iron,pipe,.102,.391,.46,.009,.5);
+  for(let j=-3;j<=3;j++) box(wall,voidMat,pipe+.053*j,.108,.393,.032,.008,.403);
+}
+
+// The arched surround stays fixed while the entire glazed sash pivots out.
+function arch(r) {
+  return Array.from({length:33},(_,i)=>[r*cos(i*PI/32),1.45+r*sin(i*PI/32)]);
+}
+function windowBay() {
+  const w=group(wall,0,sill,.035);
+  for(const s of [-1,1]) {
+    const arc=arch(1.04).slice(16).map(([a,b])=>[s*Math.abs(a),b]);
+    const corner=[[s*1.08,2.51],[0,2.51],...arc];
+    plate(w,stone,corner,.12,0,0,-.096,0);
+    box(w,trim,s*1.17,.715,.057,.25,1.46,.31,.014);
+    box(w,bevel,s*1.05,.715,.04,.06,1.46,.22);
+    box(w,trim,s*1.19,1.44,.08,.37,.13,.37,.018);
+    shade(w,s*1.29,.81,-.03,.44,1.96,.22,true);
+  }
+  for(const [r,b,z,m] of [[1.04,1.29,.06,trim],[1.007,1.08,.175,bevel],[1.27,1.34,.16,trim]]) {
+    plate(w,m,[...arch(r),...arch(b).reverse()],.23,0,0,z);
+  }
+  // Individual wedge stones follow the curve without breaking the inner lip.
+  const wedge=(r,t)=>[r*cos(t),1.45+r*sin(t)];
+  for(let j=0;j<11;j++) {
+    const a=j*PI/11+.009,b=(j+1)*PI/11-.009;
+    plate(w,trim,[wedge(1.083,a),wedge(1.26,a),wedge(1.26,b),wedge(1.083,b)],.066,0,0,.176,.006);
+  }
+  plate(w,trim,[[-.09,2.41],[.09,2.41],[.16,2.86],[-.16,2.86]],.34,0,0,.171);
+  box(w,trim,0,-.072,.106,2.99,.144,.774,.021);
+  box(w,bevel,0,-.154,.129,2.84,.038,.583,.008);
+  box(w,stone,0,-.22,.075,2.72,.16,.37,.02);
+  shade(w,0,-.29,-.032,3.73,.84,.48,true);
+  const hinge=group(w,-.976,.03,.213), frame=group(hinge,.976);
+  plate(frame,glass,[[-.96,0],[.96,0],...arch(.96)],.063,0,0,0);
+  plate(frame,trim,[...arch(.922),...arch(1).reverse()],.119,0,0,0);
+  for(const i of [-1,0,1]) box(frame,trim,i*.96,i===0?1.2:.73,0,.081,i===0?2.4:1.46,.143,.007);
+  for(const y of [.027,.75,1.45]) box(frame,trim,0,y,0,1.98,.084,.14,.008);
+  for(const y of [.18,1.22]) {
+    cylinder(hinge,iron,0,y,0,.05,.23);
+    for(const s of [-1,1]) cylinder(hinge,iron,0,y+s*.093,0,.059,.025);
+  }
+  for(const s of [-1,1]) {
+    box(frame,iron,.96,.758,s*.079,.069,.216,.027,.011);
+    cylinder(frame,iron,.96,.757,s*.108,.03,.072,"z");
+    box(frame,iron,.883,.757,s*.146,.191,.04,.037,.016);
+  }
+  return hinge;
+}
+const sash=windowBay();
+
+// Compact 1970s saloon. X follows the street, +Z faces the pavement camera.
+const paint=mat(0xefb76d,.24,.36);
+const ivory=mat(0xffe7b4,.22,.26), chrome=mat(0xe5e6e1,.18,.88);
+const tyre=mat(0x17161a,.83), rubber=mat(0x242025,.54), cabin=mat(0x221b18,.92);
+const autoGlass=mat(0x111d29,.22,.27,{side:THREE.DoubleSide});
+// Reflect long breaks in the opposite cornice. Anchor these to the street so
+// the bands sweep across the panes as either the sedan or the camera moves.
+autoGlass.onBeforeCompile=shader=>{
+  shader.vertexShader="varying vec3 streetPoint;\n"+shader.vertexShader.replace(
+    "#include <worldpos_vertex>",
+    "streetPoint = (modelMatrix * vec4(transformed, 1.0)).xyz;"
+    +"\n#include <worldpos_vertex>");
+  shader.fragmentShader="varying vec3 streetPoint;\n"+shader.fragmentShader.replace(
+    "#include <emissivemap_fragment>",`
+    #include <emissivemap_fragment>
+    vec3 sight = inverseTransformDirection(vec3(0.,0.,1.),viewMatrix);
+    float h = smoothstep(.90,1.46,streetPoint.y);
+    float bay = streetPoint.x + .54*streetPoint.z - .6*h - 3.5*sight.x;
+    float gap = abs(fract(bay*.24)-.5);
+    float bands = 1.-smoothstep(.035,.074,gap);
+    bands += .65*(1.-smoothstep(.004,.015,abs(gap-.091)));
+    totalEmissiveRadiance += vec3(.53,.71,.90)*(.021*h + bands*(.013+.04*h));
+  `);
+};
+const lamp=mat(0xffedd6,.21,.15,{emissive:0xffdb99,emissiveIntensity:.35});
+const brake=mat(0x950f05,.3,.24,{emissive:0xff1403});
+const signal=mat(0xf59125,.26,.16);
+const car=group(scene,0,0,2.61), body=group(car);
+shade(car,0,.009,0,5.95,2.99,.44,false,1.45);
+shade(car,0,.011,0,4.82,2.08,.77,false,3);
+const wheels=[];
+for(const s of [-1,1]) for(const x of [-1.45,1.45]) {
+  const wheel=group(car,x,.328,.792*s);
+  wheels.push(wheel);
+  shade(car,x,.016,.8*s,1.08,.57,.84);
+  cylinder(wheel,tyre,0,0,0,.327,.214,"z",48);
+  for(const [r,t,d,m] of [[.287,.041,.084,tyre],[.255,.006,.108,rubber],[.209,.018,.112,chrome],
+    [.164,.009,.118,iron],[.117,.01,.128,chrome]]) {
+    part(wheel,new THREE.TorusGeometry(r,t,8,48),m,0,0,d*s);
+  }
+  cylinder(wheel,iron,0,0,s*.109,.204,.024,"z");
+  cylinder(wheel,chrome,0,0,s*.126,.146,.03,"z");
+  cylinder(wheel,iron,0,0,s*.144,.067,.012,"z");
+  cylinder(wheel,chrome,0,0,s*.153,.043,.012,"z");
+  for(let j=0;j<5;j++) {
+    const a=TAU*j/5;
+    cylinder(wheel,iron,.095*cos(a),.095*sin(a),s*.148,.014,.018,"z",6);
+  }
+  for(let i=0;i<10;i++) {
+    const a=TAU*i/10;
+    cylinder(wheel,rubber,.174*cos(a),.174*sin(a),.124*s,.019,.009,"z",10);
+  }
+}
+box(body,rubber,0,.436,0,4.197,.23,1.31,.09);
+// Leave the rear passenger aperture open all the way down to the sill.
+box(body,cabin,-.811,.591,0,.543,.153,1.36,.068);
+box(body,cabin,-1.102,.885,0,.164,.689,1.429,.075).rotation.z=.137;
+box(body,cabin,-.555,.862,-.728,1.08,.61,.08,.028);
+for(const s of [-1,1]) {
+  box(body,cabin,.063,.945,s*.384,.146,.659,.616,.061).rotation.z=.1;
+  box(body,cabin,.034,1.291,s*.384,.136,.15,.355,.061);
+}
+box(body,paint,1.602,.735,0,1.1,.347,1.766,.074);
+box(body,paint,-1.803,.735,0,.725,.347,1.766,.065);
+box(body,paint,.88,.802,0,1.852,.181,1.767,.063);
+box(body,paint,-1.491,.802,0,.765,.181,1.767,.063);
+box(body,ivory,-.285,1.46,0,1.972,.108,1.46,.052);
+box(body,chrome,-.285,1.423,0,2.02,.04,1.48,.018);
+box(body,paint,-.285,1.441,0,1.99,.043,1.487,.02);
+for(const s of [-1,1]) {
+  const f=s>0;
+  const end=f?1.21:-1.76, top=f ? .68:-1.26;
+  const slope=box(body,autoGlass,(top+end)/2,1.16,0,Math.hypot(end-top,.512),.054,1.495,.024);
+  slope.rotation.z=-s*Math.atan2(.512,Math.abs(end-top));
+  for(const d of [-1,1]) {
+    bar(body,paint,V(end,.892,.809*d),V(top,1.434,.716*d),.048);
+    bar(body,chrome,V(end,.896,.771*d),V(top,1.439,.687*d),.014);
+  }
+  box(body,chrome,2.163*s,.441,0,.158,.155,1.84,.056);
+  box(body,tyre,2.246*s,.445,0,.022,.059,1.637,.01);
+  box(body,rubber,2.167*s,.687,0,.035,.253,1.592,.013);
+  box(body,chrome,2.219*s,.552,0,.036,.12,.428,.011);
+  box(body,voidMat,2.239*s,.552,0,.009,.102,.392);
+  for(const q of [-1,1]) cylinder(body,chrome,s*2.246,.576,q*.169,.008,.009,"x",8);
+  for(const d of [-1,1]) {
+    box(body,iron,s*2.204,.424,d*.49,.118,.22,.064,.024);
+    if(f) {
+      cylinder(body,chrome,2.192,.708,d*.687,.127,.072,"x");
+      cylinder(body,lamp,2.233,.708,d*.687,.097,.022,"x");
+      for(let j=-2;j<=2;j++) {
+        const rib=Math.sqrt(.097**2-(j*.033)**2);
+        bar(body,lamp,V(2.245,.708-rib,d*.687+j*.033),V(2.245,.708+rib,d*.687+j*.033),.006);
+      }
+      box(body,signal,2.157,.72,d*.829,.041,.142,.063,.017);
+      box(body,chrome,1.632,.909,d*.546,.89,.012,.016);
+      box(body,ivory,1.63,.91,d*.556,.89,.014,.015);
+    } else {
+      box(body,chrome,-2.188,.681,d*.648,.059,.25,.373,.026);
+      box(body,brake,-2.223,.685,d*.648,.029,.19,.329,.012);
+      box(body,lamp,-2.24,.681,d*.548,.01,.153,.051);
+      box(body,signal,-2.24,.681,d*.771,.01,.153,.052);
+      for(const k of [-1,1]) box(body,rubber,-2.242,.681,d*.659+k*.085,.012,.173,.013);
+    }
+  }
+}
+for(let i=-12;i<=12;i++) box(body,chrome,2.191,.693,i*.042,.022,.214,.013);
+box(body,chrome,2.206,.696,0,.021,.018,1.11);
+cylinder(body,chrome,2.226,.693,0,.062,.017,"x");
+cylinder(body,iron,2.236,.693,0,.041,.008,"x");
+// Two parked blades with separate, splayed arms on the windscreen.
+for(const s of [-1,1]) {
+  const z=.322*s;
+  cylinder(body,chrome,1.258,.921,z-.127,.025,.034);
+  bar(body,rubber,V(1.258,.94,z-.127),V(1.165,1.016,z+.025),.013);
+  bar(body,iron,V(1.183,.998,z-.24),V(1.143,1.034,z+.24),.012);
+}
+const rearDoor=group(body,-.075,0,.883);
+for(const s of [-1,1]) {
+  const z=.885*s;
+  for(const d of [-1,1]) {
+    const rim=Array.from({length:25},(_,i)=>[1.45+.36*cos(i*PI/24),.337+.36*sin(i*PI/24)]);
+    const edgeX=d>0?2.124:2.135;
+    const outline=[[.985,.342],[edgeX,.342],[edgeX,.833],[.985,.876]];
+    outline.splice(1,0,...rim.reverse());
+    plate(body,paint,outline.map(([x,y])=>[x*d,y]),.091,0,0,z-.053*s,.016);
+    const lip=part(body,new THREE.TorusGeometry(.361,.013,8,36,PI),chrome,d*1.45,.337,z+.011*s);
+    lip.castShadow=false;
+    box(body,chrome,d*1.555,.766,z+.01*s,1.14,.024,.024);
+    box(body,ivory,d*1.54,.867,z,1.11,.025,.023);
+  }
+  box(body,tyre,.502,.626,z*.958,1.078,.527,.041);
+  box(body,chrome,0,.324,z,2.15,.052,.034);
+  // Deep inset panes, pillars and quarter lights follow the door leaves.
+  function sidePane(p,points,offset) {
+    const verts=points.map(([x,y])=>V(x-offset,y,s*(.813-.176*(y-.88))-(p===body?0:.883)));
+    const geo=new THREE.BufferGeometry().setFromPoints(verts);
+    geo.setIndex([0,1,2,0,2,3]);
+    geo.computeVertexNormals();
+    part(p,geo,autoGlass);
+    verts.forEach((v,i)=>{
+      const b=verts[(i+1)%4];
+      bar(p,paint,v,b,.043);
+      const trim=V(0,0,s*.042);
+      bar(p,chrome,v.clone().add(trim),b.clone().add(trim),.011);
+    });
+  }
+  sidePane(body,[[-1.709,.921],[-1.119,.921],[-1.119,1.395],[-1.261,1.395]],0);
+  for(const rear of [true,false]) {
+    const p=rear && s>0 ? rearDoor : body, dx=p===body?0:-.075;
+    const x=(rear?-.586:.49)-dx, Z=p===body?z:0;
+    box(p,paint,x,.615,Z-.031*s,1.055,.541,.079,.028);
+    box(p,chrome,x,.763,Z+.014*s,1.056,.021,.021);
+    box(p,ivory,x,.879,Z,1.052,.028,.032);
+    box(p,chrome,x-.315,.814,Z+.029*s,.169,.029,.04,.012);
+    sidePane(p,rear?[[-1.065,.921],[-.084,.921],[-.084,1.395],[-1.065,1.395]]:
+      [[-.005,.921],[1.127,.921],[.658,1.395],[-.005,1.395]],dx);
+  }
+  bar(body,chrome,V(.806,.917,z),V(.757,1.024,z+s*.091),.018);
+  box(body,chrome,.748,1.046,z+s*.11,.071,.105,.166,.031);
+  box(body,autoGlass,.712,1.046,z+s*.11,.006,.078,.128,.003);
+}
+const roofShade=shade(body,-.17,1.517,0,1.05,.81,.2,false,1.12);
+const footprints=[-1,1].map(()=>shade(body,0,1.519,0,.39,.51,.7,false,1.16));
+
+// The figure is a single orange silhouette at street scale. Tailored volumes,
+// cuffs, hands, soles and collar give the closer angle a readable pose.
+const orange=mat(0xff5805,.32,.04,{emissive:0xff3900});
+const folds=mat(0xcd3904,.48,.02,{emissive:0xff3300});
+// A narrow warm kick along the lit silhouette, fading with the costume
+// inside the car. The view direction is constant for an orthographic lens.
+for(const cloth of [orange,folds]) {
+  cloth.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace("#include <emissivemap_fragment>",`
+      #include <emissivemap_fragment>
+      float grazing = 1.0-clamp(normal.z,0.,1.);
+      float kicker = smoothstep(-.32,.86,dot(normal,vec3(-.48,.88,0.)));
+      float rolloff = pow(grazing,2.35);
+      totalEmissiveRadiance += diffuseColor.r * (.12 + 1.6*kicker) * rolloff
+        * mix(vec3(1.,.24,.018),vec3(1.65,1.32,.91),rolloff);
+    `);
+  };
+}
+const figure=group(scene), torso=group(figure);
+const sphere=new THREE.SphereGeometry(1,24,16);
+function oval(p,m,x,y,z,w,h,d) {
+  const a=part(p,sphere,m,x,y,z);
+  a.scale.set(w,h,d);
+  return a;
+}
+function tailored(p,m,profile,zScale=1) {
+  const geo=new THREE.LatheGeometry(profile.map(([height,radius])=>new THREE.Vector2(radius,height)),24);
+  const mesh=part(p,geo,m);
+  mesh.scale.z=zScale;
+  return mesh;
+}
+tailored(torso,orange,[[-.09,0],[-.073,.14],[-.022,.182],[.073,.183],[.095,.164],
+  [.134,.178],[.172,.168],[.318,.209],[.43,.232],[.485,.215],[.545,.116],[.55,0]],.674);
+// Folded collar, waist ribbing and pocket seams read as clothing in close-up.
+oval(torso,folds,0,.515,-.061,.169,.102,.149);
+oval(torso,orange,0,.532,-.074,.164,.099,.139);
+tailored(torso,folds,[[.066,.182],[.077,.19],[.106,.187],[.115,.175]],.69);
+for(const s of [-1,1]) {
+  bar(torso,folds,V(s*.132,.174,.082),V(s*.08,.255,.116),.007);
+  bar(torso,orange,V(s*.052,.51,.119),V(s*.067,.39,.147),.006);
+}
+cylinder(torso,orange,0,.583,0,.083,.149);
+const head=group(torso,0,.602,.019);
+tailored(head,orange,[[-.017,0],[0,.076],[.066,.1],[.144,.106],[.195,.091],[.232,.055],[.243,0]],1.13);
+oval(head,orange,0,.054,.037,.086,.068,.089);
+for(const s of [-1,1]) oval(head,orange,.101*s,.1,0,.015,.034,.022);
+const up=V(0,1,0);
+function limb(r1,r2) {
+  const g=group(figure);
+  tailored(g,orange,[[-.022,0],[0,r1*.86],[.16,r1],[.48,r1*.96],[.8,r2*1.12],[.85,r2],
+    [.91,r2*1.1],[1,r2],[1.02,0]]);
+  return (a,b) => {
+    const dir=b.clone().sub(a);
+    g.position.copy(a);
+    g.scale.y=dir.length();
+    g.quaternion.setFromUnitVectors(up,dir.normalize());
+  };
+}
+const rig=[-1,1].map(s=>{
+  const shoulder=oval(figure,orange,0,0,0,.093,.098,.092);
+  const elbow=oval(figure,orange,0,0,0,.069,.073,.068);
+  const hand=group(figure);
+  cylinder(hand,folds,0,-.012,0,.053,.04,"y",16);
+  oval(hand,orange,0,.046,0,.044,.063,.034);
+  oval(hand,orange,-s*.044,.055,.012,.019,.043,.019);
+  for(let k=0;k<4;k++) oval(hand,orange,(k-1.5)*.02,.101,.008,.012,.047-.005*Math.abs(k-1),.022);
+  const knee=oval(figure,orange,0,0,0,.092,.089,.094);
+  const boot=group(figure);
+  box(boot,folds,0,-.07,.041,.136,.04,.282,.019);
+  oval(boot,orange,0,-.023,.039,.067,.059,.142);
+  oval(boot,orange,0,.014,-.018,.059,.078,.075);
+  cylinder(boot,folds,0,.052,-.008,.065,.032,"y",16);
+  return {s,shoulder,elbow,hand,knee,boot,arm:limb(.09,.066),sleeve:limb(.071,.045),
+    thigh:limb(.116,.091),calf:limb(.09,.061)};
+});
+const groundShade=shade(scene,0,.022,0,1.2,.87,.64,false,1.13);
+const takeoff=13.13, impact=14, roof=1.514;
+const ramp=(t,a,b)=>clamp((t-a)/(b-a));
+function choreography(t) {
+  // Insert a short slice of the jump in extreme slow motion before the rewind.
+  const time=t<4?lerp(13.68,13.85,.68*t/4+.32*smoothstep(0,4,t)):t;
+  const ease=(a,b)=>smoothstep(a,b,time);
+  const jump=ramp(time,takeoff,impact), down=ramp(time,15.45,16.2);
+  const load=ease(12.22,12.89)-ease(12.89,takeoff);
+  const hit=ease(14,14.17)-ease(14.17,14.96);
+  const step=ease(15.1,15.32)-ease(15.32,15.45);
+  const land=ease(16.2,16.34)-ease(16.34,16.68);
+  const enter=ease(17.41,18.43), duck=ease(16.99,17.68);
+  const climb=ease(9.32,12.22), brace=ease(10.21,11.52)*(1-ease(12.69,13.12));
+  const balance=ease(13.91,14.23)-ease(14.23,15.46);
+  const turn=ease(14.34,15.37), stride=ease(14.72,15.43);
+  const board=ease(16.86,17.79), seated=ease(17.93,18.44);
+  const curl=sin(PI*jump), hop=sin(PI*down);
+  const bend=load*.59+hit+step*.44+land*.69;
+  const carX=-.39*Math.max(0,14-time)**1.62 + .92*Math.max(0,time-19)**2;
+  const suspension=-.049*hit+.012*sin((time-14)*22)*ease(14,14.14)*(1-ease(14.14,14.71));
+  car.position.x=carX;
+  body.position.y=suspension;
+  wheels.forEach(w=>w.rotation.z=-carX/.328);
+  brake.emissiveIntensity=.08+1.23*(ease(10.35,10.53)-ease(18.8,19.1));
+  rearDoor.rotation.y=1.27*(ease(16.69,17.36)-ease(18.37,18.86));
+  sash.rotation.y=-1.82*ease(8.35,10.54);
+  // At each endpoint the shoe soles meet the support. The hips carry
+  // a ballistic arc between supports and compress on each impact.
+  const floor=lerp(lerp(sill,roof,jump*jump),0,down*down)+suspension;
+  const lift=.46*jump*(1-jump)+1.21*down*(1-down);
+  const x=lerp(.305,.042,jump)-.19*stride-1.149*down+.641*board-.11*seated;
+  const z=lerp(-.62,.282,climb)+2.328*jump+.216*stride+1.246*down-1.13*enter;
+  const hipY=floor+.902+lift-.397*bend-.204*duck-.063*balance;
+  figure.position.set(x,hipY,z);
+  figure.rotation.y=.18+.31*jump-.74*turn-.19*down-2.68*ease(16.22,16.88)-1.51*seated;
+  figure.visible=time>=8.48 && time<18.86;
+  const inside=ease(17.73,18.43), lit=(.18+.82*ease(8.97,10.58))*(1-.97*inside);
+  orange.emissiveIntensity=.29*lit;
+  folds.emissiveIntensity=.13*lit;
+  orange.color.setHex(0xff5805).multiplyScalar(.09+.91*lit);
+  folds.color.setHex(0xcd3904).multiplyScalar(.09+.91*lit);
+  torso.rotation.x=.057+.11*curl+.8*bend+.3*hop+.84*duck+.29*brace+.18*balance;
+  torso.rotation.z=-.18*curl+.11*hop-.092*brace+.127*balance;
+  torso.rotation.y=.21*brace-.25*curl-.23*balance;
+  head.rotation.x=.12+.11*curl-.37*bend+.22*brace+.24*turn*(1-down)-.29*duck;
+  head.rotation.y=-.73*brace+.23*curl-.42*balance-.25*hop;
+  torso.updateMatrix();
+  const catchFall=ease(13.73,13.99)-ease(13.99,14.2);
+  const spread=clamp(1.34*curl+.87*hop+.59*bend+.56*balance+.71*catchFall);
+  const tread=ramp(time,9.32,12.22)*TAU;
+  const local=point=>point.sub(figure.position).applyAxisAngle(up,-figure.rotation.y);
+  for(const {s,shoulder,elbow,hand,knee,boot,arm,sleeve,thigh,calf} of rig) {
+    const a=V(.208*s,.449,0).applyMatrix4(torso.matrix);
+    const b=a.clone().add(V(s*(.069+.249*spread),-.312+(.395-.08*s)*spread,
+      .067*spread-.098*load-.108*s*sin(tread)-s*.135*balance));
+    const c=b.clone().add(V(s*(.042+.18*spread),-.26+(.19-.101*s)*spread,
+      .114+.063*spread-.057*s*sin(tread)-.09*s*curl));
+    c.sub(b).setLength(.277);
+    b.sub(a).setLength(.318).add(a);
+    c.add(b);
+    if(s>0 && brace>0) {
+      c.lerp(local(V(.89,5.69,.33)),brace);
+      b.lerp(c.clone().lerp(a,.5).add(V(-.038,-.174,-.102)),brace);
+    }
+    if(s<0 && time>16.5 && time<17.32) {
+      // Reach the moving handle with a bent elbow and release as the door swings wide.
+      const grip=ease(16.51,16.78)*(1-ease(17.04,17.32));
+      const handle=V(-.901,.814,.029).applyAxisAngle(up,rearDoor.rotation.y)
+        .add(V(-.075,0,3.493));
+      const reach=local(handle).sub(a), d=Math.min(reach.length(),.692);
+      const axis=reach.normalize(), pole=V(-.72,-.39,-.42);
+      pole.addScaledVector(axis,-axis.dot(pole)).normalize();
+      const along=(d*d+.318**2-.38**2)/(2*d);
+      const joint=a.clone().addScaledVector(axis,along)
+        .addScaledVector(pole,Math.sqrt(Math.max(0,.318**2-along**2)));
+      b.lerp(joint,grip);
+      c.lerp(joint.clone().lerp(a.clone().addScaledVector(axis,d),.277/.38),grip);
+    }
+    c.z+=.09*duck;
+    shoulder.position.copy(a); elbow.position.copy(b); hand.position.copy(c);
+    hand.quaternion.setFromUnitVectors(up,c.clone().sub(b).normalize());
+    arm(a,b); sleeve(b,c);
+    const hip=V(s*.099,0,0);
+    const ankle=V(s*(.135+.093*bend+.121*curl),-.812+.397*bend+(.21+.104*s)*curl+.112*Math.max(0,s*sin(tread))+
+      (.24-.12*s)*hop+.204*duck+.063*balance, .095*s+.183*s*sin(tread)+(.19*s+.066)*curl+.08*s*hop);
+    ankle.y+=.098*Math.max(0,s*sin(stride*TAU));
+    ankle.z+=.106*s*sin(stride*TAU);
+    if(time>16.86) {
+      // Plant the outside foot while the first shoe clears the rocker panel.
+      const over=s>0?ease(17.27,17.82):ease(17.73,18.21);
+      const plant=s<0?ease(16.86,17.29):ease(17.27,17.65);
+      ankle.x+=.641*(board-plant);
+      ankle.y+=.469*over+.088*sin(PI*over)+(s<0 ? .103*sin(PI*plant):0);
+      ankle.z+=.62*over-1.13*enter+.51*seated;
+      ankle.z=lerp(ankle.z,.426,seated);
+    }
+    // Two equal-length links intersect on a circle. Choose the forward knee.
+    const axis=ankle.clone().sub(hip), distance=axis.length();
+    axis.normalize();
+    const pole=V(s*.25,0,1);
+    pole.addScaledVector(axis,-axis.dot(pole)).normalize();
+    const joint=hip.clone().lerp(ankle,.5).addScaledVector(pole,Math.sqrt(Math.max(0,.422**2-distance**2/4)));
+    knee.position.copy(joint);
+    boot.position.copy(ankle);
+    boot.rotation.x=(.422-.185*s)*curl+.31*hop;
+    boot.rotation.y=.12*s;
+    thigh(hip,joint); calf(joint,ankle);
+  }
+  const contact=ease(13.86,14)*(1-ease(15.45,15.68));
+  roofShade.position.x=clamp(x-carX,-.78,.19);
+  roofShade.position.z=clamp(z-2.61,-.29,.29);
+  roofShade.material.opacity=.22*contact;
+  rig.forEach(({boot},i)=>{
+    const foot=boot.position.clone().applyAxisAngle(up,figure.rotation.y).add(figure.position);
+    const shadow=footprints[i];
+    shadow.position.x=clamp(foot.x-carX,-1,.46);
+    shadow.position.z=clamp(foot.z-2.61,-.43,.43);
+    shadow.rotation.set(-PI/2,0,figure.rotation.y);
+    shadow.material.opacity=.73*contact*(1-smoothstep(.09,.29,foot.y-roof-suspension));
+  });
+  groundShade.position.set(x,.021,z);
+  groundShade.material.opacity=.58*ease(15.78,16.2)*(1-ease(17.65,18.24));
+  // Both halves sample one shadow map. Keep its frustum over both subjects
+  // during the split, then leave it on the window when the car drives off.
+  const lightX=t>=20.9 ? 0 : t>=7.6 && t<12.8 ? carX*.5 : carX;
+  key.target.position.set(lightX,2.75,1);
+  key.position.set(lightX-6.2,13.75,11);
+  renderer.shadowMap.needsUpdate=true;
+}
+
+// Composite each viewport directly onto the native Stage canvas. Pixel
+// anchors shift the lens without turning the verticals into converging lines.
+const {ctx}=st;
+function view(rect,focus,az,el,span,ax=.5,ay=.5) {
+  const [x,y,w,h]=rect, height=span*h/w;
+  camera.left=-span*ax; camera.right=span*(1-ax);
+  camera.top=height*ay; camera.bottom=height*(ay-1);
+  camera.position.copy(focus).addScaledVector(V(sin(az)*cos(el),sin(el),cos(az)*cos(el)),42);
+  camera.lookAt(focus);
+  camera.updateProjectionMatrix();
+  camera.updateMatrixWorld();
+  renderer.setViewport(x,st.H-y-h,w,h);
+  renderer.setScissor(x,st.H-y-h,w,h);
+  renderer.setScissorTest(true);
+  renderer.render(scene,camera);
+  ctx.drawImage(renderer.domElement,x,y,w,h,x,y,w,h);
+
+  function project(point) {
+    const ndc=point.clone().project(camera);
+    return [x+(1+ndc.x)*w/2,y+(1-ndc.y)*h/2];
+  }
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x,y,w,h);
+  ctx.clip();
+  ctx.translate(x+w/2,y+h/2);
+  ctx.scale(w/2,h/2);
+  const vignette=ctx.createRadialGradient(-.12,-.14,.20,0,0,1.48);
+  vignette.addColorStop(0,"rgba(24,18,12,0)");
+  vignette.addColorStop(.53,"rgba(23,19,15,.095)");
+  vignette.addColorStop(1,"rgba(19,16,13,.65)");
+  ctx.fillStyle=vignette;
+  ctx.fillRect(-1,-1,2,2);
+  ctx.restore();
+  const person=project(figure.position.clone().add(V(0,.28,0)));
+  if(figure.visible) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(x,y,w,h);
+    ctx.clip();
+    const r=w/span*1.23;
+    const glow=ctx.createRadialGradient(...person,0,...person,r);
+    glow.addColorStop(0,"rgba(255,99,7,.52)");
+    glow.addColorStop(.49,"rgba(255,77,0,.24)");
+    glow.addColorStop(1,"rgba(255,48,0,0)");
+    const t=st.currentTime;
+    ctx.globalAlpha=t<4 ? 1 : smoothstep(9,10.55,t)*(1-smoothstep(17.42,18.13,t));
+    ctx.globalCompositeOperation="screen";
+    ctx.fillStyle=glow;
+    ctx.fillRect(person[0]-r,person[1]-r,r*2,r*2);
+    ctx.restore();
+  }
+  return {person,window:project(V(0,5.48,.08)),scale:w/span};
+}
+const grain=document.createElement("canvas");
+grain.width=grain.height=256;
+const gc=grain.getContext("2d"), img=gc.createImageData(256,256), rng=createRng(263);
+for(let i=0;i<img.data.length;i+=4) {
+  img.data[i]=img.data[i+1]=img.data[i+2]=255*rng();
+  img.data[i+3]=8;
+}
+gc.putImageData(img,0,0);
+const stock=ctx.createPattern(grain,"repeat");
+const red="#f32809", family='"Arial Black", "Avenir Next", Arial, sans-serif';
+
+// Measure once at the intended weight. Both lines share the same point
+// size, with square red overhangs cut to the actual advance of each line.
+function headline(lines,x,y,width,alpha=1) {
+  ctx.save();
+  ctx.globalAlpha=alpha;
+  ctx.font="900 100px "+family;
+  const longest=Math.max(...lines.map(s=>ctx.measureText(s).width));
+  const size=Math.min(st.isPortrait?126:122,100*width/(longest+37));
+  const line=size*1.036;
+  ctx.font="900 "+size.toFixed(1)+"px "+family;
+  const cap=ctx.measureText("H").actualBoundingBoxAscent || size*.72;
+  const widths=lines.map(s=>ctx.measureText(s).width+size*.34);
+  ctx.fillStyle=red;
+  widths.forEach((w,i)=>ctx.fillRect(x-w/2,y+i*line,w,line+1));
+  lines.forEach((s,i)=>st.drawText(s,x,y+(i+.5)*line+cap/2,{
+    align:"center",size,weight:900,family,role:"headline",color:"#ffffff",
+    strokeColor:"#ffffff",strokeWidth:size*.029
+  }));
+  ctx.restore();
+  return {x,y,step:line,widths};
+}
+function arrow(block,point,offset,alpha) {
+  const p=st.isPortrait;
+  const [x,y]=point, tipX=x+offset, tipY=y+(p?46:68);
+  const sx=p?block.x+block.widths[0]*.36:block.x-block.widths[1]*.5-32;
+  const sy=block.y+block.step+(p?27:23);
+  const cx=p?st.safe.right+12:sx-(sx-tipX)*.40;
+  const cy=p?tipY-14:Math.max(sy,tipY)+97;
+  const dir=Math.atan2(tipY-cy,tipX-cx);
+  ctx.save();
+  ctx.globalAlpha=alpha;
+  ctx.strokeStyle="#fff";
+  ctx.lineWidth=p?18:20;
+  ctx.lineJoin=ctx.lineCap="round";
+  ctx.beginPath();
+  ctx.moveTo(sx,sy);
+  if(p) ctx.bezierCurveTo(st.safe.right,sy+(tipY-sy)*.32,cx,cy,tipX,tipY);
+  else ctx.quadraticCurveTo(cx,cy,tipX,tipY);
+  ctx.stroke();
+  ctx.translate(tipX,tipY);
+  ctx.rotate(dir);
+  ctx.beginPath();
+  ctx.moveTo(-61,-35);
+  ctx.quadraticCurveTo(-33,-11,0,0);
+  ctx.quadraticCurveTo(-29,8,-58,36);
+  ctx.stroke();
+  ctx.restore();
+}
+function countdown(t,x,y) {
+  const ticks=Math.ceil(Math.max(0,14-t)*10-1e-6);
+  const size=st.isPortrait?78:83;
+  const number=String(Math.floor(ticks/10)).padStart(2,"0")+"."+ticks%10;
+  const w=size*3.68,h=size*1.18;
+  ctx.fillStyle=t<14?"#1e1a17":red;
+  ctx.fillRect(x-w/2,y-h/2,w,h);
+  ctx.fillStyle=red;
+  ctx.fillRect(x-w/2,y+h/2-8,w*(1-ticks/100),8);
+  st.drawText(number,x,y+size*.343,{role:"clock",size,weight:900,align:"center",
+    family:'"Menlo", "Consolas", monospace',maxWidth:w-29,color:"#fff"});
+}
+function cover(frame,progress,ending=false) {
+  const {isPortrait:p,safe:s,W,H}=st;
+  const t=st.currentTime;
+  const travel=.46*progress+.54*smoothstep(0,1,progress);
+  const az=lerp(.621,.846,travel), el=lerp(.608,.493,travel);
+  const push=ending?smoothstep(20.9,23.06,t):0;
+  // On the return, let the car outrun the lens before craning to the sill.
+  const focus=V(ending?2.21:0,.75,2.61).lerp(V(0,5.48,.08),push);
+  const height=ending?(p ? .69:.683):(p ? .765:.795);
+  const shot=view(frame,focus,az,el,
+    lerp(p?7.34-.29*travel:16.43-.75*travel,p?5.8+.72*travel:11.22+1.26*travel,push),
+    lerp(p ? .412:.343,p ? .493:.304,push),lerp(height,p ? .5:.467,push));
+  const a=ending?smoothstep(22.36,22.72,t):1-smoothstep(3.54,3.96,t);
+  const w=p?s.w-36:s.w*.49;
+  const title=headline(["NEVER SEEN","AGAIN"],p?W/2:s.right-w/2-3,p?s.top+10:H*.332,w,a);
+  arrow(title,ending?shot.window:shot.person,(ending?1.34:1.03)*shot.scale,a);
+}
+
+st.start(t=>{
+  choreography(t);
+  const {W,H,isPortrait:p,safe:s}=st;
+  const full=[0,0,W,H], carFocus=V(car.position.x,.75,car.position.z);
+  const {index,progress:u}=resolveScene(t,chapters);
+  ctx.fillStyle="#f4ecdd";
+  ctx.fillRect(0,0,W,H);
+  switch(index) {
+    case 0:
+      cover(full,u);
+      break;
+    case 1: {
+      const track=.38*u+.62*Easing.easeOutQuad(u);
+      view(full,carFocus,lerp(1.06,.36,track),lerp(.193,.554,track),
+        p?5.47+.42*track:8.06+1.29*track,
+        p ? .468+.052*u:.299+.055*u,p ? .587:.585+.034*u);
+      const w=p?s.w-46:s.w*.421;
+      headline(["10 SECONDS","EARLIER"],p?W/2:s.right-w/2-5,
+        (p?s.top+68:H*.245)+27*(1-Easing.easeOutCubic(u*9)),w);
+      break;
+    }
+    case 2: {
+      const split=p?H/2:W/2, border=5;
+      const top=p?[0,0,W,split-border]:[0,0,split-border,H];
+      const street=p?[0,split+border,W,split-border]:[split+border,0,split-border,H];
+      const open=smoothstep(8.34,10.74,t), brakeIn=smoothstep(10.4,12.8,t);
+      view(top,V(-.1-.15*open,5.6-.12*brakeIn,.19),.41-.36*open-.19*u,.137+.132*u,
+        lerp(5.46,4.38,.53*u+.47*brakeIn),.519,p ? .54:.55);
+      view(street,carFocus,-.77+.58*u,lerp(.318,.87,u),lerp(5.99,5.31,u),
+        .477+.028*brakeIn,p ? .467:.545);
+      countdown(t,W/2,p?H/2:s.top+61);
+      break;
+    }
+    case 3: {
+      const fall=smoothstep(13.24,14.14,t);
+      const jolt=sin((t-14)*37)*smoothstep(14,14.05,t)*(1-smoothstep(14,14.43,t));
+      const target=V(-.18,lerp(3.51,1.88,fall)+.056*jolt,lerp(1.48,2.39,fall));
+      view(full,target,.365+.31*u,.275+.286*fall,
+        p?lerp(6.73,5.82,fall):lerp(15.34,9.32,fall),p ? .509:.448,p ? .49:.453);
+      countdown(t,p?s.left+154:s.right-170,p?s.top+73:s.top+61);
+      break;
+    }
+    case 4: {
+      const drop=smoothstep(15.38,16.34,t);
+      const handoff=smoothstep(16.31,18.56,t);
+      const focus=V(lerp(-.39,-.84,drop),lerp(1.64,1.04,drop),lerp(2.63,3.22,drop));
+      view(full,focus,.42-.63*drop-.23*u-.21*handoff,.47-.23*drop-.086*handoff,
+        p?6.21+.34*drop:8.19-.94*drop-.67*handoff,lerp(.49,.435,drop),p ? .524:.48);
+      break;
+    }
+    case 5:
+      if(t<20.9) {
+        const pan=ramp(t,19,20.9);
+        view(full,carFocus,-.52-.58*pan,.156+.61*pan*pan,
+          p?5.63+.74*pan:6.9+2.6*pan,
+          (p ? .487:.442)+(p ? .058:.145)*pan*pan,p ? .563:.537);
+      } else {
+        cover(full,1-ramp(t,20.9,24),true);
+      }
+      break;
+  }
+  ctx.fillStyle=stock;
+  ctx.fillRect(0,0,W,H);
+  drawCutTransition(st,t,[4],"flash",{window:.146,color:"#fff6e5"});
+});
+</script>
+</body>
+</html>

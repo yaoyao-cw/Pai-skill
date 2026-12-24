@@ -1,0 +1,54 @@
+{
+  "id": "finance-diorama-3d",
+  "order": 78,
+  "station": "05-finance-maps",
+  "stationTitleEn": "Business, Money & Global Maps",
+  "stationTitleZh": "商业拆解、财富逻辑与全球地图",
+  "titleEn": "Stylized Finance History Diorama",
+  "titleZh": "财经历史立体微缩场景与股市叙事",
+  "taglineEn": "Follow a bank receipt from a moonlit deal to a boardroom reckoning in Bombay.",
+  "taglineZh": "从孟买交易大厅到深夜签约，再到董事会质询，追踪一张银行回执。",
+  "demoTitleEn": "Bombay, 1992 · The Bank Receipt",
+  "demoTitleZh": "孟买，1992 · 一张银行回执",
+  "palette": [
+    "#19191F",
+    "#1C2335",
+    "#614136",
+    "#AB7954",
+    "#F9F2D9",
+    "#45635D",
+    "#C95356"
+  ],
+  "bestForEn": [
+    "Stock market history",
+    "Banking investigations",
+    "Financial biographies"
+  ],
+  "bestForZh": [
+    "股市历史",
+    "银行调查",
+    "财经人物传记"
+  ],
+  "tech": [
+    "Multiplane cel animation",
+    "Three.js perspective projection",
+    "Engraved securities",
+    "Practical lighting"
+  ],
+  "duration": 24,
+  "fps": 30,
+  "bgm": "editorial_pulse",
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "benchmarkChannel": {
+    "name": "DOK.io",
+    "handle": "@DOK_io",
+    "url": "https://www.youtube.com/@DOK_io",
+    "subscribers": 9740,
+    "subscribersDisplay": "10K",
+    "referenceVideo": "https://www.youtube.com/watch?v=zay8CuiBUQ8",
+    "referenceTitle": "The Story Behind India's Biggest Stock Market Scam | Scam 1992 Explain | 2D Animation"
+  }
+}

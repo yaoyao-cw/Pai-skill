@@ -1,0 +1,52 @@
+{
+  "id": "aviation-design-chronicle",
+  "station": "04-documentary",
+  "stationTitleEn": "Investigations, Scams & True Crime",
+  "stationTitleZh": "起底调查、塌房与真实悬案",
+  "order": 49,
+  "titleEn": "Cinematic 3D Aviation Cutaway",
+  "titleZh": "电影级三维航空器纪实",
+  "taglineEn": "Orbit a polar airliner, peel back its silver skin and trace the route that shaped its wings.",
+  "taglineZh": "环绕极地客机，剖开银色机身，再从航线图看懂机翼为何加长。",
+  "palette": [
+    "#141426",
+    "#144555",
+    "#77CEC7",
+    "#F6FBF3",
+    "#FFC662",
+    "#CD502B"
+  ],
+  "bgm": "docu_drone",
+  "demoTitleEn": "Aurora • Over the North Pole",
+  "demoTitleZh": "极光号飞越北极",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js lofted airframe and exposed cabin ribs",
+    "Procedural metal skin, ice ridges and layered cloud fields",
+    "Orthographic wing comparison and polar route projection",
+    "Time-driven perspective camera and Canvas compositing"
+  ],
+  "bestForEn": [
+    "Airliner design histories",
+    "Engineering cutaways",
+    "Polar route documentaries"
+  ],
+  "bestForZh": [
+    "民航机型演变",
+    "工程结构剖视",
+    "极地航线纪录片"
+  ],
+  "benchmarkChannel": {
+    "name": "Mustard",
+    "handle": "@MustardChannel",
+    "url": "https://www.youtube.com/@MustardChannel",
+    "subscribers": 2400000,
+    "subscribersDisplay": "2.4M",
+    "referenceVideo": "https://www.youtube.com/watch?v=8AbtCE-sePc",
+    "referenceTitle": "What Happened To The Nautilus?"
+  }
+}

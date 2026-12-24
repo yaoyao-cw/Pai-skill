@@ -1,0 +1,747 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How Many Million-Dollar Cubes Make a Billion?</title>
+  <script type="importmap">{"imports":{"three":"../../vendor/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from "three";
+import { ExplainerStage } from "../../runtime/stage.js";
+import { createPhysicalWorld, PhysicalMaterials } from "../../runtime/physical-world.js";
+import { clamp, lerp, smoothstep, createRng, TAU } from "../../runtime/motion.js";
+
+const shots = [
+  { start: 0,    title: "$1 BILLION",   note: "HOW MANY CUBES?", lot: 3 },
+  { start: 3.2,  title: "$1 MILLION",   note: "1 CUBE",          lot: 0 },
+  { start: 6.8,  title: "$10 MILLION",  note: "10 CUBES",        lot: 1 },
+  { start: 10.1, title: "$100 MILLION", note: "100 CUBES",       lot: 2 },
+  { start: 13.8, title: "$1 BILLION",   note: "40 CUBES PER FLOOR",    lot: 3 },
+  { start: 18.6, title: "$1 BILLION",   note: "1,000 CUBES",     lot: 3 }
+];
+const st = new ExplainerStage({
+  id: "wealth-scale-skyscraper", title: document.title, duration: 24, fps: 30,
+  bg: "#040710", chapters: shots.map(({ start, title }) => ({ start, title })),
+  events: [
+    { t: 0, sfx: "impact" }, { t: 3.08, sfx: "whoosh" }, { t: 6.8, sfx: "click" },
+    { t: 8.65, sfx: "stomp" }, { t: 10.04, sfx: "whoosh" }, { t: 12.4, sfx: "stomp" },
+    { t: 13.8, sfx: "riser" }, { t: 17.55, sfx: "impact" }, { t: 18.6, sfx: "chime" }
+  ]
+});
+st.meta.bgm = "editorial_pulse";
+st.meta.narration = "How many cubes make a billion? Each cube stands for a million dollars. " +
+  "Ten cubes make ten million. A hundred make a hundred million. " +
+  "Now stack forty on each floor. Twenty-five floors take a thousand cubes. One billion dollars.";
+st.minimalHud = new URLSearchParams(location.search).get("hud") !== "1";
+const ctx = st.ctx;
+const V = THREE.Vector3;
+const world = createPhysicalWorld("noir-maquette", { floor: false, fogDensity: 0, shadowSpan: 23 });
+const { camera, scene, renderer, sun, rim, hemi } = world;
+camera.near = 0.035;
+// A front key and a grazing blue backlight separate the two vertical faces.
+sun.color.set(0xffedd2);
+sun.position.set(-9, 36, 37);
+sun.target.position.set(0, 6, -3);
+scene.add(sun.target);
+sun.shadow.normalBias = 0.007;
+sun.shadow.bias = -0.00012;
+sun.shadow.camera.far = 110;
+sun.shadow.camera.updateProjectionMatrix();
+rim.position.set(-21, 11, -36);
+rim.color.set(0x87caff);
+hemi.color.set(0xbcd8ff);
+hemi.groundColor.set(0x584e55);
+
+function surface(w, h) {
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  return canvas.getContext("2d");
+}
+function texture(g) {
+  const map = new THREE.CanvasTexture(g.canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+  return map;
+}
+function gradient(g, h, stops) {
+  const fill = g.createLinearGradient(0, 0, 0, h);
+  for (const [p, c] of stops) fill.addColorStop(p, c);
+  return fill;
+}
+// Broad banks of reflected light keep the machined edges readable at city scale.
+const studio = surface(512, 256);
+studio.fillStyle = gradient(studio, 256, [
+  [0, "#f1faff"], [.25, "#82aeff"], [.41, "#fffdf0"], [.465, "#13203c"],
+  [.54, "#2f425e"], [.61, "#fff4c2"], [.75, "#4a3f45"], [1, "#191c28"]
+]);
+studio.fillRect(0, 0, 512, 256);
+for (const x of [12, 124, 264, 362]) {
+  studio.fillStyle = "#fff9ed";
+  studio.fillRect(x, 38, 46, 111);
+  studio.fillStyle = "#121b2b";
+  studio.fillRect(x + 46, 42, 20, 138);
+}
+scene.environment = texture(studio);
+scene.environment.mapping = THREE.EquirectangularReflectionMapping;
+scene.environmentIntensity = .74;
+
+// Bake the distant limb and cloud deck once. Each land/cloud lookup is a
+// warped octave sum over a seeded, wrapping lattice in spherical coordinates.
+const noiseSeed = createRng(163);
+const field = Float32Array.from({ length: 65536 }, () => noiseSeed());
+function noise(x, y) {
+  const i = Math.floor(x), j = Math.floor(y);
+  const a = i & 255, b = (i + 1) & 255, u = (j & 255) << 8, v = ((j + 1) & 255) << 8;
+  x -= i; y -= j;
+  return lerp(lerp(field[u+a], field[u+b], x), lerp(field[v+a], field[v+b], x), y);
+}
+function fbm(x, y, octaves) {
+  let sum = 0, gain = .5;
+  for (let i = 0; i < octaves; i++) {
+    sum += gain * noise(x, y);
+    const next = 1.63*x + 1.29*y + 7;
+    y = 1.63*y - 1.29*x + 28;
+    x = next;
+    gain *= .53;
+  }
+  return sum;
+}
+function planet(radius) {
+  const n = radius * 2, g = surface(n, n), pixels = g.createImageData(n, n);
+  const d = pixels.data;
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const x = (i + .5) / radius - 1, y = (j + .5) / radius - 1;
+    const r2 = x*x + y*y;
+    if (r2 >= 1) continue;
+    const z = Math.sqrt(1 - r2);
+    const u = 5 * Math.atan2(x, z) + 29, v = 5 * Math.asin(y) + 18;
+    const h = fbm(u, v, 8), coast = smoothstep(.59, .602, h);
+    const sunlit = smoothstep(-.15, .82, -.46*x - .9*y + .24*z);
+    const warp = fbm(u*1.35 + 22, v*1.65, 5);
+    const a = u * 1.4 + 2.3*warp, b = v * 3.4 + 2.1*warp + Math.sin(u*1.9);
+    const vapor = fbm(a, b, 8);
+    const cloud = smoothstep(.478, .70, vapor) * (.69 + .31 * noise(31*a, 22*b));
+    const surf = smoothstep(.55, .60, h), mountain = smoothstep(.6, .75, h);
+    const edge = (1-z)**2.5, rimLight = (1-z)**12, l = .037 + sunlit;
+    const insolation = l * (1 - cloud);
+    const glint = Math.exp(-24*((x+.36)**2+(y+.75)**2));
+    const white = (255*cloud + 110*rimLight + 56*glint*(1-cloud)) * l;
+    const k = (j*n + i) * 4;
+    d[k]   = lerp(7, 87 + 113*mountain, coast) * insolation + 89*edge*l + white;
+    d[k+1] = lerp(51 + 58*surf, 112 + 58*mountain, coast) * insolation + 147*edge*l + white;
+    d[k+2] = lerp(131 + 45*surf, 94 + 40*mountain, coast) * insolation + 184*edge*l + white + 18;
+    d[k+3] = 255;
+  }
+  g.putImageData(pixels, 0, 0);
+  return g.canvas;
+}
+const earth = planet(864);
+const stars = surface(2160, 2160);
+const skyRng = createRng(352);
+for (let i = 0; i < 4300; i++) {
+  const x = 2160 * skyRng(), y = 2160 * skyRng(), s = .48 + 2.3 * skyRng()**7;
+  stars.fillStyle = 'rgba(221,237,255,' + (.16 + .77*skyRng()) + ')';
+  stars.fillRect(x, y, s, s);
+  if (s > 2.56) {
+    stars.fillStyle = "#82c4ff30";
+    stars.fillRect(x - 4, y+1, 11, 1);
+    stars.fillRect(x+1, y - 4, 1, 11);
+  }
+}
+const cirrus = surface(1536, 768);
+const clouds = cirrus.createImageData(1536, 768);
+for (let y = 0; y < 768; y++) for (let x = 0; x < 1536; x++) {
+  const k = 4 * (y*1536+x), v = y/768;
+  const f = fbm(x/132, y/48 + 4*noise(x/330, y/300), 7);
+  clouds.data[k] = 241; clouds.data[k+1] = 248; clouds.data[k+2] = 255;
+  clouds.data[k+3] = 230 * smoothstep(.48,.79,f) * smoothstep(.08,.63,v) * (1-smoothstep(.77,1,v));
+}
+cirrus.putImageData(clouds, 0, 0);
+function background(t, orbit, climb) {
+  const { W, H, isPortrait: p } = st;
+  ctx.fillStyle = "#02040a";
+  ctx.fillRect(0,0,W,H);
+  ctx.drawImage(stars.canvas, -t*4, -136 + 48*climb);
+  // The limb comes into view under the roof before the match cut to orbit.
+  const horizon = orbit ? 1 : smoothstep(.52,1,climb);
+  if (horizon>0) {
+    const radius = (p ? .475 : .79)*H;
+    ctx.save();
+    ctx.translate(W*(p ? .99 : .84) + 56*Math.cos(t*.47),
+      H*(p ? .917 : 1.102) + 19*Math.sin(t*.5) + H*.76*(1-horizon));
+    ctx.rotate(-.12 + t*.014);
+    const glow = ctx.createRadialGradient(0,0,radius*.985,0,0,radius*1.07);
+    glow.addColorStop(0,"#fff");
+    glow.addColorStop(.18,"#68caffc4");
+    glow.addColorStop(.38,"#207aff4a");
+    glow.addColorStop(1,"#1b62ff00");
+    ctx.fillStyle = glow;
+    ctx.fillRect(-radius*1.1,-radius*1.1,radius*2.2,radius*2.2);
+    ctx.drawImage(earth, -radius,-radius,radius*2,radius*2);
+    ctx.restore();
+  }
+  if (!orbit) {
+    ctx.save();
+    ctx.globalAlpha = 1 - climb*.72 - .28*horizon;
+    ctx.fillStyle = gradient(ctx,H,[[0,"#020514"],[.29,"#062466"],[.54,"#1d68bf"],[.75,"#9fd3ff"],[1,"#d5e0ef"]]);
+    ctx.fillRect(0,0,W,H);
+    ctx.drawImage(cirrus.canvas, -t*13, H*(-.18+climb*.43), Math.max(W+340, H*1.8), H);
+    ctx.restore();
+  }
+}
+
+// Unit geometry has a real chamfer. UVs follow each face across the roundover.
+function ingotShape() {
+  const geo = new THREE.BoxGeometry(1,1,1,3,3,3);
+  const { position, normal, uv } = geo.attributes;
+  const edge = .445;
+  const snap = v => Math.sign(v) * (Math.abs(v) > .4 ? .5 : edge);
+  for (let i = 0; i < position.count; i++) {
+    const p = new V().fromBufferAttribute(position,i);
+    p.set(snap(p.x),snap(p.y),snap(p.z));
+    const core = p.clone().clampScalar(-edge,edge);
+    const n = p.sub(core).normalize();
+    core.addScaledVector(n,.051);
+    position.setXYZ(i,...core);
+    normal.setXYZ(i,...n);
+    uv.setXY(i,.5 + snap(uv.getX(i)-.5),.5 + snap(uv.getY(i)-.5));
+  }
+  return geo;
+}
+// A die-cut dollar rosette on the calibration cube. Larger lots keep the same
+// stepped frame with a plain center to avoid fine-line shimmer from a distance.
+function bullion(stamp) {
+  const g = surface(512,512);
+  g.fillStyle = gradient(g,512,[
+    [0,"#6f3307"],[.048,"#fff3ac"],[.11,"#ffdd73"],[.6,"#f6aa27"],[.9,"#d8750b"],[.956,"#ffd75e"],[1,"#572401"]
+  ]);
+  g.fillRect(0,0,512,512);
+  const reflection = g.createLinearGradient(0,0,512,318);
+  for (const [p,c] of [[0,"#fffce164"],[.33,"#fffad400"],[.61,"#8b30002b"],[.62,"#fffad41b"],[1,"#fff7cb00"]]) {
+    reflection.addColorStop(p,c);
+  }
+  g.fillStyle = reflection;
+  g.fillRect(0,0,512,512);
+  const rng = createRng(10);
+  for (let i = 0; i < 3400; i++) {
+    g.fillStyle = rng()<.5 ? "#fff8cd17" : "#ad4a0311";
+    g.fillRect(rng()*512,rng()*512,60*rng(),1);
+  }
+  for (const [x,w,c] of [[26,8,"#fff7bc"],[34,7,"#813905"],[40,4,"#ffea9a"],[49,2,"#ab5e07"]]) {
+    g.strokeStyle=c; g.lineWidth=w;
+    g.strokeRect(x,x,512-2*x,512-2*x);
+  }
+  for (const x of [69,443]) for (const y of [69,443]) {
+    g.save(); g.translate(x,y); g.rotate(Math.PI/4);
+    g.fillStyle="#874008"; g.fillRect(-6,-6,12,12);
+    g.fillStyle="#fff0a6"; g.fillRect(-5,-5,9,9);
+    g.restore();
+  }
+  if (stamp) {
+    g.translate(256,256);
+    for (const [r,c] of [[183,"#ffe28c"],[179,"#773304"],[174,"#f3af30"],[147,"#783503"],[140,"#fff0a2"],[134,"#3e260c"]]) {
+      g.beginPath(); g.arc(0,0,r,0,TAU); g.fillStyle=c; g.fill();
+    }
+    for(let k=0;k<144;k++) {
+      g.rotate(TAU/144);
+      g.fillStyle = k%6 ? "#915206" : "#fff5ac";
+      g.fillRect(-1.5,151,3,19);
+    }
+    g.fillStyle="#ffda61";
+    g.fillRect(-7,-113,14,226);
+    g.lineWidth=32; g.strokeStyle="#ffda61";
+    g.beginPath();
+    g.moveTo(56,-52); g.bezierCurveTo(41,-97,-55,-95,-55,-45);
+    g.bezierCurveTo(-55,11,57,-15,57,43); g.bezierCurveTo(57,97,-42,99,-61,50);
+    g.stroke();
+  }
+  const map = texture(g);
+  return new THREE.MeshStandardMaterial({ map, bumpMap:map, bumpScale:.014, metalness:.56, roughness:.26 });
+}
+const coin = bullion(true), bar = bullion(false);
+const ingot = ingotShape();
+const lots = [
+  // center X, width, depth, floors. All fronts meet the same pavement line.
+  [-12.2,1,1,1], [-9.35,2,1,5], [-3.4,5,2,10], [9.25,8,5,25]
+].map(([x,w,d,h], index) => {
+  const stack = new THREE.InstancedMesh(ingot,index < 2 ? coin : bar,w*d*h);
+  const matrix = new THREE.Matrix4(), rng = createRng(index+4);
+  let id = 0;
+  for (let y=h-1; y>=0; y--) for (let k=0; k<d; k++) for (let j=0; j<w; j++) {
+    matrix.makeTranslation(x+j+.5-w/2,y+.5,-.5-k);
+    stack.setMatrixAt(id,matrix);
+    const tone = .86 + rng()*.14;
+    const fifth = h>5 && y%5===4;
+    stack.setColorAt(id++,new THREE.Color(tone, tone*(fifth ? .68 : 1), tone*(fifth ? .44 : 1)));
+  }
+  // Keep the full bound even when only the leading rows have emerged.
+  stack.computeBoundingSphere();
+  stack.castShadow = stack.receiveShadow = true;
+  scene.add(stack);
+  return { x,w,d,h,stack };
+});
+
+// A rake of light crosses the five rows of eight as the camera clears the roof.
+// The panels share the tower's world transform even during a fractional rise.
+const tower = lots[3];
+const highlights = new THREE.InstancedMesh(
+  new THREE.PlaneGeometry(.875,.875).rotateX(-Math.PI/2),
+  new THREE.MeshBasicMaterial({
+    transparent:true, depthWrite:false, blending:THREE.AdditiveBlending, toneMapped:false
+  }), tower.w*tower.d
+);
+for (let k=0;k<tower.d;k++) for (let j=0;j<tower.w;j++) {
+  highlights.setMatrixAt(k*tower.w+j,new THREE.Matrix4().makeTranslation(
+    tower.x-tower.w/2+j+.5,tower.h,-k-.5
+  ));
+}
+tower.stack.add(highlights);
+function scanRoof(u) {
+  const row = (u-.48)*12;
+  highlights.visible = row>-1 && row<tower.d;
+  if (!highlights.visible) return;
+  const tint = new THREE.Color();
+  for (let k=0;k<tower.d;k++) {
+    tint.setRGB(1,.77,.32).multiplyScalar(.46*(1-smoothstep(0,1,Math.abs(row-k))));
+    for (let j=0;j<tower.w;j++) highlights.setColorAt(k*tower.w+j,tint);
+  }
+  highlights.instanceColor.needsUpdate = true;
+}
+
+const box = new THREE.BoxGeometry();
+function mesh(geo,material,x,y,z,parent=scene) {
+  const m = new THREE.Mesh(geo,material);
+  m.position.set(x,y,z);
+  m.castShadow = m.receiveShadow = true;
+  parent.add(m);
+  return m;
+}
+function batch(parts,mat,geo=box) {
+  const b = new THREE.InstancedMesh(geo,mat,parts.length);
+  const pose = new THREE.Object3D();
+  parts.forEach(([x,y,z,w,h,d,tint],i) => {
+    pose.position.set(x,y,z);
+    pose.scale.set(w,h,d);
+    pose.updateMatrix();
+    b.setMatrixAt(i,pose.matrix);
+    if (tint !== undefined) b.setColorAt(i,new THREE.Color(tint));
+  });
+  b.receiveShadow = b.castShadow = true;
+  scene.add(b);
+  return b;
+}
+
+// Floating city section. Sediment bands narrow to a fractured keel.
+const stone = PhysicalMaterials.stone("#929aa2");
+const steel = PhysicalMaterials.brushedMetal("#627287",.42,.4);
+const light = new THREE.MeshBasicMaterial({color:0xbbefff,toneMapped:false});
+const white = new THREE.MeshStandardMaterial({color:0xeeeadd});
+const asphalt = PhysicalMaterials.stone("#202631");
+const citySeed = createRng(581);
+const rock = surface(1024,256);
+const beds = rock.createImageData(1024,256);
+for (let y=0;y<256;y++) for (let x=0;x<1024;x++) {
+  const seam = y + 16*noise(x/135,y/46) + 4*noise(x/15,y/7);
+  const vein = 1-smoothstep(0,2.8,Math.abs(seam%37-8));
+  const f = 20+91*noise(x/40,seam/4) + citySeed()*52 + 29*Math.sin(seam*.29) + vein*74;
+  const k=(y*1024+x)*4;
+  beds.data[k]=f*1.13; beds.data[k+1]=f*.97; beds.data[k+2]=f*.85; beds.data[k+3]=255;
+}
+rock.putImageData(beds,0,0);
+const rockMap = texture(rock);
+const shale = new THREE.MeshStandardMaterial({map:rockMap,bumpMap:rockMap,bumpScale:.09,roughness:1,side:THREE.DoubleSide});
+const strata = new THREE.BufferGeometry();
+const faces = [], coords = [];
+const outline = [[-16,5],[16,5],[16,-14],[-16,-14]];
+const strataProfile = [[0,-.23],[.015,-1.1],[.069,-2.9],[.22,-4.7],[.46,-6.65],[.74,-8.3],[1,-9.5]];
+for (let side=0;side<4;side++) {
+  const [ax,az] = outline[side], [bx,bz] = outline[(side+1)%4];
+  const point = (s,layer) => {
+    const x = lerp(ax,bx,s), z = lerp(az,bz,s);
+    const [depth,y] = strataProfile[layer];
+    const rough = 4*depth*(1-depth);
+    const f = depth + rough*.22*(noise(x*2,z*3+layer)-.5);
+    return [lerp(x,5,f), y + rough*(noise(x*3+layer,z*3)-.5),lerp(z,.65,f)];
+  };
+  for(let j=0;j<80;j++) for(let k=0;k<strataProfile.length-1;k++) {
+    for (const [ds,dl] of [[0,0],[1,0],[0,1],[1,0],[1,1],[0,1]]) {
+      const s = (j+ds)/80;
+      faces.push(...point(s,k+dl));
+      coords.push(s,1-(k+dl)/(strataProfile.length-1));
+    }
+  }
+}
+strata.setAttribute("position",new THREE.Float32BufferAttribute(faces,3));
+strata.setAttribute("uv",new THREE.Float32BufferAttribute(coords,2));
+strata.computeVertexNormals();
+mesh(strata,shale,0,0,0);
+batch([[0,-.15,-4.5,32,.26,19],[0,-.012,-2.4,27,.024,8.5]],stone);
+batch([[0,-.188,5.01,32,.072,.045],[-16,-.188,-4.5,.05,.072,19],[16,-.188,-4.5,.05,.072,19]],light);
+batch([[0,-.007,3.4,32,.015,3.2],[0,-.007,-8,32,.015,2.4]],asphalt);
+const seams=[], markings=[];
+for (let i=-27;i<=27;i++) seams.push([i*.5,.001,-2.4,.006,.002,8.4]);
+for (let i=-13;i<=3;i++) seams.push([0,.001,i*.5,27,.002,.006]);
+for (let i=-17;i<=17;i++) markings.push([i*.88,.005,3.4,.45,.006,.031]);
+for (const z of [1.9,4.9]) markings.push([0,.005,z,32,.008,.029]);
+for (const x of [-10.6,1.55,13.3]) for (let i=0;i<12;i++) markings.push([x,.009,2.04+i*.245,.84,.006,.126]);
+batch(seams,steel).castShadow = false;
+batch(markings,white).castShadow = false;
+
+// Contact shade stays tight at the foundation regardless of shadow-map scale.
+const contact = surface(256,256);
+const shadow = contact.createImageData(256,256);
+for (let y=0;y<256;y++) for (let x=0;x<256;x++) {
+  const d = Math.hypot(Math.max(0,Math.abs(x-127.5)-106),Math.max(0,Math.abs(y-127.5)-106));
+  shadow.data[(y*256+x)*4+3] = 152*Math.exp(-d*.235)*(1-smoothstep(16,21,d));
+}
+contact.putImageData(shadow,0,0);
+const occlusion = new THREE.MeshBasicMaterial({
+  map:texture(contact),color:0x080c19,transparent:true,depthWrite:false
+});
+for (const lot of lots) {
+  const pad = new THREE.PlaneGeometry(1.21*lot.w,1.21*lot.d).rotateX(-Math.PI/2);
+  lot.shade = new THREE.Mesh(pad,occlusion);
+  lot.shade.position.set(lot.x,.003,-lot.d/2);
+  scene.add(lot.shade);
+}
+
+// Separate lit windows from reflective glazing so the skyline holds up in shadow.
+const glass = surface(256,768);
+glass.fillStyle = "#20364c"; glass.fillRect(0,0,256,768);
+for (let y=0;y<48;y++) for (let x=0;x<12;x++) {
+  glass.fillStyle = citySeed()<.16 ? (citySeed()<.6 ? "#ffe4a6" : "#fffbe1") :
+    ["#4b6884","#7695ac","#364f69","#6587a9"][Math.floor(citySeed()*4)];
+  glass.fillRect(x*21+3,y*16+3,18,11);
+}
+const facade = texture(glass);
+const glassMat = new THREE.MeshStandardMaterial({
+  map:facade, emissiveMap:facade, emissive:0x9db7d1, emissiveIntensity:.37, metalness:.47, roughness:.25
+});
+const buildings=[[],[],[],[]], roofs=[], masts=[], beacons=[], spandrels=[];
+function building(x,z,w,d,h) {
+  const band = h<1.5 ? 0 : h<3 ? 1 : h<5 ? 2 : 3;
+  const tint = [0xa6c1e0,0xe1ecff,0xffeee1,0xc2d1df][Math.floor(noise(x*3,z)*4)];
+  buildings[band].push([x,h/2,z,w,h,d,tint]);
+  roofs.push([x,h,z,w+.048,.06,d+.048],[x,h+.105,z,w*.62,.18,d*.63]);
+  for (const side of [-1,1]) {
+    for (const end of [-1,1]) roofs.push([x+side*(w/2-.02),h/2,z+end*(d/2-.02),.057,h,.057]);
+    spandrels.push([x+w*.16*side,h+.21,z,w*.23,.067,d*.38]);
+  }
+  for (let y=1.15;y<h-.22;y+=1.15) spandrels.push([x,y,z,w+.032,.052,d+.032]);
+  if (citySeed()>.6) {
+    masts.push([x,h+.55,z,.035,1.1,.035]);
+    beacons.push([x,h+1.1,z,.065,.07,.065]);
+  }
+}
+for(let i=0;i<23;i++) {
+  const x = -14.96+i*1.36;
+  building(x,-12.5,1.22,1.7,1.1+7*citySeed()**2);
+  building(x,-10.1,1.08,1.2,.67+2.6*citySeed());
+}
+for(const x of [-14.6,14.6]) for(let i=0;i<6;i++) {
+  // Leave a sightline past the corner on the street pass and the low orbit.
+  const corner = x<0 ? i===5 : i>=2;
+  const h=.85+citySeed()*(6-i)*.85;
+  building(corner ? Math.sign(x)*15.34 : x,-8.1+i*1.58,corner ? .97 : 1.65,1.28,x>0 && corner ? .42*h : h);
+}
+// Preserve the apparent floor height from a two-storey roof to a high-rise.
+buildings.forEach((group,i)=>{
+  const mat = glassMat.clone();
+  mat.map = mat.emissiveMap = facade.clone();
+  mat.map.repeat.y = [6,13,24,42][i]/48;
+  batch(group,mat);
+});
+batch(roofs,PhysicalMaterials.stone("#7b889b"));
+batch(spandrels,steel);
+batch(masts,steel);
+batch(beacons,new THREE.MeshBasicMaterial({color:0xff3719}));
+const trunks=[], leaves=[], lamps=[], bulbs=[];
+for(let i=0;i<29;i++) {
+  const x=i-14, h=.64+.46*citySeed();
+  trunks.push([x,h*.34,-6,.08,h*.68,.08]);
+  for(let j=0;j<4;j++) leaves.push([x+citySeed()*.35-.175,h*.78+citySeed()*.15,-6+citySeed()*.3,.29,.38,.3,citySeed()<.5 ? 0x385536 : 0x66783d]);
+}
+for (const x of [-15.6,-9.4,-5.5,-1.6,2.8,6.8,10.8,14.9]) {
+  lamps.push([x,.55,4.8,.032,1.1,.032],[x,1.1,4.65,.042,.042,.34]);
+  bulbs.push([x,1.077,4.5,.064,.03,.16]);
+}
+batch(trunks,asphalt); batch(leaves,new THREE.MeshStandardMaterial(),new THREE.DodecahedronGeometry(1));
+batch(lamps,steel); batch(bulbs,light);
+const curbs=[], trim=[];
+for(let x=-13;x<=13;x+=2) {
+  curbs.push([x,.077,-6,1.94,.15,.8]);
+  trim.push([x,.153,-6,1.82,.012,.65]);
+}
+batch(curbs,stone); batch(trim,asphalt);
+const traffic = [];
+const tires = new THREE.CylinderGeometry(.093,.093,.043,16);
+const windscreen = new THREE.MeshStandardMaterial({color:0x182b43,metalness:.64,roughness:.16});
+const tail = new THREE.MeshBasicMaterial({color:0xff2605,toneMapped:false});
+for (let i=0;i<8;i++) {
+  const car = new THREE.Group();
+  scene.add(car);
+  const paint = new THREE.MeshStandardMaterial({color:[0xfaae13,0xe5e6eb,0x234567,0xab341d][i%4]});
+  mesh(ingot,paint,0,.15,0,car).scale.set(1.02,.21,.44);
+  mesh(ingot,windscreen,-.04,.302,0,car).scale.set(.61,.15,.395);
+  mesh(ingot,paint,-.04,.38,0,car).scale.set(.59,.035,.405);
+  car.rotation.y = i%2 ? 0 : Math.PI;
+  for(const x of [-.32,.32]) for(const z of [-.216,.216]) {
+    mesh(tires,asphalt,x,.095,z,car).rotation.x = Math.PI/2;
+  }
+  for (const z of [-.145,.145]) {
+    mesh(box,light,.51,.18,z,car).scale.set(.016,.056,.105);
+    mesh(box,tail,-.51,.18,z,car).scale.set(.016,.06,.11);
+  }
+  traffic.push(car);
+}
+
+// One scene unit spans four metres. The observer's eyes sit at 1.66 metres.
+const jacket = new THREE.MeshStandardMaterial({color:0xff3f08,roughness:.78});
+const denim = new THREE.MeshStandardMaterial({color:0x172337,roughness:.83});
+const skin = new THREE.MeshStandardMaterial({color:0xbf7956});
+const observer = new THREE.Group();
+observer.position.set(lots[0].x-.755,0,.37);
+observer.rotation.y = 2.26;
+scene.add(observer);
+function limb(a,b,r,mat) {
+  const axis = new V(...b).sub(new V(...a));
+  const m = mesh(new THREE.CapsuleGeometry(r,axis.length(),4,10),mat,0,0,0,observer);
+  m.position.set(...a).addScaledVector(axis,.5);
+  m.quaternion.setFromUnitVectors(new V(0,1,0),axis.normalize());
+}
+for(const side of [-1,1]) {
+  const x=side*.038, z=side*.027;
+  limb([x,.016,z-.008],[x,.016,z+.03],.016,asphalt);
+  limb([x,.046,z],[x*.87,.132,z+.009],.02,denim);
+  limb([x*.87,.136,z+.009],[x*.55,.225,0],.026,denim);
+  limb([x*1.3,.332,0],[x*1.66,.274,-.003],.02,jacket);
+  limb([x*1.66,.274,-.003],[x*1.43,.237,.044],.016,jacket);
+  limb([x*1.43,.237,.044],[x*1.4,.221,.05],.011,skin);
+  limb([x,.344,-.014],[x*.66,.316,-.06],.008,denim);
+}
+limb([0,.252,0],[0,.323,0],.055,jacket);
+mesh(ingot,denim,0,.292,-.057,observer).scale.set(.088,.124,.048);
+mesh(ingot,steel,0,.267,-.084,observer).scale.set(.074,.055,.018);
+mesh(box,white,0,.272,-.094,observer).scale.set(.054,.007,.002);
+limb([0,.372,0],[0,.401,0],.024,skin);
+limb([0,.39,.009],[0,.417,0],.031,skin);
+limb([0,.411,-.012],[0,.424,0],.033,denim);
+
+// The target projects to (cx,cy) regardless of aspect. Frame changes are
+// explicit cuts. Within a shot both the lens and the eye travel continuously.
+function aim(target, yaw, pitch, distance, fov, cx, cy, roll=0) {
+  camera.fov = fov;
+  const horizontal = distance*Math.cos(pitch);
+  camera.position.set(horizontal*Math.sin(yaw),distance*Math.sin(pitch),horizontal*Math.cos(yaw)).add(target);
+  camera.lookAt(target);
+  camera.rotateZ(roll);
+  camera.setViewOffset(st.W,st.H,st.W*(.5-cx),st.H*(.5-cy),st.W,st.H);
+}
+function direct(i,u,rise,lot) {
+  const p = st.isPortrait;
+  const { x,d,h } = lot;
+  const pan = .32*u + .68*smoothstep(0,1,u);
+  // Keep depth precision for the sidewalk seams on the long lenses.
+  camera.near = i===0 || i===5 ? 3 : i===1 ? .055 : i===2 ? .14 : .35;
+  if (i===0 || i===5) {
+    // Enter from the sunlit right. Return on the other side of the street
+    // and descend below the roofline to reveal the depth of the cutaway.
+    const opening = i===0;
+    const angle = opening ? lerp(.49,.145,pan) : lerp(-.145,-.49,pan);
+    const pitch = opening ? lerp(.055,.30,pan) : lerp(.335,.048,pan);
+    const distance = opening ? lerp(67,52,pan) : lerp(53,65,pan);
+    const roll = opening ? lerp(.145,.015,pan) : lerp(.015,-.155,pan);
+    const lens = opening ? lerp(39,45,pan) : lerp(44,39,pan);
+    const cx = p ? lerp(.66,.727,opening ? pan : 1-pan) : .376;
+    aim(new V(x,11.5,-d/2),angle,pitch,distance*(p ? 1.425 : 1),
+      lens+(p ? 4 : 0),cx,p ? .467 : .432,roll);
+  } else if (i===1) {
+    aim(new V(x-.19,.46,-.2),lerp(-.91,-.465,pan),lerp(-.018,.285,pan),
+      lerp(3.08,2.47,pan)*(p ? 1.53 : 1),p ? 48 : 43,p ? .515 : lerp(.337,.311,pan),p ? .51 : .46);
+  } else if (i===2 || i===3) {
+    const high = i===3;
+    const elevation = high ? lerp(.045,.395,pan) : lerp(p ? -.03 : -.051,.345,pan);
+    const span = high ? lerp(p ? 1.91 : 1.66,p ? 1.98 : 1.81,rise) : lerp(p ? 1.99 : 1.77,1.91,rise);
+    const yaw = high ? lerp(-.16,-.42,pan) : lerp(-.52,-.15,pan);
+    const cx = high ? (p ? lerp(.64,.57,pan) : lerp(.359,.335,pan)) : (p ? .615 : .368);
+    const roll = high ? lerp(.036,p ? .04 : .08,pan) : lerp(.036,-.038,pan);
+    aim(new V(x,h*(.215+.275*rise),-d*.5),yaw,
+      elevation,h*span*(p ? 1.415 : 1),p ? 46 : 42,cx,p && high ? .484 : .507,roll);
+  } else {
+    const height = h*(.18+.82*rise);
+    const bank = smoothstep(.14,.97,u);
+    aim(new V(x,height-lerp(2.35,3.95,bank),-d/2),lerp(-.84,-.29,pan),
+      lerp(.14,.985,bank),lerp(15.5,18,bank)*(p ? 1.55 : 1),p ? 48 : 46,
+      p ? .50 : .313,p ? .50 : .51,lerp(.04,-.109,pan));
+  }
+  camera.updateMatrixWorld();
+}
+function screen(x,y,z) {
+  const q = new V(x,y,z).project(camera);
+  return [(1+q.x)*st.W/2,(1-q.y)*st.H/2];
+}
+
+// All lettering is measured on the stage, including the angled white captions.
+const condensed = 'Impact, Haettenschweiler, "Arial Narrow", "Arial Black", sans-serif';
+const bold = '"Arial Black", "Helvetica Neue", Arial, sans-serif';
+function label(text,x,y,size,maxWidth,role,angle=0,align="center") {
+  const headline = role==="title";
+  const family = headline ? condensed : bold;
+  const weight = headline ? 700 : 900;
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.rotate(angle);
+  ctx.font = weight+" "+size+"px "+family;
+  size *= Math.min(1,maxWidth / ctx.measureText(text).width);
+  ctx.font = weight+" "+size.toFixed(1)+"px "+family;
+  ctx.textBaseline = "middle";
+  const m = ctx.measureText(text);
+  const dy = (m.actualBoundingBoxAscent-m.actualBoundingBoxDescent)*.5;
+  const fill = ctx.createLinearGradient(0,-size*.4,0,size*.4);
+  fill.addColorStop(0,"#fff77b");
+  fill.addColorStop(.56,"#fff02a");
+  fill.addColorStop(1,"#ffe400");
+  ctx.shadowOffsetY = size*.04;
+  st.drawText(text,0,dy,{
+    family,weight,size,align,baseline:"middle",role,maxWidth,
+    color:headline ? fill : "#fff", strokeWidth:Math.max(4,size*.066), strokeColor:"#05050a",
+    shadowColor:"#000",shadowBlur:Math.max(5,size*.08)
+  });
+  ctx.restore();
+}
+function arrow(from,bend,to,width,sweep) {
+  const [x,y] = to;
+  const a = Math.atan2(y-bend[1],x-bend[0]);
+  const dx = Math.cos(a), dy = Math.sin(a);
+  // Grow the head with the diagonal so it can't flick up through the title.
+  const length = Math.min(width*3*sweep, Math.hypot(y-bend[1],x-bend[0])*.74);
+  const side = length*.59;
+  const bx = x-length*dx, by = y-length*dy;
+  ctx.save();
+  ctx.lineJoin="round";
+  ctx.shadowColor="#000c"; ctx.shadowBlur=16; ctx.shadowOffsetY=8;
+  for (const outline of [true,false]) {
+    ctx.fillStyle=ctx.strokeStyle=outline ? "#2f0000" : "#ff180c";
+    ctx.lineWidth=width+(outline ? 6 : 0);
+    ctx.beginPath(); ctx.moveTo(...from); ctx.lineTo(...bend); ctx.lineTo(bx+dx*3,by+dy*3); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(x,y);
+    ctx.lineTo(bx-side*dy,by+side*dx); ctx.lineTo(bx+side*dy,by-side*dx); ctx.closePath();
+    ctx.fill();
+    if (outline) { ctx.lineWidth=6; ctx.stroke(); }
+    ctx.shadowColor="transparent";
+  }
+  ctx.restore();
+}
+function ruler(lot,height,orbit) {
+  const {safe:s,isPortrait:p} = st;
+  const {x,w,d,h} = lot;
+  const count = h===1 ? 4 : h;
+  const edgeZ = camera.position.x > x ? 0 : -d;
+  const tick = k => {
+    const [u,v] = screen(x-w/2, k*h/count, edgeZ);
+    return [u-(orbit ? 12 : 18),v];
+  };
+  const end = count*height/h;
+  const step = count===25 ? 5 : count===10 ? 2 : count===5 ? 1 : 4;
+  const labels = [];
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(...tick(0)); ctx.lineTo(...tick(end));
+  const divisions = orbit ? 1 : 2;
+  for (let j=0; j<=Math.floor(end*divisions); j++) {
+    const k = j/divisions, [a,b] = tick(k);
+    const major = k%step===0;
+    ctx.moveTo(a,b); ctx.lineTo(a-(major ? (orbit ? 19 : 26) : k%1 ? 8 : 12),b);
+    if (!major || b<s.top+(p ? 302 : 26) || b>s.bottom-(p ? 211 : 36)) continue;
+    const text = h===1 ? (k===0 ? "0" : "4 m") : k===25 ? "25 FLOORS" : String(k);
+    if (a<s.left+(k===25 ? 222 : text.length>2 ? 106 : 93)) continue;
+    if (labels.some(q=>Math.abs(q[2]-b)<48)) continue;
+    labels.push([text,a-(orbit ? 26 : 35),b]);
+  }
+  ctx.shadowColor="#000"; ctx.shadowBlur=6;
+  ctx.strokeStyle="#070912ed"; ctx.lineWidth=6; ctx.stroke();
+  ctx.shadowBlur=0;
+  ctx.strokeStyle="#fff"; ctx.lineWidth=2.4; ctx.stroke();
+  ctx.restore();
+  for(const [text,u,v] of labels) label(text,u,v,orbit ? 30 : 33,text==="25 FLOORS" ? 188 : 78,"scale",0,"right");
+}
+function graphics(t,i,lot,height,orbit) {
+  const { W,H,safe:s,isPortrait:p } = st;
+  const { x,w,d } = lot;
+  const { title,note } = shots[i];
+  const top = s.top + (p ? 119 : 108);
+  const start = p ? s.left+25 : s.right-14;
+  const rail = top+(p ? 135 : 132);
+  // The visible outside edge switches corners across the two orbital cuts.
+  const nearRight = camera.position.x < x;
+  const [ax,ay] = p
+    ? screen(x+(orbit ? .09 : .22)*w,height,-.32*d)
+    : screen(x+.483*w,height*(i===4 ? .975 : orbit ? .565 : .765),nearRight ? -.025*d : -.975*d);
+  // Let the shaft sweep in at each street cut, then clear the roof on the climb.
+  const elapsed = t-shots[i].start;
+  const reveal = orbit ? 1 : smoothstep(0,.3,elapsed);
+  const pulse = 1+.025*Math.cos(4*t);
+  ctx.save();
+  const shade = ctx.createRadialGradient(W*.45,H*.47,H*.24,W*.45,H*.47,Math.hypot(W,H)*.59);
+  shade.addColorStop(0,"#00000000"); shade.addColorStop(1,orbit ? "#00030e56" : "#00030e92");
+  ctx.fillStyle = shade; ctx.fillRect(0,0,W,H);
+  ctx.fillStyle = gradient(ctx,H,[[0,orbit ? "#01010a33" : "#01010ab3"],[.28,"#01010a00"],
+    [.72,"#01010a00"],[1,orbit ? "#03051350" : "#00000088"]]);
+  ctx.fillRect(0,0,W,H);
+  if(i!==4) ruler(lot,height,orbit);
+  const tip = [ax,Math.max(ay,rail+(p ? 122 : 82))];
+  const elbow = p ? s.right-41 : Math.max(ax+160,W*.61);
+  const sweep = smoothstep(.48,1,reveal);
+  const bend = [lerp(start,elbow,Math.min(reveal*2,1)),rail];
+  const head = [lerp(bend[0],tip[0],sweep),lerp(rail,tip[1],sweep)];
+  ctx.save();
+  ctx.globalAlpha = i===4 ? 1-smoothstep(1.2,2.1,elapsed) : 1;
+  arrow([start,rail],bend,head,(p ? 29 : 40)*pulse,sweep);
+  ctx.restore();
+  const titleWidth = p ? s.w-48 : W*(i===1 || i===4 ? .39 : .439);
+  label(title,p ? W*.5 : s.right-12,top,p ? 204 : 194,titleWidth,"title",0,p ? "center" : "right");
+  label(note,p ? W*.5 : W*.766,p ? s.bottom-102 : s.bottom-120,
+    p ? 104 : 90,p ? s.w-52 : W*.356,"quantity",p ? -.095 : -.177);
+  ctx.strokeStyle="#ffec1b"; ctx.lineWidth=5;
+  ctx.strokeRect(2.5,2.5,W-5,H-5);
+  ctx.restore();
+}
+
+st.start(t => {
+  const i = shots.findLastIndex(shot => t>=shot.start);
+  const {start,lot:index} = shots[i];
+  const u = (t-start)/((shots[i+1]?.start ?? st.meta.duration)-start);
+  const orbit = i===0 || i===5;
+  const climb = i===4 ? smoothstep(0,.95,u) : 0;
+  const lot = lots[index];
+  const rise = i===2 || i===3 || i===4 ? smoothstep(0,i===2 ? .56 : i===3 ? .62 : .78,u) : 1;
+  const height = lot.h*lerp(i===4 ? .18 : .4,1,rise);
+  scanRoof(i===4 ? u : 0);
+  for(const [j,current] of lots.entries()) {
+    current.shade.visible = current.stack.visible = j<=index;
+    current.stack.count = current.w * current.d * (j===index ? Math.ceil(height) : current.h);
+    current.stack.position.y = j===index ? height-current.h : 0;
+  }
+  traffic.forEach((car,j) => {
+    const sign = j%2 ? 1 : -1;
+    const phase = sign>0 ? 5.1 : 6;
+    car.position.set(sign*((Math.floor(j/2)*7.8 + t*2.5 + phase)%31.2-15.6),0,3.4+sign*.71);
+  });
+  sun.intensity = orbit ? 4.25 : 3.65;
+  rim.position.x = i===0 ? 21 : -21;
+  rim.intensity = orbit ? 4.6 : 3.2;
+  hemi.intensity = orbit ? .51 : .7;
+  renderer.toneMappingExposure = orbit ? 1.01 : 1.05;
+  if (world.canvas.width!==st.W || world.canvas.height!==st.H) renderer.setSize(st.W,st.H,false);
+  direct(i,u,rise,lot);
+  background(t,orbit,climb);
+  renderer.render(scene,camera);
+  ctx.drawImage(world.canvas,0,0);
+  graphics(t,i,lot,height,orbit);
+});
+</script>
+</body>
+</html>

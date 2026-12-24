@@ -1,0 +1,42 @@
+{
+  "id": "receipt-expose-scroll",
+  "station": "02-viral-shorts",
+  "stationTitleEn": "Viral Shorts & Countdowns",
+  "stationTitleZh": "爆款短视频与盘点打榜",
+  "order": 16,
+  "titleEn": "Itemized Cost Receipt Unroll",
+  "titleZh": "长账单逐项暴击揭秘",
+  "taglineEn": "An adding machine follows a cabin quote all the way to checkout.",
+  "taglineZh": "从小木屋报价一路追到账单底部，逐笔圈出加收费用。",
+  "palette": [
+    "#211D22",
+    "#FF5C68",
+    "#EABB84",
+    "#FFF0CE",
+    "#75696C"
+  ],
+  "bgm": "editorial_pulse",
+  "bestForEn": [
+    "Checkout breakdowns",
+    "Travel budgets",
+    "Fee investigations"
+  ],
+  "bestForZh": [
+    "结算明细",
+    "旅行预算",
+    "附加费拆解"
+  ],
+  "demoTitleEn": "The $400 cabin receipt",
+  "demoTitleZh": "一张 400 美元的小木屋账单",
+  "duration": 20,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Perspective paper feed",
+    "Thermal print grain",
+    "Hand-drawn fee circles",
+    "Stacked markup ruler"
+  ]
+}

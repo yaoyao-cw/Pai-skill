@@ -1,0 +1,44 @@
+{
+  "id": "ai-automation-pipeline",
+  "station": "03-ai-tech",
+  "stationTitleEn": "AI Workflows & Tech Reviews",
+  "stationTitleZh": "AI 工作流与科技横评",
+  "order": 32,
+  "titleEn": "Autonomous Content & Lead Pipeline",
+  "titleZh": "全自动 AI 工作流引擎",
+  "taglineEn": "Slate marbles pass through three brass gates and a glass prism. A stream of gold takes over the flywheel.",
+  "taglineZh": "石墨色弹珠穿过三道黄铜环与玻璃棱镜，化为一串金珠，带动飞轮。",
+  "palette": [
+    "#F2EFE9",
+    "#D4AF37",
+    "#2563EB",
+    "#18181B",
+    "#DDD7CC"
+  ],
+  "bgm": "editorial_pulse",
+  "bestForEn": [
+    "Publishing automation",
+    "Lead generation demos",
+    "Agent workflow walkthroughs"
+  ],
+  "bestForZh": [
+    "内容发布自动化",
+    "线索收集演示",
+    "智能体工作流拆解"
+  ],
+  "demoTitleEn": "Compound Motion",
+  "demoTitleZh": "复利机器",
+  "duration": 20,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js ACESFilmic tone mapping",
+    "PCFSoftShadowMap soft shadows",
+    "Physical World · sunlit-concrete",
+    "Brushed brass and refractive glass"
+  ],
+  "featured": true,
+  "featuredRank": 10
+}

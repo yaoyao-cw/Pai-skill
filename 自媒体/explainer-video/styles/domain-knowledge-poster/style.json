@@ -1,0 +1,53 @@
+{
+  "id": "domain-knowledge-poster",
+  "order": 124,
+  "station": "07-courses-books",
+  "stationTitleEn": "Mindset, Psychology & Books",
+  "stationTitleZh": "认知心理、自律觉醒与拆书",
+  "titleEn": "Subject Map & Knowledge Poster",
+  "titleZh": "学科全景知识导图",
+  "taglineEn": "Follow a falling apple, a curved grid and a photon across one hand-lettered map of physics.",
+  "taglineZh": "从一颗下落的苹果，到弯曲的时空和一束光，沿手绘地图看懂物理学的三个分支。",
+  "palette": [
+    "#FFBDA8",
+    "#A9D9EF",
+    "#DAADE2",
+    "#ACD488",
+    "#FFF6DD",
+    "#211B23"
+  ],
+  "bgm": "editorial_pulse",
+  "bestForEn": [
+    "Subject overviews",
+    "Illustrated book summaries",
+    "Scientific family trees"
+  ],
+  "bestForZh": [
+    "学科全景导览",
+    "图解拆书",
+    "科学概念谱系"
+  ],
+  "demoTitleEn": "The Map of Physics",
+  "demoTitleZh": "物理学地图",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Hand-drawn vector lettering",
+    "Seeded paper grain",
+    "Three.js orbital projection",
+    "Continuous map camera"
+  ],
+  "benchmarkChannel": {
+    "name": "Domain of Science",
+    "handle": "@DomainofScience",
+    "url": "https://www.youtube.com/@DomainofScience",
+    "subscribers": 1670000,
+    "subscribersDisplay": "1.67M",
+    "referenceVideo": "https://www.youtube.com/watch?v=ZihywtixUYo",
+    "referenceTitle": "The Map of Physics"
+  },
+  "darkHorses": []
+}

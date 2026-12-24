@@ -1,0 +1,700 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The four-dollar coupon · Bold Flat Character Motion Infographic</title>
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import { Vector2 } from "three";
+import { ExplainerStage } from "/core/runtime/stage.js";
+import { TAU, clamp, lerp, smoothstep, spring, Easing } from "/core/runtime/motion.js";
+
+const beats = [
+  [0,   "The coupon", "This hundred-dollar bond pays four dollars a year."],
+  [4.6, "The question", "Could its current yield double from four percent to eight?"],
+  [9.2, "The market", "Imagine sellers outnumber buyers and the price falls."],
+  [14,  "Half price", "At fifty dollars, the buyer still gets the same four dollars."],
+  [19,  "Current yield", "Four divided by fifty gives a current yield of eight percent."],
+];
+const st = new ExplainerStage({
+  id: "infographics-flat-motion", title: "The four-dollar coupon",
+  duration: 24, fps: 30, bg: "#97CED1",
+  chapters: beats.map(([start,title],i) => ({start, title, end: beats[i+1]?.[0] ?? 24})),
+  events: [[0.5,"paper_flip"],[4.6,"whoosh"],[6.3,"data_tick"],[9.2,"whoosh"],
+    [10.5,"pop"],[12.2,"sub_drop"],[14,"whoosh"],[15.7,"marker"],
+    [16.2,"pop"],[19.35,"paper_flip"],[21.5,"stamp"]].map(([t,sfx]) => ({t,sfx})),
+});
+st.meta.bgm = "editorial_pulse";
+st.meta.narration = beats.map(b => b[2]).join(" ");
+
+const c = st.ctx;
+const {sin,cos,PI} = Math;
+const ink="#0D0C2B", white="#FFFFFF", gold="#FFCE44", red="#EF334F";
+const shade="#0D0C2B24", light="#FFFFFF24";
+const ramp = (time, start, duration) => smoothstep(start,start+duration,time);
+function local(x,y,scale,angle,draw) {
+  c.save();
+  c.translate(x,y);
+  c.rotate(angle);
+  c.scale(scale,scale);
+  draw();
+  c.restore();
+}
+function box(x,y,w,h,color,r=0) {
+  c.fillStyle=color;
+  if (!r) return c.fillRect(x,y,w,h);
+  c.beginPath(); c.roundRect(x,y,w,h,r); c.fill();
+}
+function oval(x,y,rx,ry,color) {
+  c.fillStyle=color;
+  c.beginPath(); c.ellipse(x,y,rx,ry,0,0,TAU); c.fill();
+}
+function path(d,color,width=0) {
+  const p = new Path2D(d);
+  if (width) {
+    c.strokeStyle=color; c.lineWidth=width; c.stroke(p);
+  } else {
+    c.fillStyle=color; c.fill(p);
+  }
+}
+function line(x,y,u,v,color,width) {
+  c.beginPath(); c.moveTo(x,y); c.lineTo(u,v);
+  c.strokeStyle=color; c.lineWidth=width; c.stroke();
+}
+function type(text,x,y,size,maxWidth,color=ink,weight=800) {
+  st.drawText(text,x,y,{align:"center",baseline:"middle",family:'"Arial", "Helvetica Neue", sans-serif',
+    size, maxWidth, color, weight});
+}
+
+// All poses share a head pivot, waistband at 246 and ground plane at 494.
+const cast = {
+  broker: {skin:"#FFB28E", blush:"#DE846B", hair:"#17172E", suit:"#23314D", trim:"#374867", tie:"#BB1931", phase:0},
+  chair:  {skin:"#B66B4B", blush:"#8E4935", hair:"#1D1C24", suit:"#563942", trim:"#795362", tie:gold, phase:1},
+  dean:   {skin:"#F1B693", blush:"#D88B6D", hair:"#77777B", suit:"#423D3F", trim:"#595153", tie:"#38292D", phase:2},
+  agent:  {skin:"#935537", blush:"#774026", hair:"#18171E", suit:"#1C2128", trim:"#32383D", tie:"#16161D", phase:3},
+  clerk:  {skin:"#FFC1A6", blush:"#DB816D", hair:"#44271E", suit:"#282633", trim:"#3C3949", tie:"#782545", phase:4},
+  trader: {skin:"#F6BEA4", blush:"#D88A71", hair:"#221F27", suit:"#452D46", trim:"#61425F", tie:"#A41D42", phase:5},
+};
+function face(a,t,o) {
+  const f=a.phase, woman=f===1, grey=f===2, beard=f===3;
+  const speaking=o.talk ? (.5+.5*sin(t*22+f))*Math.abs(sin(t*4.8+f)) : 0;
+  const blink=clamp((Math.abs(((t+f*.61)%3.1)-1.55)-.016)*22,.06,1);
+  const brow=o.worried ? 1 : o.angry ? -.93 : 0;
+  const turn=o.turn??1;
+  local(0,1+1.8*sin(t*3+f),o.faceScale??1,(o.tilt||0)+.018*sin(t*3+f)+speaking*.04,()=>{
+    c.scale((o.look<0?-1:1)*(woman ? .87 : .82),1);
+    if(woman) {
+      path("M-58 36Q-95 15 -83 -23Q-65 -76 -24 -66Q18 -80 45 -54Q86 -27 68 41L28 16Z",a.hair);
+      oval(-25,-59,45,33,a.hair); oval(-37,-61,29,23,light);
+    } else box(-55,-52,107,75,a.hair,29);
+    oval(51,8,12,14,a.skin);
+    path("M-49 -30Q-46 -55 7 -53Q54 -55 54 -21V20Q52 43 28 56Q10 66 -7 57L-36 35Q-49 29 -49 7Z",a.skin);
+    path("M-49 -16H-33L-32 9Q-30 41 10 61Q-3 62 -34 38Q-47 30 -49 19Z","#58212921");
+    oval(-48,9,13,15,a.skin); oval(-48,10,6,8,a.blush);
+    if(woman) {
+      path("M-53 5Q-72 -52 -23 -61Q45 -86 62 -20Q34 -15 23 -37Q7 -20 -36 -18L-43 4Z",a.hair);
+      path("M-33 -41Q-15 -54 7 -50",light,5);
+      oval(-48,23,5,6,"#FFF2CC"); oval(55,22,4,5,"#FFF2CC");
+    } else if(grey) {
+      path("M-50 5Q-66 -50 -29 -56Q-5 -65 19 -51Q-28 -53 -34 -15L-40 6ZM39 -45Q60 -44 54 -8L48 -24Z",a.hair);
+      path("M-49 -23Q-46 -45 -28 -49","#B7B2AC",5);
+    } else if(beard) {
+      path("M-46 3Q-70 -45 -29 -54Q-10 -91 29 -66Q41 -50 48 -48Q67 -42 56 -24H-32L-38 4Z",a.hair);
+      path("M-35 -34Q-4 -38 18 -35 M-12 -52Q-6 -69 16 -59",light,5);
+      path("M-9 48Q6 54 23 46L19 63L8 69L-4 63Z",a.hair);
+    } else if(f===4) {
+      path("M-46 3L-58 -41L-66 -53L-47 -52Q-24 -68 59 -69L43 -53L60 -55Q58 -35 34 -32L-30 -27L-37 4Z",a.hair);
+      path("M-37 -45L25 -55",light,4);
+    } else if(f===5) {
+      path("M-49 4Q-62 -27 -47 -47Q-57 -51 -59 -65Q15 -61 33 -64Q59 -61 53 -25L-23 -29L-36 4Z",a.hair);
+      path("M-36 -47L23 -45",light,5);
+    } else {
+      path("M-45 5Q-54 -11 -50 -31Q-63 -38 -66 -57Q-44 -46 -5 -60Q27 -71 44 -54Q58 -50 54 -27Q34 -25 26 -36Q7 -24 -33 -26L-38 4Z",a.hair);
+      path("M-40 -44Q-17 -41 10 -52Q24 -55 33 -49",light,5);
+    }
+    // Eye-line and nose cross the centre of the face during a turn.
+    c.translate(11*(turn-1),0);
+    for(const x of [-9,34]) {
+      const s=x<0?-1:1;
+      const lift=brow*s*6+sin(t*4+f);
+      path(`M${x-11} ${-10-lift}Q${x} ${-14-2*speaking} ${x+9} ${-10+lift}`,a.hair,4.4);
+      oval(x+turn*1.8,3,4,4.6*blink,ink);
+      if(woman) line(x+s*2,2,x+s*7,-1,ink,2.5);
+    }
+    path(`M13 3l${7*turn} 12l${-8*turn} 1`,a.blush,2.6);
+    if(grey || beard || f===4) {
+      const glass=f===4;
+      for(const x of [-10,35]) {
+        box(x-19,-7,37,24,glass?"#171922":"#C9DCF426",8);
+        c.beginPath(); c.roundRect(x-19,-7,37,24,8); c.strokeStyle="#201D29"; c.lineWidth=4; c.stroke();
+        if(glass) path(`M${x-8} 12l11 -14m-2 14l9 -12`,"#667386",3);
+      }
+      line(8,1,16,1,ink,4); line(-29,-1,-44,-3,ink,4);
+    }
+    if(speaking>.09 || o.smile) {
+      local(13,34,1,0,()=>{
+        c.scale(1,.6+speaking);
+        path("M-16 -5H16Q15 11 0 11Q-13 10 -16 -5Z","#541F32");
+        path("M-14 -5H14L12 1H-11Z",white);
+        if(speaking>.4) oval(1,7,7,3,"#F5756F");
+      });
+    } else path(brow?"M3 36Q14 28 25 35":"M2 32Q13 40 25 30","#6B302B",3);
+    if(beard) path("M-7 29Q-4 20 12 22Q26 19 33 29Z",a.hair);
+  });
+}
+
+function legs(a,knee) {
+  const cloth=a.phase===3?"#39383B":a.phase===5?"#2D2230":a.suit;
+  oval(-5,493,105,11,"#17203824");
+  box(-42,234,84,37,cloth,15);
+  for(const s of [-1,1]) {
+    const x=s*33, bend=x+knee, foot=x*1.08+knee*.25;
+    line(x,239,bend,350,cloth,59);
+    line(bend,350,foot,455,cloth,56);
+    path(`M${x-14} 246L${bend-16} 350L${foot-16} 465`,shade,10);
+    line(bend+14,371,foot+14,435,"#FFFFFF0C",6);
+    local(foot,0,1,0,()=>{
+      c.scale(s,1);
+      path("M-26 460H26L37 467Q65 473 64 490H-28Z","#20202A");
+      box(-29,487,94,7,"#161722",3);
+      path("M35 472L48 478",light,4);
+    });
+  }
+}
+
+function jacket(a) {
+  const woman=a.phase===1, bow=a.phase===0;
+  box(-17,38,35,61,a.skin,8);
+  path("M-17 49L18 50V71L-17 62Z",shade);
+  path("M-16 70L-57 84Q-71 88 -69 112L-59 193L-65 259H-7L1 238L10 259H65L60 190L70 111Q71 88 57 84L16 70Z",a.suit);
+  path("M-28 76L0 86L27 74L16 209H-15Z",bow?"#FAE6BB":"#EDECF2");
+  if(bow) {
+    path("M0 89L-25 79V108L0 96L25 108V79Z",a.tie); oval(0,93,7,9,"#E44147");
+    for(const y of [126,151,176,199]) oval(0,y,3,3,"#C58E34");
+  } else if(!woman) {
+    path("M-10 92L0 83L10 92L6 103L10 191L0 204L-10 191L-5 103Z",a.tie);
+  } else path("M-17 89Q-1 142 17 89","#DEA34D",3);
+  for(const s of [-1,1]) {
+    local(0,0,1,0,()=>{
+      c.scale(s,1);
+      path(bow?"M18 66L0 83L17 86L29 76Z":"M18 66L0 83L16 101L29 76Z",white);
+      path("M21 71L46 84L36 102L48 111L13 195Z",a.trim);
+      path("M24 211H54V218H24Z",a.trim);
+      path("M54 126L60 190L55 232",shade,4);
+    });
+  }
+  if(a.phase===0||a.phase===4) path("M29 143L37 134L44 141L49 137L53 143Z",white);
+  line(28,145,54,145,a.trim,4);
+  if(woman) oval(0,115,6,6,"#FFDA81");
+  else if(!bow) oval(0,223,3.5,3.5,light);
+}
+
+// An explicit elbow lets a foreground arm cross the chest without a joint flip.
+function sleeve(a,s,[x,y,pose,bend]) {
+  const shoulder=new Vector2(51*s,105), wrist=new Vector2(x,y);
+  const v=wrist.clone().sub(shoulder);
+  const normal=new Vector2(v.y*s,-v.x*s).normalize();
+  if(v.x*s>22) normal.negate();
+  const elbow=bend ? new Vector2(...bend) : shoulder.clone().lerp(wrist,.5).addScaledVector(normal,
+    Math.min(71,Math.sqrt(Math.max(0,89*89-v.lengthSq()/4))));
+  const fore=wrist.clone().sub(elbow).normalize();
+  line(shoulder.x,shoulder.y,elbow.x,elbow.y,a.suit,39);
+  line(shoulder.x,shoulder.y,elbow.x,elbow.y,shade,39);
+  line(elbow.x,elbow.y,x,y,a.suit,38);
+  for(const [start,end] of [[4,25],[33,41]]) {
+    if(elbow.distanceTo(wrist)>end+21)
+      line(elbow.x+fore.x*start-3,elbow.y+fore.y*start-4,elbow.x+fore.x*end-3,elbow.y+fore.y*end-4,light,5);
+  }
+  local(x,y,1,fore.angle(),()=>{
+    box(-27,-16,15,32,white,3);
+    for(const dx of [-35,-44]) oval(dx,10,2,2,light);
+  });
+}
+function hand(a,s,[x,y,pose],r) {
+  local(x,y,r/30,0,()=>{
+    c.scale(s,1);
+    if(pose==="point") line(4*s,-9,51*s,-25,a.skin,14);
+    if(pose==="palm") {
+      path("M-24 -7Q-20 -20 -5 -13L1 -22Q9 -29 15 -20L14 -10L37 -13Q54 -11 43 3Q23 24 1 20Q-22 17 -24 -7Z",a.skin);
+      return;
+    }
+    oval(0,0,31,31,a.skin);
+    path("M-28 12Q-10 28 13 22Q27 18 30 6Q26 30 1 31Q-21 31 -28 12Z","#68322D18");
+  });
+}
+function person(name,x,y,scale,t,o={}) {
+  const a=cast[name];
+  const breath=sin(3*t+a.phase)*1.9;
+  const arms=[o.left||[-71,257],o.right||[71,257]];
+  local(x,y,scale,0,()=>{
+    if(!o.bust) legs(a,o.knee??0);
+    const lean=o.lean||0;
+    local(241*sin(lean),breath+241*(1-cos(lean)),1,lean,()=>{
+      if(a.phase===1) {
+        oval(-3,6,70,73,a.hair);
+        oval(-43,41,38,45,a.hair); oval(42,44,33,44,a.hair);
+      }
+      jacket(a);
+      face(a,t,o);
+      arms.forEach((pos,i)=>sleeve(a,2*i-1,pos));
+      o.prop?.(a);
+      arms.forEach((pos,i)=>hand(a,2*i-1,pos,o.radius??32));
+    });
+  });
+}
+
+function cloud(x,y,s) {
+  local(x,y,s,0,()=>{
+    path("M-148 0Q-147 -39 -97 -35Q-79 -94 -18 -72Q41 -146 95 -49Q154 -49 155 0Z",white);
+  });
+}
+function column(x,y,h,w,stone,side,edge) {
+  box(x-w/2,y,w,h,stone);
+  box(x+w*.23,y,w*.27,h,side);
+  for(let i=-1;i<=1;i++) box(x+i*w*.2-w*.14,y+25,w*.08,h-50,edge,6);
+  for(const end of [y,y+h-34]) {
+    box(x-w*.64,end,w*1.28,34,stone,5);
+    box(x-w*.64,end+26,w*1.28,8,side);
+  }
+}
+function seal(x,y,r) {
+  local(x,y,r/50,0,()=>{
+    path("M-35 14L-38 78L-14 64L0 85L11 22Z M-6 16L19 83L30 62L53 68L30 6Z","#CA3042");
+    for(let i=0;i<18;i++) oval(41*cos(i*TAU/18),41*sin(i*TAU/18),10,10,gold);
+    oval(0,0,44,44,"#DE8A25"); oval(0,0,37,37,gold);
+    path("M0 -28L8 -9L28 -9L13 5L17 25L0 15L-17 25L-13 5L-28 -9L-8 -9Z","#FFF0A5");
+  });
+}
+function coupon(x,y,s,angle) {
+  local(x,y,s,angle,()=>{
+    box(-130,-78,266,168,shade,5);
+    box(-133,-84,266,168,"#FFFAE3",5);
+    box(-124,-75,248,150,"#298D7B",3);
+    box(-119,-70,238,140,"#FFFAE3");
+    for(const i of [-1,1]) for(const j of [-1,1]) oval(113*i,65*j,10,10,"#298D7B");
+    for(let j=0;j<4;j++) box(42,-46+j*9,56,4,"#9BBF9E",2);
+    seal(69,17,25);
+    type("$4",-39,-15,79,123,"#166451");
+    type("PER YEAR",-29,38,20,112,"#166451");
+  });
+}
+// White calendar tabs extend to the left edge. The type stays inside the safe area.
+function priceSlug(label,value) {
+  const p=st.isPortrait, x=st.safe.left-26;
+  local(x,st.safe.top+(p?32:4),p?1.34:1,0,()=>{
+    box(-90,8,387,116,shade,6); box(-90,0,387,116,white,6);
+    box(-13,29,82,65,"#DE9D28",6); box(-7,48,70,40,white);
+    for(const k of [4,46]) box(k,20,7,19,"#BC831C",3);
+    for(let j=0;j<8;j++) box(-3+(j%4)*17,53+Math.floor(j/4)*16,11,11,"#F3C348",1);
+    for(const [text,y,size,weight] of [[label,35,23,400],[value,75,48,600]]) {
+      st.drawText(text,90,y,{align:"left",baseline:"middle",family:'Arial, sans-serif',
+        size,weight,color:"#1C1C21",maxWidth:196});
+    }
+  });
+}
+function facade(W,H,lawn,p) {
+  box(-90,-90,W+180,H+180,"#97CED1");
+  const roof=p?406:-46, base=lawn-85, center=W*.54;
+  box(-80,roof,W+160,base-roof,"#F6F4E9");
+  box(center-507,roof,1014,base-roof,"#D3D2CD");
+  for(let k=-3;k<=3;k++) {
+    const x=center+276*k, y=base-(p?580:427);
+    const casing=k&&Math.abs(k)<2?"#EAE9E3":white;
+    oval(x,y,103,68,casing);
+    box(x-99,y,198,339,casing);
+    box(x-80,y+13,160,302,"#83B7CE");
+    path(`M${x+11} ${y+13}h69v302H${x-54}Z`,"#689EBE");
+    box(x-7,y,14,338,casing); box(x-86,y+155,172,13,casing);
+    box(x-107,y,214,15,"#E1DED6"); box(x-109,y+327,218,21,casing);
+    box(x-92,y+348,184,17,"#413C4812");
+  }
+  box(center-112,base-351,224,351,white); box(center-97,base-335,194,335,"#674536");
+  box(center-5,base-335,10,335,"#493527");
+  for(const s of [-1,1]) {
+    box(center+s*28-5,base-157,10,59,gold,4);
+    for(let i=0;i<2;i++) column(center+s*(183+344*i),roof+9,base-roof,119,white,"#E6E5DE","#FAF8F2");
+  }
+  box(-60,roof-49,W+120,58,"#E5E3DA"); box(-60,roof-58,W+120,20,white);
+  box(-60,roof+8,W+120,14,shade);
+  local(center,roof-57,1,0,()=>{
+    path("M-810 0L0 -263L810 0Z",white);
+    path("M-657 -19L0 -229L657 -19Z","#E5E3DA");
+    oval(0,-103,64,64,"#D6CEB9"); oval(0,-103,51,51,"#F5F3E7");
+    line(0,27,0,151,"#515267",9);
+    box(-38,144,76,108,"#515267",3); box(-28,154,56,86,"#DFEDF2");
+    line(0,148,0,248,"#515267",7);
+  });
+  box(-50,base,W+100,H-base,"#73B453");
+  for(let i=0;i<16;i++) {
+    const x=i*140;
+    if(Math.abs(center-x)<586) continue;
+    oval(x,base-27,108,98+33*cos(i),"#519748");
+    oval(x-29,base-55,64,51+31*cos(i),"#68AB49");
+  }
+  const step=p?520:416;
+  for(let i=0;i<4;i++) box(center-step-48*i,base+i*26,2*step+96*i,26,i%2?"#C6C7C2":"#E3E2DE");
+  box(-50,lawn+8,W+100,H-lawn,"#CADB73");
+  path(`M-40 ${H-92}L${W+60} ${H-141}V${H+60}H-40Z`,"#B7CD60");
+}
+
+function bank(t) {
+  const p=st.isPortrait;
+  const open=1-ramp(t,.15,1.05), reply=ramp(t,2.12,1.86);
+  st.useCamera({zoom:1+.094*open+.037*reply,x:(p?-9:-71)*open+(p?4:27)*reply,y:12*reply},()=>{
+    facade(st.W,st.H,p?1310:791,p);
+    // The rear row reacts from left to right. Keep the paper clear of the first wrist.
+    const lift=spring(t-.38), answer=spring(t-1.55), trade=spring(t-2.17), nod=spring(t-2.72);
+    if(p) {
+      person("dean",793,591,1.32,t,{look:-1,knee:-22,left:[-128,180-104*answer],right:[-17,189-87*trade]});
+      person("agent",218,611,1.26,t,{knee:24,left:[-34,146-43*trade,null,[-101,169]],right:[147,32-51*nod,null,[117,107]]});
+    } else {
+      person("agent",1376,294,1.35,t,{look:-1,knee:-23,lean:.04,tilt:-.09*nod,
+        left:[-78,179-91*nod],right:[-5,124-15*trade],worried:true});
+      person("trader",1127,299,1.39,t,{look:-1,knee:-34,angry:true,lean:.055,
+        right:[-31,157-31*trade],left:[-46,206+21*sin(t*4)],talk:t>2.4&&t<3.1});
+      person("dean",1657,320,1.36,t,{look:-1,knee:-19,lean:-.024,
+        left:[-136,175-122*nod],right:[-6,174-23*nod],tilt:-.12*nod});
+      person("chair",881,351,1.35,t,{look:-1,knee:-29,lean:.025-.072*answer,
+        left:[-86,179-94*answer+10*sin(t*5)],right:[4,162-59*answer+7*cos(5*t)],
+        worried:true,tilt:.08*answer,talk:t>1.75&&t<3.7,radius:35});
+    }
+    const y=(p?201:184)-75*lift+4*sin(t*4);
+    const size=p?1:.83;
+    person("broker",p?308:289,p?827:320,p?1.86:1.41,t,{
+      knee:p?14:22, left:p?[-89,173-75*answer,"palm"]:[38,y+40,null,[-19,178]],
+      right:[p?61:85,y+(p?35:39)],radius:p?26:27,
+      talk:t<1.94||t>3.35,smile:t<1.65,tilt:-.046*lift+.075*answer,
+      prop:()=>coupon((p?61:85)+124*size,y,size,-.078+.18*(1-lift)),
+    });
+  });
+  priceSlug("BOND PRICE","$100");
+}
+
+// A dial fixed to the hearing-room wall. The two endpoints denote 4% and 8%.
+function dial(x,y,s,t) {
+  const q=ramp(t,.64,1.35);
+  local(x,y,s,0,()=>{
+    oval(6,12,237,237,shade);
+    oval(0,0,237,237,"#372F3F"); oval(0,0,222,222,"#FFF9E8");
+    oval(0,0,210,210,"#EDE5D1"); oval(0,3,205,205,"#FFFDF6");
+    for(let i=0;i<21;i++) {
+      const z=PI*(1+i/20);
+      line(167*cos(z),167*sin(z),187*cos(z),187*sin(z),i<10?"#1FB798":i<15?"#F9B92C":red,13);
+    }
+    const angle=PI*(1+q)+.06*sin(18*t)*q*(1-q);
+    local(0,0,1,angle,()=>{
+      path("M-33 -10L157 0L-33 10Z",red);
+    });
+    oval(0,0,21,21,ink); oval(0,0,10,10,gold);
+    type(Math.round(4+4*q)+"%",0,82,100,215);
+    type("CURRENT YIELD",0,150,25,236,ink,700);
+  });
+}
+function microphone(x,y,s,flip) {
+  local(x,y,s,0,()=>{
+    c.scale(flip,1);
+    box(-55,-14,110,21,"#343149",9);
+    path("M0 -10V-107L82 -146","#454764",12);
+    line(62,-136,107,-158,"#32334A",26);
+    oval(111,-160,18,18,"#525978");
+    line(76,-141,85,-146,red,25);
+  });
+}
+function hearing(t) {
+  const p=st.isPortrait, W=st.W, H=st.H, rail=p?1210:622;
+  const move=ramp(t,.17,1.74), reaction=spring(t-1.81), settle=ramp(t,2.34,1.53);
+  const desk=p?1762:1048;
+  st.useCamera({zoom:1+.047*move+.012*settle,x:p?0:29*move,y:p?-24*move:9*move},()=>{
+    box(0,0,W,H,"#D9A947");
+    for(let x=p?235:511;x<W+104;x+=p?606:515)
+      column(x,-40,rail+90,120,"#F0CD94","#CB8F5B","#DAA464");
+    const gallery=p?[[122,"clerk"],[939,"agent"]]:[[653,"agent"],[892,"trader"],[1260,"dean"],[1742,"clerk"]];
+    gallery.forEach(([x,who],i)=>{
+      const react=spring(t-1.8-i*.15);
+      box(x-113,rail-184,226,220,"#723F44",65);
+      box(x-97,rail-173,194,201,"#AC3644",50);
+      person(who,x,rail-(p?251:319)+(i%2)*14,p?1.15:1.39,t,{
+        bust:true,look:x>1100||p&&i?-1:1,tilt:(i%2?1:-1)*.097*react,
+        left:i===1?[-91,147-74*react]:undefined,angry:i===1,worried:i===0,
+      });
+    });
+    box(0,rail,W,H-rail,"#C89D8A");
+    box(0,rail,W,25,"#DFA992");
+    box(0,rail+25,W,12,"#A97160");
+    for(let x=-30;x<W;x+=381) {
+      box(x,rail+57,342,424,"#D9AB97",12);
+      box(x+13,rail+71,316,396,"#BD9180",9);
+    }
+    dial(p?540:304,p?436:266,p?1.13:.834,t);
+    const x=p?540:1255, y=p?1038:372;
+    const cue=ramp(t,.39,.8), out=ramp(t,2.55,.9);
+    const l=-128-42*cue+33*out, r=-9-64*cue+67*out;
+    const raise=47*cue+14*reaction-23*out;
+    person("chair",x,y,p?3.15:3.48,t,{
+      bust:true,look:-1,talk:t<3.95,faceScale:p?1:.93,radius:p?27:34,
+      tilt:.065-.17*reaction+.12*settle,worried:t<2.2,
+      left:[p?-101:l,133-raise+6*sin(5*t),null,[p?-95:-134,175]],
+      right:[p?69:r,139-raise-12*reaction+6*cos(5*t),null,[p?92:-16,174]],
+    });
+    box(0,desk,W,H-desk,"#875651");
+    box(0,desk,W,16,"#E6AF8E");
+    box(0,desk+16,W,12,"#AF6E57");
+    for(const s of [-1,1]) microphone(x+s*(p?405:564),desk-14,1.15,-s);
+  });
+}
+
+function sign(x,y,s,t) {
+  const sell=spring(t-1.27);
+  local(x,y,s,0,()=>{
+    box(-21,-139,42,st.isPortrait?720:365,"#54291F");
+    box(-19,-139,13,st.isPortrait?720:365,"#774029");
+    for(const dir of [-1,1]) {
+      const accent=dir===1?sell:1-sell;
+      const swing=.065*(1-ramp(t,0,.55))+.092*(sell-ramp(t,1.41,.65));
+      local(dir*21,0,1+.012*accent,dir*swing,()=>{
+        c.save(); c.scale(dir,1);
+        path("M0 -88H316L398 4L316 96H0Z",dir===1?"#D3A535":"#C3324A");
+        path("M0 -94H316L398 -1L316 88H0Z",dir===1?"#FAD854":"#ED3450");
+        path("M0 -94H316L323 -86H0Z","#FFFFFF28");
+        c.restore();
+        c.shadowColor=dir===1?"#95682F":"#912036"; c.shadowOffsetY=5;
+        type(dir===1?"SELL":"BUY",181*dir,1,94,255,white,900);
+      });
+    }
+  });
+}
+
+function market(t) {
+  const p=st.isPortrait, W=st.W, H=st.H, floor=p?1258:743;
+  const pan=Easing.easeInOutCubic((t-.54)/1.55), fall=ramp(t,2.28,1.8);
+  st.useCamera({zoom:1.041+.021*fall,x:(p?11:34)*(2*pan-1),y:5+14*fall},()=>{
+    box(0,0,W,H,"#2DC9B3");
+    cloud((p?94:482)+14*t,p?281:219,p?1.51:1.95);
+    cloud(W-(p?133:438)+12*t,p?330:150,1.27);
+    cloud(46+18*t,p?761:426,1.85); cloud(W-51+11*t,p?691:338,1.66);
+    box(0,floor,W,H-floor,"#6FE0CC");
+    sign(W/2,p?482:218,p?1:.976,t);
+    const bid=spring(t-.16), offer=spring(t-1.29), recoil=spring(t-2.74);
+    const side=p?303:522, sideY=p?906:390;
+    person("dean",W/2-side,sideY,p?1.2:1.316,t,{
+      talk:t<1.5, knee:27, lean:-.052+.084*bid-.09*offer, tilt:.075*bid,
+      left:[24,166-63*bid+43*offer+6*sin(5*t),null,[-15,177]],
+      right:[133,196-107*bid+69*offer+9*cos(5*t),null,[100,176]],
+    });
+    person("trader",W/2+side,sideY-12,p?1.2:1.34,t,{
+      look:-1,knee:-26,lean:.057-.109*offer,angry:true,talk:t>1.42&&t<3.65,
+      tilt:-.076*offer+.14*recoil,
+      left:[-49-68*offer,210-157*offer+44*recoil,null,[-119,156]],
+      right:[53,211-19*offer+5*sin(t*4),null,[118,155]],
+    });
+    for(const dir of [-1,1]) {
+      const at=t-2.19-.115*dir;
+      if(at<=0) continue;
+      const y=(p?652:475)+(p?75:194)*ramp(at,.14,.74)+7*sin(5*at);
+      local(W/2+dir*(p?290:259),y,(p ? .84 : .9)*spring(at),0,()=>{
+        path("M-31 -82H31V-8H66L0 63L-66 -8H-31Z","#BA3146");
+        path("M-31 -93H31V-19H66L0 52L-66 -19H-31Z",red);
+        box(-15,-78,8,44,"#FC7581",4);
+      });
+    }
+    person("agent",W/2,p?1061:396,p?1.51:1.31,t,{
+      knee:30,lean:-.04+.084*pan-.041*fall,turn:2*pan-1,
+      tilt:lerp(-.08,.11,pan)-.15*recoil,worried:t>1.42,radius:35,
+      left:[18-89*offer,159-54*bid-14*offer+93*recoil+6*sin(t*5),null,[-38-54*offer,176]],
+      right:[p?105:122,154-59*bid-35*offer+110*recoil-6*sin(t*4),null,[92,178]],
+    });
+  });
+}
+
+function coins(x,y,count) {
+  for(let j=0;j<count;j++) {
+    const top=y-21*j;
+    box(x-79,top-18,158,22,"#E79921");
+    oval(x,top+4,79,13,"#CE771D");
+    box(x-79,top-18,158,19,"#EEA622");
+    for(const dx of [-54,-43,19,31]) box(x+dx,top-16,6,20,"#FFD765");
+    oval(x,top-18,79,14,gold);
+    oval(x,top-18,58,9,"#E79D21");
+    oval(x,top-16,54,7,"#FFDC5C");
+  }
+}
+// Cross out the old stack, then slide it aside to make room for the new price.
+function board(x,y,s,t) {
+  const p=st.isPortrait, slide=ramp(t,1.14,.57), reveal=spring(t-1.93);
+  local(x,y,s,0,()=>{
+    for(const i of [-1,1]) {
+      const foot=p?1434:532, post=(p?477:573)*i;
+      box(post-13,284,26,foot-284,"#283032");
+      box(post-83,foot,166,20,"#283032",9);
+    }
+    box(-623,-344,1246,688,"#2C3437",37);
+    box(-608,-329,1216,658,white,24);
+    box(-136,316,272,25,"#4D565C",4);
+    box(-91,296,110,18,red,5); box(-91,296,28,18,ink,3);
+    local(0,p?4:-6,p?1.17:1,0,()=>{
+      type("BOND PRICE",0,-222,52,441,"#242333",700);
+      local(-166*slide,0,1,0,()=>{
+        coins(0,90,10);
+        const cross=ramp(t,.39,.29), back=ramp(t,.74,.29);
+        if(cross) line(-113,-149,-113+226*cross,-149+267*cross,"#E3041CE8",43);
+        if(back) line(113,-149,113-226*back,-149+267*back,"#E3041CE8",43);
+        type("$100",0,202,83,225);
+      });
+      const down=ramp(t,1.59,.37);
+      if(down>0) local(-3,-22,down,0,()=>{
+        path("M-40 -42L33 49","#E3041C",24);
+        path("M54 75L-19 54L52 7Z","#E3041C");
+      });
+      if(reveal>0) local(171,90,reveal,0,()=>{
+        coins(0,0,5);
+        type("$50",0,112,85,211,"#137563");
+        const underline=ramp(t,2.9,.47);
+        if(underline) line(-75,166,-75+150*underline,166-3*underline,"#199781",8);
+      });
+    });
+  });
+}
+
+// Side-view audience. The hands and seat rails stay in front of the lap.
+function student(x,y,s,t,i) {
+  const tone=cast[["broker","dean","agent"][i]].skin;
+  const cloth=i===1?"#373442":"#282936";
+  const nod=ramp(t,1.83+i*.17,.24)-ramp(t,2.17+i*.17,.45);
+  local(x,y,s,0,()=>{
+    line(-9,266,-117,266,ink,34);
+    line(-117,266,-124,412,ink,32);
+    line(-124,409,-155,415,ink,23);
+    for(const dx of [-38,43]) line(dx,284,dx-35,432,"#30343C",13);
+    box(-66,68,123,196,cloth,27);
+    line(-53,108,-78,195,cloth,26); line(-78,195,-124,249,cloth,26);
+    oval(-125,248,16,14,tone);
+    local(0,3*nod,1,-.1-.14*nod+.025*sin(3*t+i),()=>{
+      box(-23,20,39,58,tone,8); box(-60,-57,112,109,tone,36);
+      oval(-60,11,9,10,tone);
+      path("M-54 -7Q-74 -27 -77 -69Q-49 -60 -14 -68Q51 -87 61 -32L57 17Q31 52 -19 31L-37 -12Z",i===1?"#302637":ink);
+      path("M-40 -47Q-16 -48 17 -55",light,5);
+    });
+    box(-28,112,124,162,"#474853",20);
+    box(-138,262,231,24,"#373A47",10);
+    box(-126,263,210,7,"#5B5F6E",4);
+  });
+}
+
+function lesson(t) {
+  const p=st.isPortrait, W=st.W, H=st.H;
+  const push=ramp(t,1.05,1.45), follow=ramp(t,1.14,.57);
+  const settle=ramp(t,2.78,1.77);
+  st.useCamera({zoom:1+.056*push-.027*settle,x:p?0:27*push-22*settle,y:-21*push+16*settle},()=>{
+    box(0,0,W,H,"#6C8782"); box(0,H-107,W,107,"#B2D8CF");
+    box(0,H-123,W,16,"#536964");
+    board(p?540:1072,p?631:469,p ? .776 : 1,t);
+    const aim=spring(t-.29)-.59*spring(t-2.74)+.17*spring(t-3.76);
+    const right=[p?123:105-21*follow,157-57*aim+sin(5*t)*4,null,[p?85:75,191]];
+    person("clerk",p?245:599,p?1121:291,p?1.34:1.476,t,{
+      right,left:[-7,184-29*push,null,[-94,163]],radius:21,
+      talk:t<4.46,smile:true,tilt:-.06*aim+.12*follow,
+      prop:()=>{
+        const tipX=p?106-112*follow:229-91*follow;
+        const tipY=p?-293-85*aim:148-89*aim;
+        line(right[0],right[1],tipX,tipY,"#39313D",6);
+        oval(tipX,tipY,8,8,red);
+      }
+    });
+    const row=p?[627,905]:[1480,1715,1945];
+    for(let i=row.length-1;i>=0;i--) student(row[i],(p?1354:468)-i*12,p?1.38:1.47,t,i);
+  });
+  priceSlug("COUPON","$4 a year");
+}
+
+// A larger, low-contrast loop and pointed leaf repeat behind the close-up.
+function wallpaper(W,H) {
+  box(0,0,W,H,"#AD3131");
+  const embroidery="#C44845";
+  for(let y=-150;y<H+244;y+=474) for(let x=-115;x<W+244;x+=474) {
+    local(x,y,1,0,()=>{
+      for(let k=0;k<4;k++) {
+        c.rotate(PI/2);
+        path("M0 -237C-70 -163 -114 -150 -151 -151C-150 -114 -163 -70 -237 0",embroidery,10);
+        path("M0 -73C-60 -103 -82 -49 -37 -18Q-2 4 0 52Q1 4 39 -18C82 -48 64 -102 0 -73",embroidery,9);
+        path("M-124 -124Q-81 -126 -56 -161Q-69 -110 -83 -83Q-110 -69 -161 -56Q-126 -81 -124 -124Z",embroidery,9);
+      }
+    });
+  }
+}
+
+// The certificate keeps the opening coupon's green keyline and gold seal.
+function certificate(x,y,s,t) {
+  const answer=spring(t-2.43), rule=Easing.easeOutCubic((t-.18)/.48);
+  local(x,y,s,.048*(1-answer)-.022,()=>{
+    box(-448,-264,910,562,"#6718297D",9);
+    box(-455,-281,910,562,"#FFF9E4",9);
+    for(const pad of [20,35]) {
+      c.beginPath(); c.roundRect(-455+pad,-281+pad,910-2*pad,562-2*pad,8);
+      c.lineWidth=pad===20?8:3; c.strokeStyle="#278C79"; c.stroke();
+    }
+    for(const i of [-1,1]) for(const j of [-1,1]) {
+      local(i*420,j*246,1,0,()=>{
+        c.scale(i,j);
+        path("M10 -62Q-7 10 -61 10H10Z","#278C79");
+        oval(-6,-6,17,17,"#278C79"); oval(-6,-6,10,10,"#FFF9E4");
+      });
+    }
+    // Engraved rosette behind the changing yield.
+    local(197,47,1,0,()=>{
+      for(let i=0;i<24;i++) {
+        c.rotate(TAU/24);
+        path("M0 -89C-65 -140 -42 -182 0 -181C42 -182 65 -140 0 -89Z","#E6E5C8",2.5);
+      }
+      oval(0,0,143,143,"#F8F2CF"); oval(0,0,138,138,"#FFF9E4");
+    });
+    for(const j of [-1,1]) {
+      line(-281,j*4-115,263,j*4-115,"#659E81",j===1?2:4);
+      line(j*274,-174,j*309,-174,"#78A988",3);
+    }
+    type("CURRENT YIELD",0,-174,55,506,"#15594C",700);
+    type("$4",-210,-32,104,210);
+    if(rule>0) box(-333,32,246*rule,9,"#166451",4);
+    if(t>.68) local(-210,104,spring(t-.68),0,()=>type("$50",0,0,102,215));
+    if(t>1.29) type("=",-9,36,91,76);
+    if(t<2.43) {
+      const waiting=1-ramp(t,2.2,.23);
+      local(197,47,waiting,0,()=>type("?",0,0,161,200,"#488A70"));
+    } else if(answer>0) {
+      local(197,47,answer,-.048,()=>type("8%",0,0,163,250,"#C02E3F",900));
+    }
+    seal(354,-178,54);
+  });
+}
+function payoff(t) {
+  const p=st.isPortrait, W=st.W, H=st.H;
+  const lift=spring(t-.13), hit=spring(t-2.43), lean=ramp(t,.5,1.59);
+  st.useCamera({zoom:1+(p ? .015 : .046)*lean+(p ? .026 : .059)*hit,x:p?0:31*hit,y:0},()=>{
+    wallpaper(W,H);
+    const s=p?4.31:3.78;
+    const x=p?540:399, y=p?595:417;
+    const paperY=(p?1250:565)+109*(1-lift)+6*sin(3*t);
+    const paperX=p?540:1231;
+    const size=p ? .982 : 1.181;
+    const handY=(paperY-y+(p?170:152))/s;
+    const grip=(paperX-x-(p?425:435)*size)/s;
+    person("broker",x,y,s,t,{
+      bust:!p,talk:t<3.12,smile:t>=3.12,tilt:-.065+.118*hit,radius:p?19:23,
+      left:p?[grip,handY,null,[-98,142]]:[12+14*lean,138-10*hit,"point",[-76,167]],
+      right:p?[-grip,handY,null,[98,142]]:[grip,handY,null,[137,139]],
+      prop:()=>certificate((paperX-x)/s,(paperY-y)/s,size/s,t),
+    });
+  });
+}
+
+const shots=[bank,hearing,market,lesson,payoff];
+st.start(t=>{
+  c.lineJoin="round"; c.lineCap="round";
+  const i=beats.findLastIndex(([at])=>t>=at);
+  shots[i](t-beats[i][0]);
+});
+</script>
+</body>
+</html>

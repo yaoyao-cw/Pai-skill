@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Quiet rings · explainer-video</title>
+</head>
+<body>
+<script type="module">
+import { ExplainerStage } from "../../runtime/stage.js";
+import { TAU, lerp, smoothstep, createRng } from "../../runtime/motion.js";
+import { THREE, createPhysicalWorld, PhysicalMaterials, drawMonumentType, drawPhysicalCaption } from "../../runtime/physical-world.js";
+
+const acts = [
+  ["Loose grains", "A circular Chladni plate", "Six hundred silver beads lie scattered across the steel.", "click"],
+  ["First contact", "The driver sends a tone", "As the plate vibrates, the beads hop across its face.", "riser"],
+  ["Quiet rings", "A radial standing wave", "The beads gather along circles where the plate barely moves.", "chime"],
+  ["After the tone", "The pattern stays", "Cut the sound and the rings remain on the steel.", "click"],
+];
+const chapters = acts.map(([title], i) => ({ title, start: i * 5, end: (i + 1) * 5 }));
+const captions = acts.map((act, i) => ({ text: act[2], start: i * 5, end: (i + 1) * 5 }));
+const st = new ExplainerStage({
+  id: "quantum-fluid-shader", title: "Quiet rings", duration: 20, fps: 30,
+  bg: "#0F1117", chapters, captions,
+  events: acts.map((act, i) => ({ t: i * 5, sfx: act[3] })),
+});
+st.meta.bgm = "minimal_zen";
+st.meta.narration = captions.map(cue => cue.text).join(" ");
+Object.defineProperties(st, { width: { get: () => st.W }, height: { get: () => st.H } });
+const world = createPhysicalWorld("noir-maquette", { shadowSpan: 6 });
+const { scene, camera } = world;
+
+function part(geometry, material, x, y, z, parent = scene) {
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.position.set(x, y, z);
+  mesh.castShadow = mesh.receiveShadow = true;
+  parent.add(mesh);
+  return mesh;
+}
+
+const brass = PhysicalMaterials.brushedMetal("#C08B43", 0.74, 0.25);
+const steel = PhysicalMaterials.brushedMetal("#273343", 0.70, 0.33);
+const edge = PhysicalMaterials.brushedMetal("#8494A4");
+const black = PhysicalMaterials.stone("#171A22");
+const driver = new THREE.Group();
+scene.add(driver);
+
+function turn(profile, material, parent = scene) {
+  const section = profile.map(([r, h]) => new THREE.Vector2(r, h));
+  return part(new THREE.LatheGeometry(section, 144), material, 0, 0, 0, parent);
+}
+turn([[0,0.03],[1.26,0.03],[1.32,0.09],[1.32,0.20],[1.23,0.28],[0,0.28]], black);
+turn([[0,0.26],[0.73,0.26],[0.73,0.36],[0.52,0.40],[0.37,0.54],[0.29,0.65],
+      [0.29,1.12],[0.41,1.20],[0.66,1.28],[0.66,1.35],[0,1.35]], brass);
+turn([[0.32,1.16],[0.32,1.22],[0.23,1.28],[0.23,2.02],[0.36,2.11],
+      [0.64,2.15],[0.64,2.21]],brass);
+for (const h of [0.56,0.70,0.79,0.88,0.97]) {
+  turn([[0.29,h],[0.33,h],[0.33,h+0.025],[0.29,h+0.025]], edge);
+}
+for (let i = 0; i < 6; i++) {
+  const a = i * TAU / 6;
+  part(new THREE.CylinderGeometry(0.073,0.074,0.04,6), brass,
+    1.03 * Math.cos(a),0.285,1.03 * Math.sin(a));
+}
+turn([[0,1.32],[2.97,1.32],[3.06,1.36],[3.06,1.45],[3.02,1.49],[0,1.49]], steel, driver);
+turn([[3.058,1.37],[3.068,1.38],[3.068,1.407],[3.058,1.415]], edge, driver);
+turn([[0,1.49],[0.13,1.49],[0.13,1.51],[0.10,1.53],[0,1.53]], brass, driver);
+
+const rng = createRng("radial-modes");
+const grains = [];
+for (let ring = 1; ring <= 4; ring++) {
+  const count = ring * 60;
+  for (let i = 0; i < count; i++) {
+    const angle = TAU * (i + ring * 0.17) / count;
+    grains.push({
+      angle, ringRadius: 0.70 * ring,
+      startRadius: 2.88 * Math.sqrt(rng()), drift: (rng() - 0.5) * TAU,
+      phase: rng() * TAU, size: 0.031 + rng() * 0.007,
+    });
+  }
+}
+const beads = new THREE.InstancedMesh(new THREE.SphereGeometry(1,10,8),
+  PhysicalMaterials.brushedMetal("#E2E8F0",0.56,0.19), grains.length);
+beads.castShadow = beads.receiveShadow = true;
+beads.frustumCulled = false;
+driver.add(beads);
+const bead = new THREE.Object3D();
+const spot = new THREE.SpotLight(0xd2eaff, 150, 24, 0.55, 0.54);
+spot.position.set(-2.9,7.2,2.1);
+spot.target.position.set(0,1.2,0);
+scene.add(spot, spot.target);
+world.rim.color.set("#38BDF8");
+world.floor.material.roughness = 0.62;
+
+st.start(t => {
+  const lock = smoothstep(4.8,14.1,t);
+  const drive = smoothstep(1.8,5.8,t) * (1 - smoothstep(14.1,16.2,t));
+  driver.position.y = 0.86 + drive * 0.014 * Math.sin(t * 42);
+  grains.forEach(({ angle, ringRadius, startRadius, drift, phase, size }, i) => {
+    const loose = drive * (1 - lock);
+    const r = lerp(startRadius,ringRadius,lock) + loose * 0.075 * Math.sin(t * 12 + phase);
+    const a = angle + drift * (1 - lock) + loose * 0.04 * Math.cos(t * 9 + phase);
+    bead.position.set(r * Math.cos(a), 1.49 + size + loose * 0.14 * Math.abs(Math.sin(t * 17 + phase)), r * Math.sin(a));
+    bead.scale.setScalar(size);
+    bead.updateMatrix();
+    beads.setMatrixAt(i, bead.matrix);
+  });
+  beads.instanceMatrix.needsUpdate = true;
+  const pitch = 0.29 + 0.28 * smoothstep(4,15,t);
+  const distance = st.isPortrait ? 15 : 11.7;
+  const azimuth = -0.28 + t * 0.015;
+  camera.fov = st.isPortrait ? 55 : 31;
+  camera.position.set(distance * Math.cos(pitch) * Math.sin(azimuth),
+    1.53 + distance * Math.sin(pitch), distance * Math.cos(pitch) * Math.cos(azimuth));
+  camera.lookAt(0,1.53,0);
+  camera.setViewOffset(st.W,st.H,st.isPortrait ? 0 : -st.W * 0.11,-st.H * 0.045,st.W,st.H);
+  world.renderToStage(st);
+  const [text, subtext, captionText] = acts[Math.min(3, Math.floor(t / 5))];
+  drawMonumentType(st, {
+    text, subtext, x: st.safe.left, y: st.safe.top,
+    size: st.isPortrait ? 102 : 92, subSize: st.isPortrait ? 34 : 28,
+    maxWidth: st.safe.w * (st.isPortrait ? 0.97 : 0.44),
+    serif: false, color: "#F8FAFC",
+    subColor: "#E2E8F0", alpha: 1,
+  });
+  drawPhysicalCaption(st, captionText, world.preset);
+});
+</script>
+</body>
+</html>

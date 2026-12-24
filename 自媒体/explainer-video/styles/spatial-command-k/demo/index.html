@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Command in brass</title>
+</head>
+<body>
+<script type="module">
+import { ExplainerStage } from "/core/runtime/stage.js";
+import { THREE, createPhysicalWorld, PhysicalMaterials, drawMonumentType, drawPhysicalCaption } from "/core/runtime/physical-world.js";
+
+const acts = [
+  ["Command K","Two keys share a contact.","Two keycaps hover on separate brass springs."],
+  ["Contact","The last millimetre closes the switch.","Press the command key, then the K."],
+  ["Fan out","Five paths leave the switch.","The signal travels from the contact to each block."],
+  ["Release","The springs return to rest.","As the keys rise, the five paths go quiet."],
+];
+const chapters = acts.map(([title], i) => ({ title, start: 5 * i, end: 5 * (i + 1) }));
+const captions = acts.map(([, , text], i) => ({ text, start: 5 * i + 0.25, end: 5 * i + 4.85 }));
+const st = new ExplainerStage({
+  id: "spatial-command-k", title: "Command in brass", duration: 20, fps: 30,
+  bg: "#F2EFE9", chapters, captions,
+  events: [[5.8,"click"],[7.15,"click"],[10.25,"ping"],[16.1,"click"]].map(([t, sfx]) => ({ t, sfx })),
+});
+st.meta.narration = captions.map(cue => cue.text).join(" ");
+st.meta.bgm = "cyber_grid";
+
+const world = createPhysicalWorld("sunlit-concrete", { shadowSpan: 7 });
+const { camera, scene } = world;
+camera.zoom = 1.18;
+const M = PhysicalMaterials;
+const hero = new THREE.Group();
+scene.add(hero);
+const TAU = Math.PI * 2;
+const ease = (t, a, b) => THREE.MathUtils.smoothstep(t, a, b);
+
+function mesh(geometry, material, parent, x = 0, y = 0, z = 0) {
+  const part = new THREE.Mesh(geometry, material);
+  part.castShadow = true;
+  part.receiveShadow = true;
+  part.position.set(x, y, z);
+  parent.add(part);
+  return part;
+}
+
+function group(parent, x = 0, y = 0, z = 0) {
+  const assembly = new THREE.Group();
+  assembly.position.set(x, y, z);
+  parent.add(assembly);
+  return assembly;
+}
+
+function outline(w, h, r) {
+  const s = new THREE.Shape();
+  const x = w / 2, y = h / 2;
+  s.moveTo(-x + r, -y);
+  s.lineTo(x - r, -y);
+  s.quadraticCurveTo(x, -y, x, -y + r);
+  s.lineTo(x, y - r);
+  s.quadraticCurveTo(x, y, x - r, y);
+  s.lineTo(-x + r, y);
+  s.quadraticCurveTo(-x, y, -x, y - r);
+  s.lineTo(-x, -y + r);
+  s.quadraticCurveTo(-x, -y, -x + r, -y);
+  return s;
+}
+
+function milled(shape, depth, bevel = 0.035) {
+  const geometry = new THREE.ExtrudeGeometry(shape, {
+    depth, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel,
+    bevelSegments: 3, curveSegments: 20,
+  });
+  return geometry.translate(0, 0, -depth / 2);
+}
+
+function flat(w, d, h, radius, bevel = 0.035) {
+  return milled(outline(w, d, radius), h, bevel).rotateX(-Math.PI / 2);
+}
+
+const brass = M.brushedMetal("#BE862C", 0.82, 0.27);
+const silver = M.brushedMetal("#9EA5A8");
+const ceramic = M.matteCeramic("#FAF7EF");
+const ink = M.matteCeramic("#18181B");
+const tileFinishes = [ink, M.matteCeramic("#2563EB"), M.matteCeramic("#EA580C")];
+const quarterTurn = Math.PI / 2;
+mesh(flat(7.45, 4.55, 0.52, 0.34), M.stone("#D6CFC1"), hero, 0, 0.31, 0);
+
+function rod(parent, start, end, radius, material) {
+  const a = new THREE.Vector3(...start), b = new THREE.Vector3(...end);
+  const delta = b.clone().sub(a);
+  const part = mesh(new THREE.CylinderGeometry(radius, radius, delta.length(), 12), material, parent);
+  part.position.copy(a).lerp(b, 0.5);
+  part.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), delta.normalize());
+  return part;
+}
+
+// The command glyph is bent wire inlaid flush with the ceramic face.
+function keyLegend(parent, command) {
+  const face = group(parent, 0, 0.333);
+  face.rotation.x = -Math.PI / 2;
+  const line = (a,b) => rod(face, [...a,0], [...b,0], 0.048, ink);
+  if (command) {
+    const s = 0.22, r = 0.17;
+    for (const sign of [-1, 1]) {
+      line([-s-r, sign*s], [s+r, sign*s]);
+      line([sign*s,-s-r], [sign*s,s+r]);
+    }
+    for (let j = 0; j < 4; j++) {
+      const a = j * quarterTurn;
+      const arc = mesh(new THREE.TorusGeometry(r, 0.048, 10, 30, 3 * quarterTurn), ink, face);
+      arc.position.set((s+r) * (Math.cos(a)-Math.sin(a)), (s+r) * (Math.cos(a)+Math.sin(a)), 0);
+      arc.rotation.z = a - quarterTurn;
+    }
+  } else {
+    line([-0.25,-0.48], [-0.25,0.48]);
+    line([-0.25,-0.07], [0.33,0.48]);
+    line([-0.13,0.06], [0.36,-0.48]);
+  }
+}
+
+const keys = [-1.32, 1.32].map((x,i) => {
+  const z = 0.86;
+  mesh(flat(2.32, 1.96, 0.2, 0.23), silver, hero, x, 0.71, z);
+  mesh(new THREE.CylinderGeometry(0.53, 0.65, 0.19, 56), brass, hero, x, 0.89, z);
+  mesh(new THREE.CylinderGeometry(0.22, 0.22, 1.12, 40), silver, hero, x, 1.48, z);
+  const turns = Array.from({ length: 113 }, (_, j) => {
+    const u = j / 112, a = TAU * 4 * u;
+    return new THREE.Vector3(0.39 * Math.cos(a), u, 0.39 * Math.sin(a));
+  });
+  const spring = mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(turns), 144, 0.06, 10, false),
+    brass, hero, x, 0.96, z);
+  const cap = group(hero, x, 2.32, z);
+  mesh(flat(2.28, 1.98, 0.16, 0.24), silver, cap, 0, -0.15);
+  mesh(flat(2.1, 1.8, 0.34, 0.23, 0.12), ceramic, cap, 0, 0.04);
+  keyLegend(cap, i === 0);
+  return { cap, spring };
+});
+
+const signal = new THREE.MeshStandardMaterial({
+  color: "#E6A32F", emissive: "#D97706", emissiveIntensity: 0.74, metalness: 0.45, roughness: 0.28,
+});
+const hub = [0, 1.96, -0.55];
+rod(hero,[0,0.93,hub[2]],hub,0.115,silver);
+mesh(new THREE.CylinderGeometry(0.36, 0.45, 0.38, 40), brass, hero, 0, 0.81, hub[2]);
+mesh(new THREE.SphereGeometry(0.19, 24, 16), signal, hero, ...hub);
+const targets = [[-3.2,2.04,-0.83],[-1.73,2.93,-1.48],[0,3.40,-1.75],
+  [1.73,2.93,-1.48],[3.2,2.04,-0.83]];
+
+function relief(tile, i) {
+  const line = (a, b) => rod(tile, [...a,0.21], [...b,0.21], 0.036, ceramic);
+  const ring = (x, y, r) => mesh(new THREE.TorusGeometry(r, 0.036, 10, 36), ceramic, tile, x, y, 0.21);
+  if (i === 0) { ring(-0.07, 0.07, 0.18); line([0.06,-0.06],[0.23,-0.23]); }
+  if (i === 1) {
+    for (const d of [-0.08,0.08]) {
+      const pts = [[-0.15+d,-0.15+d],[0.15+d,-0.15+d],[0.15+d,0.15+d],[-0.15+d,0.15+d]];
+      pts.forEach((p,j) => line(p,pts[(j+1)%4]));
+    }
+  }
+  if (i === 2) {
+    const arrow = new THREE.Shape();
+    arrow.moveTo(-0.13,0.22); arrow.lineTo(0.22,0); arrow.lineTo(-0.13,-0.22); arrow.closePath();
+    mesh(milled(arrow, 0.03, 0.008), ceramic, tile, 0, 0, 0.21);
+  }
+  if (i === 3) { line([-0.14,-0.22],[-0.14,0.22]); line([-0.14,-0.02],[0.17,0.18]); ring(0.18,0.20,0.054); }
+  if (i === 4) { line([0,-0.2],[0,0.23]); line([-0.17,0.05],[0,0.23]); line([0,0.23],[0.17,0.05]); }
+}
+const paths = targets.map(([x,y,z], i) => {
+  const tile = group(hero, x, y, z);
+  tile.rotation.y = x * 0.085;
+  mesh(milled(outline(0.96, 0.94, 0.19), 0.29, 0.055), tileFinishes[Math.min(i, 4 - i)], tile);
+  relief(tile, i);
+  const ray = rod(hero, hub, [x,y-0.4,z], 0.033, signal);
+  const receiver = mesh(new THREE.CylinderGeometry(0.092,0.073,0.12,20), brass, tile, 0,-0.515,0);
+  return {tile, ray, receiver, y};
+});
+
+const emitter = new THREE.Vector3(...hub);
+const endpoint = new THREE.Vector3(), beamVector = new THREE.Vector3();
+const upAxis = new THREE.Vector3(0,1,0);
+st.start(t => {
+  keys.forEach(({cap, spring}, i) => {
+    const press = ease(t, 5.35 + i * 1.15, 5.85 + i * 1.15) - ease(t, 15.4 + i * 0.34, 16.1 + i * 0.34);
+    cap.position.y = 2.32 - 0.59 * press;
+    spring.scale.y = cap.position.y - 0.23 - 0.96;
+  });
+  paths.forEach(({tile, ray, receiver, y}, i) => {
+    const arrival = 9.7 + i * 0.45;
+    const travel = ease(t, arrival, arrival + 0.64) - ease(t, 15.35 + i * 0.13, 15.98 + i * 0.13);
+    ray.visible = travel > 0;
+    tile.rotation.x = -0.14 - 0.18 * travel;
+    tile.position.y = y + 0.11 * travel;
+    receiver.getWorldPosition(endpoint);
+    beamVector.subVectors(endpoint, emitter);
+    ray.scale.y = travel * beamVector.length() / ray.geometry.parameters.height;
+    ray.quaternion.setFromUnitVectors(upAxis, beamVector.normalize());
+    ray.position.copy(emitter).lerp(endpoint, travel / 2);
+  });
+  const yaw = 0.18 - 0.40 * ease(t, 0, 16);
+  const distance = st.isPortrait ? 23.4 : 13.1;
+  camera.fov = st.isPortrait ? 40 : 35;
+  camera.position.set(distance * Math.sin(yaw), 2.1 + 0.60 * distance, distance * Math.cos(yaw));
+  camera.lookAt(0, st.isPortrait ? 1.65 : 1.71, -0.1);
+  camera.updateProjectionMatrix();
+
+  // The physical-world compositor uses logical width and height in both formats.
+  st.width = st.W;
+  st.height = st.H;
+  world.renderToStage(st);
+  const act = Math.min(3, Math.floor(t / 5));
+  const [text, subtext] = acts[act];
+  drawMonumentType(st, {
+    text, subtext, x: st.safe.left + 4, y: st.safe.top + 4, size: st.isPortrait ? 94 : 82,
+    subSize: st.isPortrait ? 32 : 29, color: "#14161C", subColor: "#383B40",
+    maxWidth: st.safe.w - 8, alpha: 1,
+  });
+  const cue = captions[act];
+  if (t >= cue.start && t < cue.end) drawPhysicalCaption(st, cue.text, world.preset);
+});
+</script>
+</body>
+</html>

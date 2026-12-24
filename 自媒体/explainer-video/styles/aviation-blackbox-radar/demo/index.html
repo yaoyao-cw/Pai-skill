@@ -1,0 +1,770 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Flight 721 • After the last return</title>
+  <script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from "three";
+import { RoundedBoxGeometry } from "/node_modules/three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { ExplainerStage } from "/core/runtime/stage.js";
+import { TAU, clamp, lerp, smoothstep, noise2D, createRng, formatNumber } from "/core/runtime/motion.js";
+
+// Flight 721 and its radio calls are fictional. Film seconds and recorder seconds differ.
+const LOSS = 8, END = 20, LAST = -36;
+const clock = t => t < LOSS ? LAST + (t - LOSS) * 6 : Math.min(0, LAST + (t - LOSS) * 3);
+const timecode = s => "T−" + String(Math.ceil(-s)).padStart(2,"0") + " s";
+const shots = [
+  [0, "Flight 721", "“Flight seven two one, we’ve lost you on radar.”"],
+  [4.5, "Radar replay", "On the previous sweep, the jet was still turning."],
+  [LOSS, "Last return", "Then the track froze."],
+  [10, "Cockpit audio", "“We’re leveling off.”"],
+  [14, "Flight recorders", "The altitude trace flattens just as the crew says it will."],
+  [END, "Beyond radar", "The recorders caught thirty-six seconds that radar missed."],
+];
+const chapters = shots.map(([start,title],i) => ({ start, end:shots[i+1]?.[0] ?? 24, title }));
+const captions = chapters.map(({start,end},i) => ({start,end,text:shots[i][2]}));
+const st = new ExplainerStage({
+  id:"aviation-blackbox-radar", title:"After the last return", duration:24, fps:30,
+  chapters, captions, bg:"#061823",
+  events:[
+    [0,"whoosh",.55],[4.5,"shutter",.45],[4.8,"radar_ping",.58],[6.4,"radar_ping",.58],
+    [LOSS,"sub_drop",.75],[10,"click",.5],[13.85,"whoosh",.45],[14,"data_tick",.4],
+    [16,"data_tick",.32],[18,"data_tick",.32],[END,"chime",.5],
+  ].map(([t,sfx,gain]) => ({t,sfx,gain})),
+});
+st.meta.bgm = "docu_drone";
+st.meta.narration = captions.map(c => c.text).join(" ");
+const ctx = st.ctx, red = "#ff3436", green = "#65f3ba", amber = "#ffb655";
+const face = '"Avenir Next", "Arial Black", Arial, sans-serif';
+const mono = 'Menlo, Consolas, monospace';
+const rad = d => d * TAU/360;
+function surface(w,h) {
+  const c = document.createElement("canvas");
+  c.width = w; c.height = h;
+  return c.getContext("2d");
+}
+function paint(g, color, x, y, w, h, r=0) {
+  g.fillStyle = color;
+  g.beginPath(); g.roundRect(x,y,w,h,r); g.fill();
+}
+function line(g, color, weight, points) {
+  g.strokeStyle = color; g.lineWidth = weight;
+  g.beginPath();
+  for (const [x,y] of points) g.lineTo(x,y);
+  g.stroke();
+}
+function label(text,x,y,size,maxWidth,color="#fff",align="left",family=mono) {
+  st.drawText(text,x,y,{size,maxWidth,align,color,family,weight:family===face?900:700,baseline:"middle"});
+}
+
+const renderer = new THREE.WebGLRenderer({alpha:true, antialias:true});
+renderer.setPixelRatio(1);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(33,1,.1,100);
+const skyLight = new THREE.HemisphereLight(0xe2eeff,0x7d97bd,1.18);
+const key = new THREE.DirectionalLight(0xffefd4,3.7);
+const rim = new THREE.DirectionalLight(0xd8eaff,3.1);
+const bounce = new THREE.DirectionalLight(0xb8d5ff,.54);
+bounce.position.set(-3,-8,2);
+key.castShadow = true;
+key.shadow.mapSize.set(2048,2048);
+Object.assign(key.shadow.camera,{left:-7,right:7,top:7,bottom:-7,near:1,far:42});
+key.shadow.normalBias = .007;
+key.shadow.bias = -.00018;
+scene.add(key,rim,skyLight,bounce);
+const jet = new THREE.Group(), recorder = new THREE.Group();
+scene.add(jet,recorder);
+function texture(g) {
+  const tex = new THREE.CanvasTexture(g.canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+function finish(color, metalness=.16, roughness=.38, map=null) {
+  return new THREE.MeshStandardMaterial({color, metalness, roughness, map, side:THREE.DoubleSide});
+}
+const white = finish(0xfffbef), silver = finish(0xbfc7d2,.58,.28);
+const steel = finish(0x475368,.54), rubber = finish(0x111927,.1,.58);
+function mesh(parent, geo, mat, x=0,y=0,z=0) {
+  const m = new THREE.Mesh(geo,mat);
+  m.castShadow = m.receiveShadow = true;
+  m.position.set(x,y,z);
+  parent.add(m);
+  return m;
+}
+const box = (p,m,x,y,z,w,h,d) => mesh(p,new THREE.BoxGeometry(w,h,d),m,x,y,z);
+const bevel = (p,m,x,y,z,w,h,d,r) => mesh(p,new RoundedBoxGeometry(w,h,d,2,r),m,x,y,z);
+const tube = (p,m,x,y,z,r,len,n=48) =>
+  mesh(p,new THREE.CylinderGeometry(r,r,len,n).rotateZ(-Math.PI/2),m,x,y,z);
+
+// Loft a closed contour at each station. U follows the length, V wraps the section.
+function loft(rows, steps, sample) {
+  const pos=[], uv=[], ix=[];
+  rows.forEach((row,i) => {
+    for (let j=0; j<=steps; j++) {
+      const [x,y,z,u,v] = sample(row,j/steps);
+      const a = pos.length/3, b = a+steps+1;
+      pos.push(x,y,z); uv.push(u,v);
+      if (i+1<rows.length && j<steps) ix.push(a,b,a+1,b,b+1,a+1);
+    }
+  });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position",new THREE.Float32BufferAttribute(pos,3));
+  geo.setAttribute("uv",new THREE.Float32BufferAttribute(uv,2));
+  geo.setIndex(ix); geo.computeVertexNormals();
+  return geo;
+}
+function lathe(rows) {
+  const steps=80;
+  const geo=loft(rows,steps,([x,r,dy=0],v) => {
+    const a=(v-.5)*TAU;
+    return [x,dy+r*Math.sin(a),r*Math.cos(a),(x+6)/12,v];
+  });
+  // Keep separate UVs but share normals at the seam on the port side.
+  const n=geo.attributes.normal, left=new THREE.Vector3(), right=new THREE.Vector3();
+  for(let i=0;i<n.count;i+=steps+1){
+    left.fromBufferAttribute(n,i).add(right.fromBufferAttribute(n,i+steps)).normalize();
+    n.setXYZ(i,left.x,left.y,left.z);
+    n.setXYZ(i+steps,left.x,left.y,left.z);
+  }
+  return geo;
+}
+
+// Cylindrical aircraft skin. Windows are painted on both sides in unwrapped space.
+function livery() {
+  const g=surface(4096,1024);
+  g.fillStyle="#fffcf3"; g.fillRect(0,0,4096,1024);
+  // Cool belly paint, with a narrow cheatline below the cabin windows.
+  paint(g,"#b7c2cf",0,641,4096,254);
+  const rng=createRng(721);
+  for (let x=48; x<4096; x+=122) {
+    g.fillStyle="rgba(80,72,57,.12)"; g.fillRect(x,0,1.8,1024);
+    g.fillStyle="rgba(80,72,57,.23)";
+    for (let y=0; y<1024; y+=9) g.fillRect(x+4,y,1.5,1.5);
+  }
+  for (let i=0; i<3600; i++) {
+    g.fillStyle="rgba(66,60,50,.035)";
+    g.fillRect(rng()*4096,rng()*1024,3+rng()*60,1+rng()*2);
+  }
+  for (const shift of [0,2048]) {
+    g.save();
+    if (shift) {g.translate(0,512); g.scale(1,-1);}
+    for (const [y,h,c] of [[504,10,"#19345b"],[520,4,"#b54a37"]]) {
+      g.beginPath(); g.moveTo(196,y-83); g.quadraticCurveTo(420,y,860,y);
+      g.lineTo(3440,y); g.lineTo(3850,y+19); g.lineTo(3430,y+h);
+      g.lineTo(860,y+h); g.quadraticCurveTo(410,y+h,196,y-83);
+      g.fillStyle=c; g.fill();
+    }
+    g.save();
+    g.translate(932,583); g.scale(shift?-1:1,1);
+    g.textAlign="center"; g.fillStyle="#1c2b42"; g.font="bold 46px Arial";
+    g.fillText("N721",0,0);
+    g.restore();
+    for (let i=0;i<72;i++) {
+      const x=607+i*41;
+      if ([746,1990,3260].some(a=>Math.abs(x-a)<45)) continue;
+      paint(g,"#929da7",x-2,459,23,36,8);
+      paint(g,"#0c1b2f",x,461,19,31,7);
+      paint(g,"#536885",x+2,463,15,5,2);
+    }
+    for (const x of [746,1990,3260]) {
+      g.strokeStyle="#667482"; g.lineWidth=3;
+      g.beginPath(); g.roundRect(x-30,410,66,192,14);
+      g.fillStyle="#f4f1e7"; g.fill(); g.stroke();
+      for(const y of [430,565]) paint(g,"#71757b",x+30,y,11,7,2);
+      paint(g,"#203040",x-9,465,19,26,6);
+      paint(g,"#b8371b",x-14,521,28,4);
+    }
+    // Windshield wraps from the side windows across the crown of the nose.
+    for (const pts of [
+      [[3610,447],[3688,435],[3710,478],[3628,477]],
+      [[3697,431],[3754,410],[3787,465],[3718,476]],
+      [[3761,405],[3794,343],[3852,376],[3797,459]],
+      [[3798,332],[3803,256],[3873,256],[3856,364]],
+    ]) {
+      g.beginPath(); for (const p of pts) g.lineTo(...p);
+      const glass=g.createLinearGradient(0,380,0,475);
+      glass.addColorStop(0,"#081524"); glass.addColorStop(.76,"#2c4863"); glass.addColorStop(1,"#071829");
+      g.closePath(); g.fillStyle=glass; g.fill();
+      g.strokeStyle="#182834"; g.lineWidth=4; g.stroke();
+    }
+    g.restore();
+  }
+  return texture(g);
+}
+mesh(jet,lathe([
+  [-6,.012,.19],[-5.8,.09,.17],[-5.25,.174,.119],[-4.53,.29,.062],
+  [-3.85,.39,.012],[-3.4,.422],[3.98,.422],[4.54,.419],[4.84,.397,-.005],
+  [5.07,.371,-.02],[5.26,.313,-.064],[5.41,.264,-.088],[5.63,.212,-.109],
+  [5.79,.165,-.114],[5.91,.105,-.112],[5.962,.051,-.108],[5.98,.001,-.106],
+]),finish(0xffffff,.09,.32,livery()));
+
+function wingSkin() {
+  const g=surface(1536,768), rng=createRng(57);
+  g.fillStyle="#b6c0cb"; g.fillRect(0,0,1536,768);
+  for (const y of [0,384]) {
+    g.save();
+    if (y) {g.translate(0,768);g.scale(1,-1);}
+    for (let i=0;i<28;i++) {
+      g.fillStyle="rgba(28,34,43,"+(.055*rng())+")"; g.fillRect(i*55,0,55,384);
+      g.fillStyle="rgba(23,35,52,.4)"; g.fillRect(i*55,0,1.6,384);
+      for(let j=0;j<384;j+=6) g.fillRect(i*55+4,j,1.4,1.4);
+    }
+    for (const k of [36,82,130,204,255,269,318,371]) {
+      g.fillStyle="#596476"; g.fillRect(0,k,1536,k===269?5:2);
+      g.fillStyle="#eff1ed"; g.fillRect(0,k+3,1536,1);
+    }
+    const edge=g.createLinearGradient(0,0,0,36);
+    for(const [a,c] of [[0,"#7a8798"],[.43,"#fafaff"],[.8,"#c8d4df"],[1,"#606977"]])
+      edge.addColorStop(a,c);
+    g.fillStyle=edge; g.fillRect(0,0,1536,36);
+    for(let i=0;i<8;i++) {
+      const x=155+i*151;
+      paint(g,"#526174",x,210,145,42,3);
+      paint(g,i%3===0?"#a0aab7":"#b7bfc7",x+3,213,139,35,2);
+      paint(g,"#677381",x+27,217,11,5,2);
+      paint(g,"#677381",x+107,217,11,5,2);
+    }
+    for (const x of [188,486,772,1034,1310]) {
+      g.fillStyle="#414d5c"; g.fillRect(x,265,5,119);
+    }
+    g.restore();
+  }
+  return texture(g);
+}
+function tailSkin() {
+  const g=surface(768,768);
+  paint(g,"#fdfbf4",0,0,768,768);
+  for(const s of [1,-1]){
+    g.save(); g.translate(0,384); g.scale(1,s);
+    // Mirrored paint follows the swept fin and breaks up the white silhouette.
+    for(const [x,c] of [[356,"#172f53"],[503,"#f5efe6"],[530,"#da3e31"],[592,"#183258"]]){
+      g.fillStyle=c; g.beginPath();g.moveTo(x,0);g.lineTo(x+168,384);
+      g.lineTo(768,384);g.lineTo(768,0);g.fill();
+    }
+    line(g,"#18273499",4,[[56,105],[686,137],[748,137]]);
+    for(const x of [188,357,582,718]) line(g,"#53637970",2,[[x,0],[x,384]]);
+    g.restore();
+  }
+  return texture(g);
+}
+const wingMetal=finish(0xffffff,.22,.43,wingSkin());
+function foil(parent, rows, material=wingMetal) {
+  const span=rows.at(-1)[0];
+  return mesh(parent,loft(rows,48,([z,front,back,y,thick],v)=>{
+    const u=(1-Math.cos(TAU*v))*.5;
+    const dy=-Math.sin(TAU*v)*thick*(1.42-u);
+    return [lerp(front,back,u),y+dy,z,z/span,v];
+  }),material);
+}
+const fin=foil(jet,[[0,-3.04,-5.75,0,.101],[.38,-3.98,-5.79,0,.084],
+  [.58,-4.18,-5.79,0,.073],[1.84,-5.24,-5.93,0,.031],[1.87,-5.28,-5.91,0,0]],
+  finish(0xffffff,.13,.4,tailSkin()));
+fin.rotation.x=-Math.PI/2;
+for (const side of [1,-1]) {
+  const half=new THREE.Group();
+  jet.add(half); half.scale.z=side;
+  const wing=[
+    [.22,1.31,-1.64,-.127,.151],[1.35,.52,-1.76,-.086,.109],
+    [2.16,-.05,-1.88,-.008,.085],[3.66,-1.07,-2.46,.14,.049],
+    [4.77,-1.86,-2.88,.29,.025],[4.82,-1.97,-2.86,.30,0],
+  ];
+  foil(half,wing);
+  const root=mesh(half,new THREE.SphereGeometry(1,40,22),white,-.31,-.16,.29);
+  root.scale.set(1.88,.203,.207);
+  foil(half,[[.07,-3.9,-5.55,.1,.073],[1.88,-5.26,-5.91,.39,.023],
+    [1.94,-5.36,-5.88,.4,0]],wingMetal);
+  const nav=new THREE.MeshBasicMaterial({color:side>0?0x00ffbb:0xff3730});
+  mesh(half,new THREE.SphereGeometry(.037,12,8),nav,-1.97,.30,4.8);
+  // Fit the flap tracks to the local trailing edge, including the wing's dihedral.
+  for (const z of [1.04,2.28,3.08,3.89]) {
+    const i=wing.findIndex(row=>row[0]>=z), a=wing[i-1], b=wing[i];
+    const q=(z-a[0])/(b[0]-a[0]);
+    const [,front,back,height,thickness]=a.map((v,k)=>lerp(v,b[k],q));
+    const f=mesh(half,new THREE.SphereGeometry(1,24,12),silver,
+      back+(front-back)*.09,height-thickness*.45-.018,z);
+    f.scale.set((front-back)*.194,.053,.058);
+  }
+  // Pylon, tapered nacelle, rolled intake, recessed compressor and exhaust nozzle.
+  for (const [x,y,z] of [[.57,-.639,1.62],[-.63,-.47,3.29]]) {
+    const engine=new THREE.Group();
+    half.add(engine); engine.position.set(x,y,z);
+    const pylon=foil(engine,[[.1,.39,-.68,0,.079],[.29,.182,-.79,0,.065],
+      [.565,-.164,-.964,0,.043]],silver);
+    pylon.rotation.x=-Math.PI/2;
+    mesh(engine,lathe([[-.66,.154],[-.47,.186],[-.27,.211],[.36,.228],
+      [.57,.226],[.66,.217]]),white);
+    mesh(engine,lathe([[.66,.217],[.71,.21],[.737,.191],[.73,.18],[.698,.169],[.62,.164]]),silver);
+    tube(engine,rubber,.59,0,0,.17,.067);
+    mesh(engine,lathe([[-.69,.119],[-.848,.119],[-.847,.131],[-.72,.142],[-.645,.155]]),steel);
+    tube(engine,rubber,-.737,0,0,.122,.022);
+    tube(engine,silver,-.666,0,0,.155,.035);
+    tube(engine,silver,-.84,0,0,.053,.038);
+    for (let i=0;i<18;i++) {
+      const a=i*TAU/18;
+      const blade=box(engine,steel,.634,.10*Math.cos(a),.10*Math.sin(a),.018,.12,.016);
+      blade.rotation.x=a+.34;
+    }
+    mesh(engine,new THREE.SphereGeometry(.051,18,12),silver,.654,0,0);
+    for (const px of [-.27,.36]) tube(engine,steel,px,0,0,px>0?.229:.212,.011);
+  }
+}
+for (const x of [-2.86,3.12]) box(jet,white,x,.435,0,.092,.113,.014).rotation.z=.28;
+
+// A separate tabletop insert: recorder housing, memory capsule and captive hardware.
+const enamel=finish(0xff590d,.18,.36), tape=finish(0xfff1c9,.23,.31);
+const brass=finish(0xffc16b,.52,.28);
+const ring=(x,y,z,r,wire,mat) => mesh(recorder,
+  new THREE.TorusGeometry(r,wire,10,64).rotateY(Math.PI/2),mat,x,y,z);
+// The housing seats in a narrow, lipped rack with machined mounting ears.
+bevel(recorder,steel,-.24,-.937,0,4.47,.16,2.42,.052);
+bevel(recorder,enamel,-.43,-.18,0,3.65,1.38,2.18,.077);
+bevel(recorder,rubber,1.4,-.18,0,.09,1.34,2.11,.04);
+bevel(recorder,silver,1.474,-.18,0,.085,1.3,2.06,.042);
+for (const z of [-1.17,1.17]) {
+  bevel(recorder,steel,-.40,-.852,z,3.85,.135,.105,.032);
+  bevel(recorder,silver,-.4,-.784,z,3.75,.016,.068,.008);
+}
+for (const x of [-2.36,1.82]) for (const z of [-.91,.91]){
+  const washer=tube(recorder,silver,x,-.846,z,.095,.035,32);
+  washer.rotation.z=Math.PI/2;
+  tube(recorder,rubber,x,-.824,z,.055,.024,6).rotation.z=Math.PI/2;
+}
+for (const x of [-1.94,.94]) bevel(recorder,tape,x,-.18,0,.194,1.396,2.193,.055);
+for (const z of [-.66,0,.66]) {
+  bevel(recorder,rubber,1.534,-.24,z,.063,.572,.55,.03);
+  tube(recorder,steel,1.616,-.24,z,.243,.185);
+  ring(1.655,-.24,z,.24,.013,silver);
+  ring(1.71,-.24,z,.221,.023,silver);
+  tube(recorder,rubber,1.707,-.24,z,.203,.025);
+  for (let j=0;j<6;j++)
+    tube(recorder,brass,1.741,-.24+.114*Math.cos(j*TAU/6),z+.114*Math.sin(j*TAU/6),.019,.05,10);
+  for (const y of [.236,-.718]) tube(recorder,steel,1.518,y,z,.038,.036,6);
+}
+const drum=surface(1024,512), speckle=createRng(237);
+paint(drum,"#ff5c0a",0,0,1024,512);
+for(let i=0;i<12500;i++)
+  paint(drum,i%2?"#652e1714":"#ffffda17",speckle()*1024,speckle()*512,1+speckle()*5,1);
+for (const x of [18,1004]) paint(drum,"#632514aa",x,0,2,512);
+tube(recorder,finish(0xffffff,.19,.34,texture(drum)),-.34,1.09,0,.667,3.73,96);
+for (const s of [-1,1]) {
+  const x=-.34+s*1.87, strap=x-s*.43;
+  tube(recorder,steel,x,1.09,0,.69,.093,72);
+  ring(x+s*.035,1.09,0,.675,.021,silver);
+  tube(recorder,enamel,x+s*.06,1.09,0,.605,.092);
+  ring(x+s*.105,1.09,0,.385,.016,rubber);
+  tube(recorder,enamel,x+s*.115,1.09,0,.358,.036);
+  tube(recorder,tape,strap,1.09,0,.675,.205,72);
+  for (const d of [-1,1]) ring(strap+d*.113,1.09,0,.67,.013,silver);
+  for (let i=0;i<12;i++) {
+    const a=i*TAU/12;
+    const y=1.09+.504*Math.cos(a), z=.504*Math.sin(a);
+    tube(recorder,steel,x+s*.118,y,z,.055,.031,24);
+    tube(recorder,silver,x+s*.137,y,z,.04,.027,6);
+  }
+  bevel(recorder,steel,strap,.57,0,.34,.21,1.48,.042);
+  for (const side of [-1,1]) {
+    bevel(recorder,silver,strap,.617,side*.587,.24,.13,.35,.029);
+    tube(recorder,steel,strap,.701,side*.662,.059,.065,6).rotation.z=Math.PI/2;
+  }
+}
+// Baked enamel stencil on the flat side, clear of the reflective stripes and fasteners.
+const plate=surface(1024,352);
+plate.fillStyle="#171718";plate.fillRect(0,0,1024,352);
+plate.strokeStyle="#fceacd";plate.lineWidth=6;plate.strokeRect(15,15,994,322);
+plate.fillStyle="#fceacd";plate.textAlign="center";
+plate.font="bold 94px Arial";plate.fillText("FLIGHT RECORDER",512,155);
+plate.font="bold 68px Arial";plate.fillText("DO NOT OPEN",512,263);
+bevel(recorder,steel,-.5,-.18,1.096,2.396,.88,.05,.024);
+mesh(recorder,new THREE.PlaneGeometry(2.32,.8),finish(0xffffff,.09,.5,texture(plate)),-.5,-.18,1.124);
+for (const y of [.29,-.66]) for (const x of [-2.11,-1.735,.743,1.21]){
+  tube(recorder,steel,x,y,1.101,.052,.026,24).rotation.y=Math.PI/2;
+  tube(recorder,silver,x,y,1.121,.038,.027,6).rotation.y=Math.PI/2;
+}
+
+// Fit the actual projected silhouette into a shot, including at a live aspect change.
+// Only the projection window moves. No nonuniform scale or previous-frame state.
+function silhouette(group) {
+  group.updateMatrixWorld(true);
+  const points=[];
+  group.traverse(m=>{
+    if (!m.isMesh) return;
+    const pos=m.geometry.attributes.position;
+    for(let i=0;i<pos.count;i+=pos.count>1000?3:1)
+      points.push(new THREE.Vector3().fromBufferAttribute(pos,i).applyMatrix4(m.matrixWorld));
+  });
+  return points;
+}
+const jetHull=silhouette(jet), boxHull=silhouette(recorder);
+function expose(model, azimuth, elevation, roll, distance, cx,cy,w,h) {
+  jet.visible = model===jet; recorder.visible = !jet.visible;
+  if (renderer.domElement.width!==st.W || renderer.domElement.height!==st.H)
+    renderer.setSize(st.W,st.H,false);
+  // Grazing sunlight picks up the polished lips. Cool skylight remains under the wing.
+  if (jet.visible) {
+    key.position.set(4,4.5,11);
+    rim.position.set(-3,6,-11);
+    bounce.intensity=.64;
+    renderer.toneMappingExposure=1.1;
+  } else {
+    key.position.set(-4,8,7);
+    rim.position.set(6,4,-6);
+    bounce.intensity=.18;
+    renderer.toneMappingExposure=1.02;
+  }
+  camera.position.setFromSphericalCoords(distance,rad(90-elevation),rad(azimuth));
+  camera.lookAt(0,0,0); camera.rotateZ(rad(roll));
+  camera.aspect=st.W/st.H; camera.updateProjectionMatrix(); camera.updateMatrixWorld();
+  const p=new THREE.Vector3(), proj=camera.projectionMatrix.elements;
+  let l=Infinity, r=-Infinity, b=Infinity, u=-Infinity;
+  for (const point of jet.visible?jetHull:boxHull) {
+    p.copy(point).project(camera);
+    l=Math.min(l,p.x); r=Math.max(r,p.x); b=Math.min(b,p.y); u=Math.max(u,p.y);
+  }
+  // Ease through the instant a rolling shot changes from height- to width-limited.
+  const sx=2*w/(st.W*(r-l)), sy=2*h/(st.H*(u-b));
+  const fit=Math.min(sx,sy), blend=.18*fit;
+  const scale=fit-.25*blend*Math.max(0,1-Math.abs(sx-sy)/blend)**2;
+  proj[0]*=scale; proj[5]*=scale;
+  proj[8]=1-2*cx/st.W+(l+r)*scale/2;
+  proj[9]=2*cy/st.H-1+(b+u)*scale/2;
+  camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+  renderer.render(scene,camera);
+  ctx.save();
+  ctx.shadowColor=jet.visible?"#0c234883":"#000b";
+  ctx.shadowBlur=jet.visible?9:48;
+  ctx.shadowOffsetY=jet.visible?3:24;
+  ctx.drawImage(renderer.domElement,0,0);
+  ctx.restore();
+}
+
+// Directionally lit cloud sprites sampled from a height field. Build the atlas once.
+function billow(seed) {
+  const g=surface(320,190), img=g.createImageData(320,190);
+  const heights=new Float32Array(320*190);
+  const random=createRng(seed+129);
+  const lobes=Array.from({length:10},(_,i)=>{
+    const x=(i/9-.5)*1.28;
+    return [x,random()*.33-.15+Math.abs(x)*.32,(.43+random()*.21)*(1-.68*Math.abs(x))];
+  });
+  for(let y=0;y<190;y++) for(let x=0;x<320;x++) {
+    const u=(x-160)/155, v=(y-100)/88;
+    let n=.42-.54*u*u-v*v*2;
+    for (const [a,b,r] of lobes) n=Math.max(n,r*r-(u-a)**2*1.57-(v-b)**2);
+    for(let k=1;k<=32;k*=2) n+=noise2D(u*4*k,v*3*k,seed+k)*.165/k**.82;
+    const edge=1-smoothstep(.84,1,Math.max(Math.abs(u),Math.abs(v)));
+    heights[y*320+x]=Math.sqrt(Math.max(n,0))*edge;
+  }
+  for(let i=321;i<heights.length-321;i++) {
+    const h=heights[i];
+    if (!h) continue;
+    const light=clamp(.35+(heights[i+320]-heights[i-320])*3.6+
+      (heights[i-1]-heights[i+1])*2.7+.42*h-(Math.floor(i/320)-95)/100);
+    img.data.set([114+141*light,144+109*light,184+67*light,247*smoothstep(0,.39,h)],4*i);
+  }
+  g.putImageData(img,0,0);
+  return g.canvas;
+}
+const clouds=Array.from({length:7},(_,i)=>billow(31*i));
+const rng=createRng("cloud field");
+const deck=Array.from({length:470},(_,i)=>({
+  x:rng()*4080-2040, d:(i/470)**2, size:.5+rng(), shape:clouds[i%7],
+}));
+function sky(tilt,horizon,phase) {
+  const {W,H}=st;
+  ctx.save(); ctx.translate(W/2,H*horizon); ctx.rotate(rad(tilt));
+  const g=ctx.createLinearGradient(0,-H*.85,0,0);
+  for(const [k,c] of [[0,"#0c2151"],[.36,"#1d4488"],[.68,"#386cb0"],[.92,"#84acd4"],[1,"#ccd9e5"]])
+    g.addColorStop(k,c);
+  ctx.fillStyle=g; ctx.fillRect(-2200,-2400,4400,2400);
+  const water=ctx.createLinearGradient(0,0,0,H*.55);
+  water.addColorStop(0,"#ccd9e5"); water.addColorStop(.5,"#537ba9"); water.addColorStop(1,"#204574");
+  ctx.fillStyle=water; ctx.fillRect(-2200,-1,4400,2100);
+  for (const {x,d,size,shape} of deck) {
+    const xx=x-phase*(12+d*166), y=d*1260, w=(142+605*d)*size;
+    if (Math.abs(xx)>1420+w || y>H*(1-horizon)+940) continue;
+    const h=w*(.39+.31*d);
+    ctx.globalAlpha=.48+.49*clamp(d*6);
+    ctx.drawImage(shape,xx-w/2,y-h*.66,w,h);
+  }
+  ctx.restore();
+  const glow=ctx.createRadialGradient(W*.93,H*.57,0,W*.93,H*.57,W*.86);
+  glow.addColorStop(0,"#fff3d921"); glow.addColorStop(.53,"#ffffff00"); glow.addColorStop(1,"#03133740");
+  ctx.fillStyle=glow; ctx.fillRect(0,0,W,H);
+}
+
+// Joined, round-shouldered quote like the benchmark. Width follows the actual glyphs.
+function headline(lines,x,y,limit,size) {
+  ctx.save();
+  const tracking=-.021;
+  ctx.font="700 "+size+"px "+face;
+  ctx.letterSpacing=tracking*size+"px";
+  const widths=lines.map(s=>ctx.measureText(s).width);
+  const fit=Math.min(1,limit/(Math.max(...widths)+.9*size));
+  size*=fit;
+  const w=widths.map(a=>a*fit+size*.9);
+  const r=.34*size, h=1.31*size, cx=x+w[0]/2;
+  paint(ctx,red,x,y,w[0],h,r);
+  if(lines.length>1) {
+    const a=cx-w[1]/2, b=cx+w[1]/2, j=y+h, d=Math.min(r,(w[0]-w[1])/4);
+    paint(ctx,red,a,j-r,w[1],size*1.06+r,[0,0,r,r]);
+    ctx.beginPath(); ctx.moveTo(a-d,j-.5);
+    ctx.quadraticCurveTo(a,j,a,j+d); ctx.lineTo(b,j+d);
+    ctx.quadraticCurveTo(b,j,b+d,j-.5); ctx.fill();
+  }
+  ctx.restore();
+  lines.forEach((s,i)=>st.drawText(s,cx,y+size*(.685+i*1.015),{
+    size,weight:700,family:face,align:"center",baseline:"middle",maxWidth:w[i]-.62*size,
+    color:"#fff",letterSpacing:tracking*size,strokeColor:"#fff",strokeWidth:size*.009,
+  }));
+}
+function opening(t) {
+  const {W,H,safe:s,isPortrait:p}=st, f=t/4.5;
+  const dive=.42*f+.58*smoothstep(0,1,f);
+  sky(-14-16*dive,p?.72-.085*dive:.84-.116*dive,t);
+  expose(jet,-18+32*dive,-38+17*dive,42+32*dive,23-8*dive,
+    W*(p?.47+.057*dive:.738+.034*dive),H*(p?.487+.01*dive:.474+.022*dive),
+    W*(p?.87:.462),H*(p?.49+.051*dive:.829+.124*dive));
+  headline(["“We’ve Lost You","On Radar”"],s.left,s.top,s.w*(p?1:.55),p?123:128);
+  headline(["FLIGHT 721"],s.left+(p?0:63),s.bottom-(p?165:170),s.w*(p?.9:.391),p?123:125);
+}
+
+// Source samples: recorder seconds, chart east/north, pressure altitude (ft), IAS (kt).
+const TRACK=[
+  [-84,-.97,-.45,16800,247],[-72,-.73,-.39,16400,250],[-60,-.5,-.31,15900,256],
+  [-54,-.39,-.23,15500,259],[-48,-.31,-.11,15060,264],[-42,-.27,.025,14520,270],
+  [-36,-.19,.154,13920,278],[-30,-.073,.24,13280,284],[-24,.08,.28,12680,288],
+  [-18,.232,.278,12250,285],[-12,.382,.26,12040,278],[-6,.53,.24,12000,270],
+  [0,.674,.22,12000,264],
+];
+function sample(s) {
+  const i=TRACK.findIndex(row=>row[0]>=s);
+  if(i<=0) return i===0?TRACK[0]:TRACK.at(-1);
+  const a=TRACK[i-1], b=TRACK[i], t=(s-a[0])/(b[0]-a[0]);
+  return a.map((v,j)=>lerp(v,b[j],t));
+}
+function circle(x,y,r,color,weight=0) {
+  ctx.beginPath(); ctx.arc(x,y,r,0,TAU);
+  if(weight) {ctx.lineWidth=weight;ctx.strokeStyle=color;ctx.stroke();}
+  else {ctx.fillStyle=color;ctx.fill();}
+}
+
+// Full-bleed fictional coastal relief under the radar phosphor.
+function coastline() {
+  const g=surface(840,840), data=g.createImageData(840,840);
+  for (let y=0; y<840; y++) for(let x=0; x<840; x++) {
+    const u=x/420-1,v=y/420-1;
+    let h=Math.max(.32-u-v*.39-.8, u-.66+v*.59, .14-Math.hypot(u-.18,v+.59));
+    for(let k=1;k<=32;k*=2) h+=noise2D(5*k*u,6*k*v,19+k)*.155/k**.82;
+    const contour=h>0 && h%.068<.005;
+    const a=h>0?16+Math.min(20,h*33)+(contour?11:0):0;
+    const edge=Math.abs(h)<.005?42:0;
+    data.data.set([5+a*.24+edge,24+a+edge,34+a*.76+edge,255],(y*840+x)*4);
+  }
+  g.putImageData(data,0,0);
+  return g.canvas;
+}
+const coast=coastline();
+function planeMark(x,y,angle,s,color) {
+  ctx.save(); ctx.translate(x,y); ctx.rotate(angle);ctx.scale(s,s);
+  ctx.fillStyle=color; ctx.shadowColor=color;ctx.shadowBlur=14;
+  ctx.fill(new Path2D("M0 -32 Q4 -31 4 -20 L4 -8 L30 8 L30 13 L4 6 L3 21 L12 28 L12 31 L0 28 L-12 31 L-12 28 L-3 21 L-4 6 L-30 13 L-30 8 L-4 -8 L-4 -20 Q-4 -31 0 -32Z"));
+  ctx.restore();
+}
+function scope(t) {
+  const {W,H,safe:s,isPortrait:p}=st;
+  const now=clock(t), lost=t>=LOSS, fix=Math.min(LAST,now);
+  const [,east,north,alt,ias]=sample(fix);
+  const push=smoothstep(4.5,8,t), lock=smoothstep(7.88,8.54,t);
+  const r=(p?428:438)+49*push+18*lock, x=p?W*.5:W*.338,y=p?H*.379:H*.5;
+  const mapX=e=>x+r*e, mapY=n=>y-r*n;
+  const fx=mapX(east),fy=mapY(north);
+  ctx.fillStyle="#051822";ctx.fillRect(0,0,W,H);
+  ctx.drawImage(coast,x-r*1.8,y-r*1.8,r*3.6,r*3.6);
+  for(let i=-12;i<=12;i++) {
+    line(ctx,"#91d9cb18",1,[[x+i*r/5,0],[x+i*r/5,H]]);
+    line(ctx,"#91d9cb18",1,[[0,y+i*r/5],[W,y+i*r/5]]);
+  }
+  for(let i=1;i<=5;i++) circle(x,y,r*i/5,"#84ffce57",i===5?2:1.3);
+  ctx.save();ctx.translate(x,y);
+  for(let i=0;i<120;i++) {
+    ctx.rotate(TAU/120);
+    const len=i%10===0?23:i%5===0?14:7;
+    line(ctx,"#abffcc91",2,[[0,r-len],[0,r]]);
+    if(i%15===14) line(ctx,"#83d6b640",1.4,[[0,0],[0,r]]);
+  }
+  ctx.rotate((t-LOSS)*TAU/1.6+Math.atan2(-north,east));
+  const sweep=ctx.createConicGradient(0,0,0);
+  sweep.addColorStop(0,"#54ffae00"); sweep.addColorStop(.78,"#54ffae00"); sweep.addColorStop(1,"#54ffae80");
+  circle(0,0,r,sweep);
+  line(ctx,"#91ffcc",3,[[0,0],[r,0]]);
+  ctx.restore();
+  for(const [e,n,a] of [[.49,-.45,2.5],[.52,.47,-1.3],[-.61,.59,1]]) {
+    const u=(t-7)*.018;
+    planeMark(mapX(e+u*Math.sin(a)),mapY(n+u*Math.cos(a)),a,.49,"#a8d6ca98");
+  }
+  const trail=[];
+  for(let i=-84;i<fix;i+=.5) {
+    const [,e,n]=sample(i);
+    trail.push([mapX(e),mapY(n)]);
+    if(i%3===0)circle(mapX(e),mapY(n),5,green);
+  }
+  line(ctx,green,4,[...trail,[fx,fy]]);
+  const signal=lost?"#ff5351":green;
+  const pulse=(t*1.25)%1;
+  ctx.save();ctx.globalAlpha=1-pulse;
+  circle(fx,fy,36+pulse*62,signal,4);
+  ctx.restore();
+  if(lost) {
+    const echo=clamp((t-LOSS)/.75);
+    ctx.save(); ctx.globalAlpha=(1-echo)**2;
+    circle(fx,fy,28+echo*r*.55,signal,10-echo*8);
+    ctx.restore();
+    circle(fx,fy,23,"#301c29");
+    circle(fx,fy,24,signal,4);
+    for(const d of [-1,1]) line(ctx,signal,6,[[fx-12,fy-d*12],[fx+12,fy+d*12]]);
+  } else {
+    const [,e0,n0]=sample(fix-2), [,e1,n1]=sample(Math.min(LAST,fix+2));
+    planeMark(fx,fy,Math.atan2(e1-e0,n1-n0),1.1,"#f6fff7");
+  }
+  line(ctx,signal,2,[[fx+28,fy-23],[fx+92,fy-87],[fx+258,fy-87]]);
+  label("N721",fx+99,fy-119,42,156,signal);
+  const fade=ctx.createLinearGradient(...(p?[0,1190,0,1290]:[1145,0,1340,0]));
+  fade.addColorStop(0,"#04141e00");fade.addColorStop(1,"#04141efa");
+  ctx.fillStyle=fade; ctx.fillRect(0,0,W,H);
+  const left=p?s.left:1210, width=s.right-left, top=p?1294:295;
+  label("ATC  /  REPLAY",s.left,s.top+26,32,p?450:407,"#cff3ea");
+  label(timecode(now),s.right,s.top+26,35,280,"#fff","right");
+  label(lost?"LAST RETURN":"TRANSPONDER",left,top,32,width,signal);
+  headline([lost?"Contact Lost":"Flight 721"],left,top+43,width,p?88:78);
+  label(formatNumber(alt)+" FT",left,top+(p?235:240),p?72:80,width,"#fff","left",face);
+  label(formatNumber(ias)+" KT  /  IAS",left,top+(p?335:338),40,width,"#b5d2de");
+  if(lost) label("FIX  "+timecode(fix),p?s.right:left,p?top:top+468,30,p?340:width,signal,p?"right":"left");
+}
+
+// Synthetic illustration of the radio call, sampled in recorder time across both views.
+function voice(s) {
+  const peaks=[[-36,1.4],[-34.2,.6],[-30,.55],[-27.1,.95],[-24.9,1],[-23.2,.85],[-20,1.5]];
+  let a=.055;
+  for (const [center,width] of peaks) a+=.86*Math.exp(-(((s-center)/width)**2));
+  return a*(.26+.74*Math.abs(noise2D(s*5,4,721)));
+}
+function waveform(x,y,w,h,start,end,now) {
+  line(ctx,"#95b8cb66",2,[[x,y],[x+w,y]]);
+  for(let i=0;i<w;i+=5) {
+    const s=lerp(start,end,i/w);
+    if(s>now) break;
+    const a=voice(s)*h;
+    line(ctx,"#d8edf8",3,[[x+i,y-a],[x+i,y+a]]);
+  }
+}
+function airReplay(t) {
+  const {W,H,safe:s,isPortrait:p}=st, f=(t-10)/4, now=clock(t);
+  const turn=.45*f+.55*smoothstep(0,1,f);
+  // Track out of the turn, finishing broadside with the fuselage nearly horizontal.
+  sky(-17+17*turn,(p?.545:.51)+turn*.1,t-9);
+  const shade=ctx.createLinearGradient(0,H*.59,0,H*.92);
+  shade.addColorStop(0,"#03122500"); shade.addColorStop(1,"#031225f5");
+  ctx.fillStyle=shade;ctx.fillRect(0,0,W,H);
+  expose(jet,p?61-21*turn:48-24*turn,p?22-6*turn:15-5*turn,14-17*turn,13+4*turn,
+    W*(p?.487+.029*turn:.465+.081*turn),H*(p?.458+.032*turn:.473+.018*turn),
+    W*(p?.914:.836),H*(p?.537:.503));
+  headline(["“We’re Leveling Off”"],s.left,s.top,s.w*(p?1:.66),p?98:95);
+  const y=s.bottom-(p?205:120);
+  label("CVR",s.left,y,38,150,amber);
+  label(timecode(now),s.right,y,38,240,"#fff","right");
+  const x=s.left+135,w=s.w-353;
+  const amp=p?67:42;
+  waveform(x,y,w,amp,now-8,now,now);
+  line(ctx,red,5,[[x+w,y-amp],[x+w,y+amp]]);
+  label("ALTITUDE",s.left,s.bottom-38,32,300,"#c4dfeb");
+  label(formatNumber(sample(now)[3])+" FT",s.right,s.bottom-43,64,s.w-320,"#fff","right",face);
+}
+
+function evidence(t) {
+  const {W,H,safe:s,isPortrait:p}=st, now=clock(t), f=(t-14)/6;
+  // Reveal the connector face first. Swing to the nameplate as the descent ends.
+  const orbit=.35*f+.65*smoothstep(0,1,f);
+  const cx=W*(p?.5:.251), cy=H*(p?.308:.514);
+  const lx=cx+(orbit-.5)*280;
+  const glow=ctx.createRadialGradient(lx,cy-100,0,lx,cy-100,825);
+  glow.addColorStop(0,"#536c85"); glow.addColorStop(.57,"#112a3e");glow.addColorStop(1,"#050f1c");
+  ctx.fillStyle=glow;ctx.fillRect(0,0,W,H);
+  expose(recorder,59-52*orbit,26-18*orbit,-6+8*orbit,10.7-2.2*orbit,
+    cx,cy,p?859+93*orbit:747+107*orbit,p?540+25*f:587+41*f);
+  headline(["Black Box"],s.left,s.top,s.w*(p?.61:.4),p?88:93);
+  // Round the two readouts together so they add up to 36 s even on the final frame.
+  const remaining=Math.round(-now);
+  label(timecode(-remaining),s.right,s.top+(p?57:62),p?46:49,300,"#fff","right");
+  const x=p?s.left:982, w=s.right-x, y=p?947:266, gap=p?259:249;
+  const px=sec=>x+(sec+48)/48*w;
+  const cursor=px(now), lossX=px(LAST), audioY=y+2*gap+67;
+  const bottom=audioY+69;
+  const saved=ctx.createLinearGradient(lossX,0,cursor,0);
+  saved.addColorStop(0,"#ff594022");saved.addColorStop(1,"#f6443908");
+  ctx.fillStyle=saved;ctx.fillRect(lossX,y+43,cursor-lossX,bottom-y-43);
+  for(let i=-48;i<=0;i+=6)
+    line(ctx,"#88bee32f",1.5,[[px(i),y+44],[px(i),bottom]]);
+  for(const [i,title,unit,color,min,max] of [
+    [0,"ALTITUDE"," FT",green,11700,15300],
+    [1,"AIRSPEED"," KT",amber,255,291],
+  ]) {
+    const top=y+gap*i, py=v=>top+196-138*(v-min)/(max-min);
+    const level=i===0 && now>=-6;
+    label(level?"ALTITUDE  ·  LEVEL":title,x,top,32,w*.47,color);
+    label(formatNumber(sample(now)[3+i])+unit,s.right,top,44,w*.5,level?green:"#fff","right",face);
+    for(let j=0;j<4;j++) line(ctx,"#95c9eb26",1.5,[[x,top+58+46*j],[s.right,top+58+46*j]]);
+    const pts=TRACK.filter(row=>row[0]>=-48 && row[0]<now).map(row=>[px(row[0]),py(row[3+i])]);
+    const vy=py(sample(now)[3+i]);
+    pts.push([cursor,vy]);
+    const under=ctx.createLinearGradient(0,top+58,0,top+202);
+    under.addColorStop(0,color+"30"); under.addColorStop(1,color+"00");
+    ctx.beginPath();ctx.moveTo(x,top+202);
+    for(const pt of pts) ctx.lineTo(...pt);
+    ctx.lineTo(cursor,top+202);ctx.fillStyle=under;ctx.fill();
+    line(ctx,color,6,pts);
+    circle(cursor,vy,17,color+"24");
+    circle(cursor,vy,10,color);
+    circle(cursor,vy,4,"#fff");
+  }
+  label("CVR",x,audioY-59,30,170,"#e6f3fc");
+  waveform(x,audioY,w,55,-48,0,now);
+  for (const [a,b] of [[y+44,y+210],[y+gap+44,y+gap+210],[audioY-34,bottom]]) {
+    line(ctx,"#ffffffab",2,[[cursor,a],[cursor,b]]);
+    ctx.save();ctx.setLineDash([9,6]);
+    line(ctx,"#ff504d",3,[[lossX,a],[lossX,b]]);
+    ctx.restore();
+  }
+  label("RADAR LOST  ·  "+timecode(LAST),x,bottom+40,28,w*.49,"#ff7972");
+  label("+"+(-LAST-remaining)+" s RECORDED",s.right,bottom+40,28,w*.47,"#e2f1ff","right");
+  line(ctx,"#8ca9c444",4,[[lossX,bottom+73],[s.right,bottom+73]]);
+  line(ctx,"#ff6760",4,[[lossX,bottom+73],[cursor,bottom+73]]);
+  circle(cursor,bottom+73,6,"#ff9187");
+}
+function closing(t) {
+  const {W,H,safe:s,isPortrait:p}=st, f=(t-END)/4;
+  const drift=1-(1-f)**1.55;
+  // Match the horizon to the reverse tracking shot so the aircraft stays level.
+  sky(-12+12*drift,(p?.69:.74)-.054*drift,END-t);
+  expose(jet,p?130+18*drift:133+22*drift,15-6*drift,p?-9+9*drift:-6+9*drift,13+6*drift,
+    W*(p?.524-.053*drift:.567-.111*drift),H*(p?.503+.034*drift:.617+.004*drift),
+    W*(p?.901-.035*f:.831-.085*f),H*(p?.519:.584));
+  headline(["36 More Seconds","Of Flight Data"],s.left,s.top,s.w*(p?1:.56),p?117:109);
+}
+st.start(t=>{
+  if(t<4.5) opening(t);
+  else if(t<10) scope(t);
+  else if(t<14) airReplay(t);
+  else if(t<END) evidence(t);
+  else closing(t);
+});
+</script>
+</body>
+</html>

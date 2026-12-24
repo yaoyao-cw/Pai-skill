@@ -1,0 +1,44 @@
+{
+  "id": "liquid-glass-manifesto",
+  "station": "08-creative-brand",
+  "stationTitleEn": "Cinematic Essays & Visual Craft",
+  "stationTitleZh": "电影感视觉随笔与先锋美学",
+  "order": 130,
+  "titleEn": "Liquid Glass & Serif Manifesto",
+  "titleZh": "液态毛玻璃与衬线宣言",
+  "taglineEn": "Three turning optics bring a suspended pair of crimson and cobalt spheres into and out of focus.",
+  "taglineZh": "三枚旋转的光学镜片映照悬挂的绯红与钴蓝双球，时而相合，时而分离。",
+  "palette": [
+    "#FBF9F5",
+    "#14161C",
+    "#E11D48",
+    "#93C5FD",
+    "#5A5E6B"
+  ],
+  "bgm": "minimal_pad",
+  "bestForEn": [
+    "Design manifestos",
+    "Luxury object reveals",
+    "Material studies"
+  ],
+  "bestForZh": [
+    "设计理念宣言",
+    "精品器物揭幕",
+    "材料工艺随笔"
+  ],
+  "demoTitleEn": "Clarity · An Optical Mobile",
+  "demoTitleZh": "清晰 · 光学动态雕塑",
+  "duration": 20,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js ACESFilmic tone mapping",
+    "PCFSoftShadowMap soft shadows",
+    "Physical World · gallery-daylight",
+    "Lathed transmission optics"
+  ],
+  "featured": true,
+  "featuredRank": 11
+}

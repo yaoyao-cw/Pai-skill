@@ -1,0 +1,67 @@
+{
+  "id": "pareto-80-20-lever",
+  "station": "07-courses-books",
+  "stationTitleEn": "Mindset, Psychology & Books",
+  "stationTitleZh": "认知心理、自律觉醒与拆书",
+  "order": 119,
+  "titleEn": "Minimalist Productivity & Lever Diagram",
+  "titleZh": "极简效率与杠杆图解",
+  "taglineEn": "Four iron weights, one gold ball. See how a small share of the work can drive most of the results.",
+  "taglineZh": "四枚铁砝码，一颗金球。用长臂杠杆演示为什么少数任务能带来大部分成果。",
+  "palette": [
+    "#F8F8F8",
+    "#009ECC",
+    "#E9090B",
+    "#F5B638",
+    "#101013"
+  ],
+  "bgm": "minimal_pad",
+  "bestForEn": [
+    "Sales concentration analysis",
+    "Solopreneur time audits",
+    "Business book summaries"
+  ],
+  "bestForZh": [
+    "销售集中度分析",
+    "个人经营时间审计",
+    "商业书籍精读"
+  ],
+  "demoTitleEn": "The 80/20 Rule · Do More by Doing Less",
+  "demoTitleZh": "二八定律 · 少做一点，收获更多",
+  "tech": [
+    "Three.js orthographic camera and articulated lever",
+    "Canvas vector extrusion and hand-drawn lettering",
+    "Analytic rolling contact and directional highlights"
+  ],
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "featured": true,
+  "featuredRank": 4,
+  "fps": 30,
+  "benchmarkChannel": {
+    "name": "Better Than Yesterday",
+    "handle": "@BetterThanYesterday",
+    "url": "https://www.youtube.com/@BetterThanYesterday",
+    "subscribers": 2620000,
+    "subscribersDisplay": "2.62M",
+    "referenceVideo": "https://www.youtube.com/watch?v=EAynHZE-lK4",
+    "referenceTitle": "The Pareto Principle - 80/20 Rule - Do More by Doing Less (animated)"
+  },
+  "darkHorses": [
+    {
+      "name": "Keynote Nuggets",
+      "handle": "@KeynoteknowledgeOfficial",
+      "subscribers": 63700,
+      "subscriber_source": "yt-dlp channel/videos or ytsearch metadata",
+      "recent_hit_title": "The Pareto Principle - 80/20 Rule Explained (Animated)",
+      "recent_hit_url": "https://www.youtube.com/watch?v=0ekN1V4Qymw",
+      "views": 13565,
+      "why_code_can_replicate": "Short animated 80/20 cards—lever/fulcrum metaphors are trivial 3D/2D code",
+      "faceless": true,
+      "checked_at": "2026-12-12T16:10:00+08:00"
+    }
+  ]
+}

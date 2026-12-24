@@ -1,0 +1,621 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How Do People Die? A Simulated Race, 1000–2026</title>
+  <script type="importmap">{"imports":{"three":"../../vendor/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+  import { Matrix4, OrthographicCamera, Vector3 } from "three";
+  import { ExplainerStage } from "../../runtime/stage.js";
+  import { TAU, clamp, lerp, smoothstep, withAlpha, lerpColor } from "../../runtime/motion.js";
+
+  const ink = "#131D32", white = "#FFFFFF", gold = "#FFB734";
+  const causes = [
+    ["Flu", "#40B6B3"], ["Famine", "#F47358"], ["Heart disease", "#DA407C"],
+    ["Smallpox", "#985FB3"], ["Malaria", "#F29832"], ["Tuberculosis", "#4787CD"],
+    ["Stroke", "#F2BD2C"], ["Pneumonia", "#7771CB"], ["Cancer", "#E65050"],
+    ["Diabetes", "#54AE69"]
+  ];
+  // Fictional weights for the animation. The denominator is the ten displayed causes.
+  const samples = [
+    [1000, 19, 18,  7, 15, 12,  9,  6,  8,  4,  2],
+    [1100, 16, 22,  6, 14, 11, 10,  7,  9,  3,  2],
+    [1200, 13, 16,  8, 21, 14,  9,  6,  7,  4,  2],
+    [1300, 17, 13,  7, 19, 10, 14,  5,  9,  4,  2],
+    [1400, 21, 15,  7, 12,  9, 10,  6, 13,  4,  3],
+    [1500, 15, 18,  9, 14, 11,  8,  5, 13,  4,  3],
+    [1600, 13, 16,  8, 23, 10, 11,  6,  7,  4,  2],
+    [1700, 12, 10,  8, 17, 15, 19,  5,  9,  3,  2],
+    [1800, 11, 12,  9, 10, 14, 21,  6,  8,  5,  4],
+    [1850, 10, 13, 11,  7, 16, 18,  5, 12,  6,  2],
+    [1900, 14,  9, 12,  6, 10, 20,  7, 15,  4,  3],
+    [1925, 22,  8, 14,  4,  9, 12,  6, 15,  7,  3],
+    [1950, 16,  7, 19,  2,  8, 11, 10, 14,  9,  4],
+    [1975, 13,  6, 22,  1,  7,  8, 14, 12, 11,  5],
+    [2000,  9,  4, 21,  0,  6,  7, 17, 11, 18,  8],
+    [2026,  8,  3, 24,  0,  5,  6, 15, 10, 20,  9]
+  ].map(([year, ...weights]) => {
+    const sum = weights.reduce((a, b) => a + b, 0);
+    return { year, shares: weights.map(w => 100 * w / sum) };
+  });
+
+  const beat = 1.5, last = samples.length - 1;
+  const stage = new ExplainerStage({
+    id: "stat-chart-race", title: document.title, duration: 24.0, fps: 30, bg: white,
+    events: samples.map((_, i) => ({ t: i * beat, sfx: "data_tick" })),
+    captions: [{ start: 0, end: 24, text: "How do people die?" }]
+  });
+  stage.meta.bgm = "cyber_grid";
+  const g = stage.ctx;
+
+  function at(position) {
+    const u = clamp(position, 0, last);
+    const i = Math.min(Math.floor(u), last - 1);
+    const a = samples[i], b = samples[i + 1], f = u - i;
+    return {
+      year: Math.floor(lerp(a.year, b.year, f)),
+      shares: a.shares.map((v, k) => lerp(v, b.shares[k], f))
+    };
+  }
+
+  function ranking(values) {
+    return values.map((_, i) => i).sort((a, b) => values[b] - values[a] || a - b);
+  }
+
+  // Ease towards the next rank, keeping each tip, label and bar on one baseline.
+  // At a tie the two rows narrow symmetrically instead of painting over each other.
+  function lanes(position, shares) {
+    const order = ranking(shares);
+    const mean = causes.map(() => 0);
+    const radius = 11;
+    for (let frame = 1-radius; frame < radius; frame++) {
+      const w = (radius - Math.abs(frame)) / (radius * radius);
+      ranking(at(position + frame / (stage.meta.fps * beat)).shares).forEach((id, rank) => {
+        mean[id] += w * rank;
+      });
+    }
+    const centers = order.map((id, rank) => rank + 0.18 * Math.tanh(3.8 * (mean[id] - rank)));
+    return order.map((id, rank) => {
+      const center = centers[rank];
+      const above = rank ? center - centers[rank-1] : 1;
+      const below = rank < order.length-1 ? centers[rank+1] - center : 1;
+      return { id, center, space: Math.min(above, below, 1) };
+    });
+  }
+
+  function text(str, x, y, size, maxWidth, opts = {}) {
+    return stage.drawText(str, x, y, {
+      family: 'Arial, Helvetica, sans-serif', weight: 700, baseline: "middle",
+      align: "center", size, maxWidth, color: ink, ...opts
+    });
+  }
+
+  function path(d, fill, stroke = null, width = 2) {
+    const p = new Path2D(d);
+    if (fill) { g.fillStyle = fill; g.fill(p); }
+    if (stroke) { g.strokeStyle = stroke; g.lineWidth = width; g.stroke(p); }
+  }
+
+  function gradient(x0,y0,x1,y1,stops) {
+    const fill = g.createLinearGradient(x0,y0,x1,y1);
+    for (const [offset,color] of stops) fill.addColorStop(offset,color);
+    return fill;
+  }
+
+  function oval(x, y, rx, ry, fill, stroke = null, width = 2, rotation = 0) {
+    g.beginPath();
+    g.ellipse(x, y, rx, ry, rotation, 0, TAU);
+    if (fill) { g.fillStyle = fill; g.fill(); }
+    if (stroke) { g.strokeStyle = stroke; g.lineWidth = width; g.stroke(); }
+  }
+
+  function around(count, draw, offset = 0) {
+    for (let i = 0; i < count; i++) {
+      g.save();
+      g.rotate(offset + i * TAU / count);
+      draw(i);
+      g.restore();
+    }
+  }
+
+  // Each pictogram fits a 42-unit square. Explicit paths keep glyphs identical across OSes.
+  function icon(id, x, y, scale) {
+    const c = causes[id][1];
+    g.save();
+    g.translate(x, y);
+    g.scale(scale, scale);
+    switch (id) {
+      case 0: // virus
+        around(9, () => {
+          path("M0 -12V-17", null, ink, 2.6);
+          oval(0,-17,2.6,2.6,"#5AE3C6",ink,1.6);
+        });
+        oval(0,0,12.8,12.8,c,ink);
+        oval(-5,-4,3,3,"#A3F9D4",ink,1.4);
+        oval(6,0,2.7,2.7,ink);
+        oval(-2,6,2,2,ink);
+        break;
+      case 1: // grain
+        g.rotate(0.48);
+        path("M0 21V-14", null, ink, 2.8);
+        for (const side of [-1,1]) {
+          for (let i=0; i<3; i++) oval(side*5, 8-i*7,3.4,6.4,gold,ink,1.7,-side*0.85);
+        }
+        oval(0,-15,3.7,6,gold,ink,1.7);
+        break;
+      case 2:
+        path("M0 17C-29 -4 -15 -23 0 -11C15 -23 29 -4 0 17Z","#F24862",ink);
+        path("M1 -11L-3 -3L3 1L-2 7L0 15",null,ink,2.4);
+        path("M-12 -6Q-11 -10 -7 -10",null,white,2.5);
+        break;
+      case 3:
+        oval(0,0,16,16,"#F5B9B1",ink);
+        for (const [a,b] of [[-8,4],[0,-1],[8,5],[-7,-8],[6,-8],[0,10]]) {
+          oval(a,b,3,3,c,ink,1.4);
+          oval(a-0.7,b-0.8,1,1,white);
+        }
+        break;
+      case 4:
+        path("M-3 1L-15 -5L-19 3M0 2L-10 7L-9 17M1 3L7 9L16 10M7 -4L20 -13",null,ink,2);
+        oval(-4,-8,4,11,"#BCE6EC",ink,1.6,-0.85);
+        oval(3,-10,3.4,9,"#E7FBFF",ink,1.6,-0.04);
+        oval(-5,4,12,3.9,c,ink,2,-0.56);
+        path("M-6 1L-2 7M-12 4L-8 10",null,ink);
+        oval(7,-3,4.6,4.6,ink);
+        oval(8,-4,1.5,1.5,white);
+        break;
+      case 5:
+        for (const [a,b,r] of [[-9,-6,0.5],[9,3,-0.35],[-6,11,1.2]]) {
+          oval(a,b,4.8,10,c,ink,2,r);
+          oval(a-1,b-2,1.6,1.6,white);
+        }
+        break;
+      case 6:
+        path("M-2 15Q-11 18 -12 10Q-22 7 -16 -2Q-18 -10 -10 -11Q-6 -20 0 -14Q8 -19 11 -11Q19 -9 16 -1Q22 6 13 10Q10 18 3 14Z","#FFA1AC",ink);
+        path("M-13 -2Q-5 -3 -8 5M11 1Q4 0 9 7M-10 -11L-7 -8",null,"#B43861",2.3);
+        path("M1 -18L-5 2H0L-2 18L8 -4H3L8 -18Z",gold,ink,1.8);
+        break;
+      case 7:
+        for (const side of [-1,1]) {
+          g.save();
+          g.scale(side,1);
+          path("M3 10Q1 -14 9 -12C15 -11 22 15 15 16Q5 16 3 10Z","#FC8E98",ink);
+          path("M0 -17V-4L10 4M6 1V8",null,ink,2.6);
+          g.restore();
+        }
+        break;
+      case 8:
+        path("M-12 17L9 -9Q11 -18 0 -18Q-12 -18 -9 -8L12 17L17 10L-3 -10Q0 -13 4 -10L-17 10Z","#FF6699",ink,1.9);
+        path("M-5 0L3 9M1 -6L8 2",null,ink,1.7);
+        break;
+      case 9:
+        path("M0 -19C-3 -12 -14 -3 -14 5A14 14 0 0 0 14 5C14 -3 3 -12 0 -19Z","#E9494B",ink);
+        path("M0 -3V11M-7 4H7",null,white,4.3);
+    }
+    g.restore();
+  }
+
+  // Project cupped petals into the illustration, preserving Canvas compositing and outlines.
+  const camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
+  camera.position.z = 4;
+  camera.updateMatrixWorld();
+  const petals = [];
+  for (const [n, radius, z] of [[14,1,0],[11,0.74,0.19],[8,0.48,0.36]]) {
+    for (let i=0; i<n; i++) {
+      const a = (i/n + z) * TAU;
+      const point = (x,y,d) => new Vector3(
+        radius*(x*Math.cos(a)-y*Math.sin(a)),
+        radius*(y*Math.cos(a)+x*Math.sin(a)), z+d*radius
+      );
+      petals.push({
+        normal: point(0,-0.64,1).setZ(1).normalize(),
+        points: [point(0,0.12,0),point(-0.32,0.58,0),point(-0.28,1,0.18),
+          point(0,0.96,0.28),point(0.28,1,0.18),point(0.32,0.58,0)]
+      });
+    }
+  }
+  const light = new Vector3(-0.65,0.7,0.55).normalize();
+
+  function flower(x,y,r,t,pink) {
+    g.save();
+    g.translate(x,y);
+    g.scale(r,-r);
+    const turn = new Matrix4().makeRotationY(Math.sin(t)*0.26)
+      .multiply(new Matrix4().makeRotationX(0.23*Math.cos(t*1.3)))
+      .multiply(new Matrix4().makeRotationZ(0.18*Math.sin(1.1*t)));
+    const low = pink ? "#770E35" : "#9C2908", high = pink ? "#FF9292" : "#FFE450";
+    oval(0,-0.06,0.91,0.92,"rgba(66,16,22,0.36)");
+    for (const petal of petals) {
+      const [a,b,c,d,e,f] = petal.points.map(p => p.clone().applyMatrix4(turn).project(camera));
+      const brightness = petal.normal.clone().transformDirection(turn).dot(light);
+      const shade = g.createLinearGradient(a.x,a.y,d.x,d.y);
+      shade.addColorStop(0,low);
+      shade.addColorStop(0.83,lerpColor(low,high,0.49+0.49*brightness));
+      shade.addColorStop(1,lerpColor(low,high,0.73+0.26*brightness));
+      g.beginPath();
+      g.moveTo(a.x,a.y);
+      g.bezierCurveTo(b.x,b.y,c.x,c.y,d.x,d.y);
+      g.bezierCurveTo(e.x,e.y,f.x,f.y,a.x,a.y);
+      g.fillStyle = shade;
+      g.fill();
+      g.strokeStyle = pink ? "#9F193E" : "#AB3F10";
+      g.lineWidth = 0.024;
+      g.stroke();
+    }
+    const center = new Vector3(0,0,0.54).applyMatrix4(turn).project(camera);
+    g.translate(center.x,center.y);
+    oval(0,0,0.21,0.21,"#832332");
+    around(8, () => oval(0,0.14,0.05,0.05,gold));
+    oval(0,0,0.07,0.07,"#FFE693");
+    g.restore();
+  }
+
+  const teal = "#009D97", red = "#F03F59", brass = "#FFCE64";
+
+  // A domed crown, an upturned brim and two rows of stitched gold trim.
+  function sombrero(t) {
+    g.save();
+    g.translate(-6,-82);
+    g.rotate(-0.07 + 0.025*Math.cos(t*1.6));
+    const crown = gradient(-108,-75,90,-28,[
+      [0,"#922A13"],[0.27,"#FF982B"],[0.62,"#E54B10"],[1,"#76172A"]
+    ]);
+    path("M-103 3Q-93 -100 -37 -97Q0 -88 26 -100Q86 -113 102 6Z",crown,ink,4);
+    path("M-95 -39Q-18 -78 92 -47L98 -24L-101 -12Z","#7C142E",brass,3);
+    const brim = gradient(-171,0,185,6,[
+      [0,"#892C14"],[0.18,"#F05F10"],[0.41,"#FFAF32"],[0.73,"#D7460F"],[1,"#772022"]
+    ]);
+    path("M-196 23Q-189 -18 -118 -40Q5 -84 126 -39Q196 -16 194 23Q189 70 103 82Q-1 97 -108 76Q-201 58 -196 23Z",brim,ink,5);
+    path("M-186 18Q-151 -51 -9 -54Q138 -56 182 15",null,brass,4);
+    for (let i=-6;i<=6;i++) {
+      const a = i*0.21;
+      g.save();
+      g.translate(177*Math.sin(a),44-79*Math.cos(a));
+      g.rotate(Math.atan(0.45*Math.tan(a)));
+      if (i%2 === 0) {
+        path("M-16 0L0 -13L16 0L0 13Z","#AC2021",brass,2.2);
+        oval(0,0,5.5,5.5,teal,ink,1.8);
+      } else {
+        path("M-12 5Q0 -18 12 5",null,"#FFED97",3);
+        oval(0,7,3,3,brass);
+      }
+      g.restore();
+    }
+    oval(0,37,184,56,gradient(0,-20,0,85,[
+      [0,"#44172A"],[0.57,"#732322"],[1,"#BC4917"]
+    ]),brass,4);
+    for (let i=-9;i<=9;i++) {
+      const a = i*0.172;
+      oval(178*Math.sin(a),34-48*Math.cos(a),3.1,3.1,brass);
+    }
+    g.restore();
+  }
+
+  function skull(cx,cy,scale,tilt,t,hat) {
+    g.save();
+    g.translate(cx,cy);
+    g.scale(scale,scale);
+    g.rotate(tilt);
+    if (hat) sombrero(t);
+    else for (const side of [-1,1]) {
+      g.save();
+      // The inside curls tuck behind the temple, clear of the other face.
+      g.scale(side < 0 ? -0.79 : 1,1);
+      // Layered curls behind the cheekbones.
+      const hair = gradient(46,-40,160,27,[
+        [0,ink],[0.45,"#080F20"],[0.74,"#2B495C"],[1,ink]
+      ]);
+      path("M-2 -112C92 -139 145 -78 140 4C133 78 190 75 151 140Q142 157 164 162Q136 190 84 169L18 121Z",hair,ink,4);
+      path("M104 -57C158 4 106 23 149 97M117 30C112 74 150 112 119 147",null,"#467088",3);
+      for (const [x,y,angle] of [[43,-72,-0.83],[81,-40,-0.52],[81,-12,0.22]]) {
+        if (side < 0 && angle > 0) continue;
+        g.save();
+        g.translate(x,y);
+        g.rotate(angle);
+        path("M0 0Q24 -39 79 -12Q51 35 0 0Z",gradient(0,0,65,0,[[0,"#004F53"],[1,teal]]),ink,3);
+        path("M0 0L64 -9M29 -4L44 -17M36 -5L51 3",null,"#75E2B8",3);
+        g.restore();
+      }
+      g.restore();
+    }
+
+    const bone = g.createRadialGradient(-31,-14,17,0,0,139);
+    bone.addColorStop(0,"#FFFEED");
+    bone.addColorStop(0.49,"#FFF0C6");
+    bone.addColorStop(0.8,"#E4AD73");
+    bone.addColorStop(1,"#98472B");
+    const outline = "M0 -102C-86 -102 -125 -40 -100 20Q-116 58 -71 66L-64 100Q-55 133 0 133Q55 133 64 100L71 66Q116 58 100 20C125 -40 86 -102 0 -102Z";
+    path(outline,bone,ink,6);
+    path(outline,gradient(0,-101,0,18,[
+      [0,withAlpha("#491418",0.92)],[0.26,withAlpha("#8C3519",0.35)],[0.85,withAlpha("#A65034",0)]
+    ]));
+    for (const side of [-1,1]) {
+      g.save();
+      g.scale(side,1);
+      // Petalled eye sockets and painted cheek scrolls.
+      g.save();
+      g.translate(47,8);
+      around(14, () => oval(0,32,8.5,9.4,hat ? teal : red,ink,2));
+      around(14, () => oval(0,35,2.3,2.3,"#FFE07E"));
+      oval(0,0,31,30,gradient(0,-26,0,33,[[0,"#030818"],[0.68,ink],[1,"#453144"]]),"#351630",2);
+      around(9, () => oval(0,14,4.2,8,hat ? "#CA5226" : teal),0.09*Math.sin(t));
+      oval(0,0,10,10,gold,ink,1.5);
+      oval(0,0,6.5,6.5,ink);
+      oval(-side*4,-4,3.6,3.6,white);
+      oval(side*5,5,1.6,1.6,white);
+      g.restore();
+      path("M15 -29Q42 -59 83 -34Q53 -45 15 -29Z",ink);
+      path("M25 52Q61 78 89 48M71 59Q86 39 96 38",null,teal,4);
+      oval(38,48,3.5,3.5,red);
+      oval(48,52,3,3,red);
+      oval(58,53,2.3,2.3,red);
+      if (!hat) {
+        path("M70 65L81 78L91 65",null,brass,2);
+        oval(81,79,6,6,gold,ink,2);
+        path("M81 84C48 121 110 121 81 84Z",teal,brass,2.5);
+        oval(78,100,2.6,4,white);
+      }
+      g.restore();
+    }
+
+    if (hat) {
+      path("M0 -81L19 -56L0 -25L-19 -56Z",teal,ink,2);
+      path("M0 -70L8 -55L0 -40L-8 -55Z",red,brass,2);
+    } else {
+      path("M0 -27C-35 -49 -8 -64 0 -49C8 -64 35 -49 0 -27Z",red,ink,2);
+    }
+    oval(0,-16,4,4,teal);
+    path("M0 20C-6 20 -26 59 0 47C26 59 6 20 0 20Z",ink);
+    path("M-54 68Q0 85 54 68Q45 106 0 105Q-45 106 -54 68Z","#FFFAE3",ink,3);
+    path("M-52 76Q0 98 52 76",null,ink,2.6);
+    for (let i=-4; i<=4; i++) {
+      const x = i*10.7, dy = i*i;
+      path(`M${x} ${76-0.36*dy}L${x*0.92} ${105-0.85*dy}`,null,ink,2);
+    }
+    if (!hat) {
+      path("M-18 113Q0 108 18 113Q0 137 -18 113Z",red);
+      for (const side of [-1,1]) {
+        flower(side*96,-51,30,t*1.2+side,false);
+        flower(side*60,-83,44,t+side,true);
+      }
+      flower(0,-102,55,t*0.82,false);
+    }
+    g.restore();
+  }
+
+  // Push in on the two calaveras over three beats. Keep the plot in screen space.
+  function portrait(st,x,y,scale,t) {
+    const phase = t*TAU/(3*beat);
+    const turn = Math.sin(phase*0.5-0.4);
+    const zoom = 0.959+0.041*Math.cos(phase);
+    st.useCamera({
+      zoom, x:(x-st.W/2)*(1-1/zoom), y:(y-st.H/2)*(1-1/zoom), t
+    }, () => {
+      g.translate(x,y);
+      g.scale(scale,scale);
+      const jacket = gradient(-178,90,30,167,[
+        [0,"#126E7B"],[0.36,"#123953"],[0.86,ink],[1,"#05172B"]
+      ]);
+      path("M-80 48Q-176 55 -179 120Q-123 172 -4 146L35 122Q17 57 -80 48Z",jacket,ink,4);
+      path("M-170 119Q-159 83 -127 76M-171 114Q-128 151 -71 145",null,"#338086",2.2);
+      for (let i=0;i<6;i++) {
+        const a = i/6;
+        oval(-162+41*a,111-26*Math.sin(1.4*a),2.5,2.5,brass);
+      }
+      path("M-143 70L-90 143L-83 110L-64 150L-12 68L-87 63Z","#006C73",brass,2);
+      path("M-122 63L-84 133L-50 60Z","#FFDE9C",ink,3);
+      for (const side of [-1,1]) {
+        g.save();
+        g.translate(-84,101);
+        g.scale(side,1);
+        path("M0 0Q60 -38 39 22Z","#A4212B",ink,3);
+        path("M7 0L31 4",null,"#FD6739",3);
+        g.restore();
+      }
+      oval(-84,101,10,10,gold,ink,2);
+      skull(-85-2*turn,-15,0.75,0.077+turn*0.046,t,true);
+      path("M-6 105Q44 65 130 79Q182 88 188 122Q103 177 -11 143Z",jacket,ink,4);
+      skull(90+4*turn,9+3*Math.cos(phase),0.73,-0.105+0.045*Math.sin(phase+0.6),t+1,false);
+      for (let i=0;i<10;i++) {
+        const a = i*0.146;
+        oval(83+58*Math.sin(a),100+33*Math.cos(a),4.5,4.5,brass,ink,1.4);
+      }
+      // Foreground flowers sit forward of both faces and drift further on a turn.
+      g.translate(9*turn,2*Math.sin(phase));
+      for (const side of [-1,1]) {
+        g.save();
+        g.translate(27,128);
+        g.scale(side,1);
+        path("M0 0Q50 -33 92 12Q64 31 0 0Z",teal,ink,2.4);
+        path("M0 0L77 10M40 5L55 -4M46 6L58 15",null,"#8EE3AF",2);
+        g.restore();
+      }
+      flower(-28,119,30,t+0.5,false);
+      flower(66,131,25,t+1,false);
+      flower(20,121,38,t,true);
+    });
+  }
+
+  function yearBadge(x,y,year,scale,pulse) {
+    g.save();
+    g.translate(x,y);
+    g.rotate(-0.072-0.023*pulse);
+    const size = scale*(1+0.035*pulse);
+    g.scale(size,size);
+    // Curved die-cut silhouette, offset ink and a narrow rim facing the key light.
+    const sticker = "M-157 -41Q-147 -58 -112 -54L-27 -50Q17 -49 82 -54Q125 -59 153 -44Q177 -30 174 -6L166 29Q160 54 118 52L10 49L-111 53Q-158 58 -166 35L-176 5Q-182 -16 -157 -41Z";
+    g.save();
+    g.translate(0,8);
+    g.shadowColor = "rgba(48,22,97,0.24)";
+    g.shadowBlur = 9;
+    path(sticker,"#EC165E");
+    g.restore();
+    const paint = gradient(-107,-78,65,83,[
+      [0,"#1943D1"],[0.54,lerpColor("#295EF5","#3683FF",pulse)],[1,"#1435B7"]
+    ]);
+    path(sticker,paint,"#1B40CD",2);
+    path("M-156 -37Q-146 -53 -112 -50L-24 -46Q13 -45 75 -50",null,"#679FFF",2.8);
+    path("M-155 31Q-150 51 -111 48L-7 44L114 47Q154 49 161 25",null,"#112EA7",3);
+    text(year,0,-2,93,282,{
+      color:white, family:'"Arial Black", Arial, sans-serif', role:"year",
+      strokeColor:"#681057",strokeWidth:5,shadowBlur:4,shadowColor:"#32156D"
+    });
+    g.restore();
+  }
+
+  function headline(st,t,year,pulse) {
+    const {right,top,left} = st.safe, tall = st.isPortrait;
+    const x = right - (tall ? 228 : 242);
+    portrait(st,tall ? left+245 : x+10,top+(tall ? 232 : 161),tall ? 1.02 : 0.99,t);
+    const start = top+(tall ? 58 : 369);
+    const lines = [["How do","#169351"],["people","#EF345B"],["die?","#2C60EE"]];
+    lines.forEach(([word,color],i) => {
+      // Extra clearance for the two descenders in "people".
+      text(word,x,start+[0,96,201][i],98,436,{
+        family:'"Arial Black", Arial, sans-serif',color,role:"caption",
+        shadowColor:"rgba(34,25,67,0.16)",shadowBlur:4
+      });
+    });
+    yearBadge(x,top+(tall ? 386 : 695),year,tall ? 1.12 : 1.08,pulse);
+  }
+
+  const axisMax = 5 * Math.ceil(Math.max(...samples.flatMap(s => s.shares)) / 5);
+
+  // Keep the full relief inside the measured width, even for a vanishing share.
+  function bar(x,y,w,h,color,lightX,focus) {
+    if (w <= 0) return;
+    const top = y - h/2, bottom = y + h/2;
+    const d = Math.min(0.105*h, w*0.22);
+    const side = lerpColor(color,ink,0.23);
+    const lit = lerpColor(color,white,0.31);
+    g.fillStyle = withAlpha(ink,0.09);
+    g.fillRect(x,bottom,w,2);
+    g.fillStyle = gradient(x,top,x,bottom,[
+      [0,lit],[0.08,lerpColor(color,white,0.09)],[0.48,color],
+      [0.94,lerpColor(color,ink,0.075)],[1,side]
+    ]);
+    g.fillRect(x,top,w,h);
+    const end = x+w;
+    path(`M${end} ${top}v${h}l${-d} ${-d}v${2*d-h}Z`,side);
+    path(`M${x} ${top}h${w}l${-d} ${d}H${x}Z`,withAlpha(white,0.17));
+    // A broad reflection travels along the leading bars as the light turns.
+    const shine = gradient(lightX-180,0,lightX+180,0,[
+      [0,withAlpha(white,0)],[0.5,withAlpha(white,0.07+0.13*focus)],[1,withAlpha(white,0)]
+    ]);
+    g.fillStyle = shine;
+    g.fillRect(x,top,w-d,h);
+  }
+
+  function race(st,position,shares,t) {
+    const {left,top,right,bottom} = st.safe, tall = st.isPortrait;
+    const axisY = top + (tall ? 516 : 21);
+    const y0 = axisY + (tall ? 45 : 39), y1 = bottom - (tall ? 234 : 153);
+    const zero = left + (tall ? 225 : 247);
+    const length = right - zero - (tall ? 173 : 674);
+    const row = (y1-y0) / causes.length;
+    const px = v => zero + length*v/axisMax;
+    const axisColor = "#495972";
+    text("Simulated data",zero-44,axisY,tall ? 25 : 27,zero-left-48,{
+      align:"right",color:axisColor,role:"source"
+    });
+    for (let v=0; v<=axisMax; v+=5) {
+      const x = px(v);
+      text(v+"%",x,axisY,tall ? 25 : 26,78,{color:axisColor,weight:500,role:"scale"});
+      g.fillStyle = v ? "#E0E6EE" : "#96A4B7";
+      g.fillRect(x-1,y0,2,y1-y0);
+    }
+
+    const rows = lanes(position,shares);
+    for (const {id,center,space} of rows) {
+      const y = y0+(center+0.5)*row, tip = px(shares[id]);
+      const h = Math.min(row*(tall ? 0.81 : 0.85),row*space-8);
+      const lightX = zero+length*(0.47+0.43*Math.sin(t*1.27-0.12*center));
+      bar(zero,y,tip-zero,h,causes[id][1],lightX,1-smoothstep(0,3,center));
+      text(causes[id][0],zero-18,y,tall ? 31 : 34,zero-left-22,{align:"right",role:"cause"});
+      // Knock the guide line out behind the icon and percentage only.
+      const small = 1-smoothstep(0.65,0.92,space);
+      const scale = 1.1-0.19*small, offset = tall ? 56 : 60;
+      const digits = shares[id].toFixed(2)+"%";
+      g.fillStyle = white;
+      g.fillRect(tip+1,y-21,offset+(digits.length===6 ? 112 : 95),42);
+      icon(id,tip+offset/2,y,scale);
+      text(digits,tip+offset,y,tall ? 30 : 32,tall ? 114 : 129,{
+        align:"left",weight:500,role:"share"
+      });
+    }
+  }
+
+  // Fixed stacking order lets the same color be followed even as ranks change above.
+  function historyStrip(st,position,pulse) {
+    const {left,right,bottom} = st.safe, tall = st.isPortrait;
+    const x0 = left+5, x1 = right-5;
+    const y = bottom-(tall ? 180 : 114), h = tall ? 112 : 64;
+    const px = u => lerp(x0,x1,u/last);
+    const cursor = px(position);
+    const stripTop = y-(tall ? 29 : 20);
+    g.fillStyle = gradient(0,stripTop,0,st.H,[
+      [0,"#1C2D48"],[0.46,ink],[1,"#081225"]
+    ]);
+    g.fillRect(0,stripTop,st.W,st.H-stripTop);
+    const edge = samples.map(() => y+h);
+    for (let id=0; id<causes.length; id++) {
+      g.beginPath();
+      edge.forEach((v,i) => g.lineTo(px(i),v));
+      for (let i=last; i>=0; i--) {
+        edge[i] -= h*samples[i].shares[id]/100;
+        g.lineTo(px(i),edge[i]);
+      }
+      g.closePath();
+      g.fillStyle = causes[id][1];
+      g.fill();
+    }
+    g.fillStyle = withAlpha(ink,0.58);
+    g.fillRect(cursor,y,x1-cursor,h);
+    const band = Math.min(cursor-x0,tall ? 58 : 96);
+    if (band > 0) {
+      g.fillStyle = gradient(cursor-band,0,cursor,0,[
+        [0,withAlpha(white,0)],[1,withAlpha(white,0.29)]
+      ]);
+      g.fillRect(cursor-band,y,band,h);
+    }
+    const neon = "#73FFE1";
+    g.fillStyle = neon;
+    g.fillRect(x0,y+h,cursor-x0,3);
+    for (let i=0; i<=last; i++) {
+      const active = i<=position, major = i%3 === 0;
+      const x = px(i);
+      g.fillStyle = active ? neon : "#8E9BB3";
+      g.fillRect(x-1,y+h,2,major ? 10 : 6);
+      if (major) {
+        text(samples[i].year,x,bottom-(tall ? 24 : 17),tall ? 32 : 26,98,{
+          color:active ? white : "#BBC9E1", role:"tick",
+          align:i === 0 ? "left" : i === last ? "right" : "center"
+        });
+      }
+    }
+    g.save();
+    g.shadowColor = neon;
+    g.shadowBlur = 9+pulse*10;
+    g.fillStyle = white;
+    g.fillRect(cursor-2,y-4,4,h+10);
+    oval(cursor,y,8+3*pulse,8+3*pulse,white,neon,3);
+    g.restore();
+  }
+
+  stage.start((t,st) => {
+    const position = Math.min(last,t/beat);
+    const {year,shares} = at(position);
+    const pulse = 1-smoothstep(0,0.42,t-Math.floor(position)*beat);
+    g.fillStyle = white;
+    g.fillRect(0,0,st.W,st.H);
+    g.lineCap = g.lineJoin = "round";
+    race(st,position,shares,t);
+    headline(st,t,year,pulse);
+    historyStrip(st,position,pulse);
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,69 @@
+{
+  "id": "kurzgesagt-cosmos",
+  "station": "06-science-3d",
+  "stationTitleEn": "How Things Work & 3D Cutaways",
+  "stationTitleZh": "万物原理与三维视觉奇观",
+  "order": 87,
+  "titleEn": "Flat Vector Science Cosmos",
+  "titleZh": "高饱和扁平矢量科普",
+  "taglineEn": "A seaside expedition follows a beam of white light through a crystal and into a sky full of color.",
+  "taglineZh": "一场海上探险，追着一束白光穿过晶体，看它如何分成满天彩虹。",
+  "palette": [
+    "#78EBF9",
+    "#56FFE8",
+    "#153E32",
+    "#3D1662",
+    "#FF5770",
+    "#ED278F",
+    "#FFD349",
+    "#F2FFFA"
+  ],
+  "bgm": "editorial_pulse",
+  "bestForEn": [
+    "Light and color experiments",
+    "Character-led science stories",
+    "Space and planetary exploration"
+  ],
+  "bestForZh": [
+    "光与色彩实验",
+    "角色驱动的科学故事",
+    "太空与行星探险"
+  ],
+  "demoTitleEn": "A Rainbow in a Crystal",
+  "demoTitleZh": "晶体里的彩虹",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Canvas 2D vector animation",
+    "Three.js vector math",
+    "Articulated character rigs",
+    "Procedural marbling"
+  ],
+  "fps": 30,
+  "benchmarkChannel": {
+    "name": "Kurzgesagt – In a Nutshell",
+    "handle": "@kurzgesagt",
+    "url": "https://www.youtube.com/@kurzgesagt",
+    "subscribers": 25900000,
+    "subscribersDisplay": "25.9M",
+    "referenceVideo": "https://www.youtube.com/watch?v=ujkD4SxPKOI",
+    "referenceTitle": "AI Just Crossed the Terrifying Line - Now What?"
+  },
+  "darkHorses": [
+    {
+      "name": "Astrum Extra",
+      "handle": "@astrumextra",
+      "subscribers": 335000,
+      "subscriber_source": "yt-dlp channel/videos or ytsearch metadata",
+      "recent_hit_title": "Neutron Stars Are Weirder Than We Ever Imagined",
+      "recent_hit_url": "https://www.youtube.com/watch?v=33xCRo3UW9Q",
+      "views": 1428902,
+      "why_code_can_replicate": "Faceless space explainers; code can do planets/orbits, but this channel is CGI/footage hybrid—not true Kurzgesagt flat-vector (noted)",
+      "faceless": true,
+      "checked_at": "2026-12-12T14:30:00+08:00"
+    }
+  ]
+}

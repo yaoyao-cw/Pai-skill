@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>The hardware tray</title>
+</head>
+<body>
+<script type="module">
+import { ExplainerStage } from "/core/runtime/stage.js";
+import { THREE, createPhysicalWorld, PhysicalMaterials, drawMonumentType, drawPhysicalCaption } from "/core/runtime/physical-world.js";
+
+const acts = [
+  ["Under the lid","Six components, cut to fit.","Six ceramic wells cradle the assembly."],
+  ["Silicon & light","The first three leave their seats.","The die, lens and copper winding lift clear."],
+  ["Inside the core","Three more parts come into view.","A lattice, a heat sink and an impeller rise."],
+  ["Reassembly","Each part returns to its own recess.","The six components settle back into the tray."],
+];
+const chapters = acts.map(([title], i) => ({ title, start: 5 * i, end: 5 * (i + 1) }));
+const captions = acts.map(([, , text], i) => ({ text, start: 5 * i + 0.25, end: 5 * i + 4.85 }));
+const st = new ExplainerStage({
+  id: "bento-keynote", title: "The hardware tray", duration: 20, fps: 30,
+  bg: "#FBF9F5", chapters, captions,
+  events: [[3,"ping"],[5.5,"whoosh"],[10.6,"whoosh"],[18.8,"click"]].map(([t, sfx]) => ({ t, sfx })),
+});
+st.meta.narration = captions.map(cue => cue.text).join(" ");
+st.meta.bgm = "editorial_pulse";
+
+const world = createPhysicalWorld("gallery-daylight", { shadowSpan: 7 });
+const { camera, scene } = world;
+const M = PhysicalMaterials;
+const hero = new THREE.Group();
+scene.add(hero);
+const TAU = Math.PI * 2;
+const ease = (t, a, b) => THREE.MathUtils.smoothstep(t, a, b);
+
+function mesh(geometry, material, parent, x = 0, y = 0, z = 0) {
+  const part = new THREE.Mesh(geometry, material);
+  part.castShadow = true;
+  part.receiveShadow = true;
+  part.position.set(x, y, z);
+  parent.add(part);
+  return part;
+}
+
+function group(parent, x = 0, y = 0, z = 0) {
+  const assembly = new THREE.Group();
+  assembly.position.set(x, y, z);
+  parent.add(assembly);
+  return assembly;
+}
+
+function outline(w, h, r) {
+  const s = new THREE.Shape();
+  const x = w / 2, y = h / 2;
+  s.moveTo(-x + r, -y);
+  s.lineTo(x - r, -y);
+  s.quadraticCurveTo(x, -y, x, -y + r);
+  s.lineTo(x, y - r);
+  s.quadraticCurveTo(x, y, x - r, y);
+  s.lineTo(-x + r, y);
+  s.quadraticCurveTo(-x, y, -x, y - r);
+  s.lineTo(-x, -y + r);
+  s.quadraticCurveTo(-x, -y, -x + r, -y);
+  return s;
+}
+
+function milled(shape, depth, bevel = 0.035) {
+  const geometry = new THREE.ExtrudeGeometry(shape, {
+    depth, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel,
+    bevelSegments: 3, curveSegments: 20,
+  });
+  return geometry.translate(0, 0, -depth / 2);
+}
+
+function flat(w, d, h, radius, bevel = 0.035) {
+  return milled(outline(w, d, radius), h, bevel).rotateX(-Math.PI / 2);
+}
+
+const alloy = M.brushedMetal("#9FA8AE", 0.86, 0.31);
+const silver = M.brushedMetal("#D8DCE0", 0.77, 0.30);
+const gold = M.brushedMetal("#C6A04D");
+const porcelain = M.matteCeramic("#FBF9F5");
+const cobalt = M.matteCeramic("#245CAE");
+const graphite = M.brushedMetal("#49515A", 0.68, 0.35);
+const copper = M.brushedMetal("#B66035", 0.82, 0.25);
+// The two banks have different pocket widths, all cut through one metal billet.
+const bays = [
+  [-2.32,-1.13,2.48,1.90], [0.38,-1.13,2.59,1.90], [2.68,-1.13,1.73,1.90],
+  [-2.64,1.05,1.85,1.99], [-0.36,1.05,2.40,1.99], [2.40,1.05,2.32,1.99],
+];
+const deck = outline(7.62, 4.75, 0.32);
+function pocket(x, z, w, d) {
+  return new THREE.Path(outline(w, d, 0.20).getPoints().map(p => new THREE.Vector2(p.x+x, p.y-z)));
+}
+bays.forEach(([x,z,w,d]) => deck.holes.push(pocket(x,z,w,d)));
+mesh(flat(7.53, 4.66, 0.17, 0.30), alloy, hero, 0, 0.13);
+mesh(milled(deck, 0.56, 0.035).rotateX(-Math.PI/2), alloy, hero, 0, 0.49);
+const lifts = bays.map(([x,z,w,d]) => {
+  mesh(flat(w-0.055, d-0.055, 0.085, 0.18, 0.016), porcelain, hero, x, 0.274, z);
+  const liner = outline(w-0.035, d-0.035, 0.18);
+  liner.holes.push(pocket(0,0,w-0.21,d-0.21));
+  mesh(milled(liner,0.35,0.016).rotateX(-Math.PI/2), porcelain, hero, x, 0.49, z);
+  const stem = mesh(new THREE.CylinderGeometry(0.19,0.22,1,24), silver, hero, x, 0.39, z);
+  return { part: group(hero, x, 0.50, z), stem };
+});
+
+const [die,lens,coil,neural,sink,rotor] = lifts.map(lift => lift.part);
+mesh(flat(1.71,1.29,0.12,0.10), graphite, die);
+mesh(flat(1.28,0.98,0.09,0.04), gold, die, 0,0.11);
+for (let row=0; row<3; row++) {
+  for (let col=0; col<4; col++) {
+    mesh(flat(0.26,0.26,0.05,0.012,0.006), (row+col)%3 === 0 ? silver : cobalt,
+      die, (col-1.5)*0.30, 0.176, (row-1)*0.30);
+  }
+}
+for (const side of [-1,1]) {
+  for (let j=0; j<9; j++) mesh(new THREE.BoxGeometry(0.075,0.075,0.17), gold, die, (j-4)*0.155, 0, side*0.70);
+}
+
+function ring(parent, radius, wire, material, height) {
+  const part = mesh(new THREE.TorusGeometry(radius,wire,12,72), material, parent, 0, height);
+  part.rotation.x = -Math.PI/2;
+}
+mesh(new THREE.CylinderGeometry(0.71,0.63,0.27,64), graphite, lens, 0,0.14);
+const opticalGlass = M.glass("#84B8E5", 0.94);
+const lensProfile = [[0,-0.10],[0.32,-0.08],[0.56,-0.03],[0.66,0.05],[0.65,0.12],
+  [0.53,0.19],[0.31,0.25],[0,0.275]];
+mesh(new THREE.LatheGeometry(lensProfile.map(([r,y]) => new THREE.Vector2(r,y)),80), opticalGlass, lens, 0,0.29);
+ring(lens, 0.68, 0.042, gold, 0.36);
+ring(lens, 0.69, 0.03, silver, 0.20);
+
+const bobbin = mesh(new THREE.CylinderGeometry(0.31,0.31,1.05,48), graphite, coil, 0,0.33);
+bobbin.rotation.z = Math.PI/2;
+const winding = Array.from({length:257}, (_, j) => {
+  const u=j/256, a=TAU*8*u;
+  return new THREE.Vector3(u-0.5, 0.33+0.36*Math.cos(a), 0.36*Math.sin(a));
+});
+mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(winding),256,0.054,10,false),copper,coil);
+for (const x of [-0.55,0.55]) {
+  const flange=mesh(new THREE.CylinderGeometry(0.43,0.43,0.08,40),gold,coil,x,0.33);
+  flange.rotation.z=Math.PI/2;
+}
+
+const nodes = [[0,0.97,0],[0,0.05,0],[-0.58,0.47,0],[0.58,0.47,0],[0,0.47,-0.58],[0,0.47,0.58]]
+  .map(p=>new THREE.Vector3(...p));
+nodes.forEach((p,i) => {
+  mesh(new THREE.IcosahedronGeometry(0.14,1),cobalt,neural,p.x,p.y,p.z);
+  for (let j=i+1;j<nodes.length;j++) {
+    if (i % 2 === 0 && j === i + 1) continue; // Opposite tips of the octahedron do not share an edge.
+    const q=nodes[j], delta=q.clone().sub(p);
+    const strut=mesh(new THREE.CylinderGeometry(0.038,0.038,delta.length(),10),gold,neural);
+    strut.position.copy(p).lerp(q,0.5);
+    strut.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),delta.normalize());
+  }
+});
+mesh(new THREE.IcosahedronGeometry(0.27,0),silver,neural,0,0.47);
+
+mesh(flat(1.78,1.18,0.12,0.08),silver,sink);
+for (let j=0;j<9;j++) {
+  const h=0.37+0.24*Math.sin(Math.PI*j/8);
+  mesh(flat(0.09,1.11,h,0.035,0.016),alloy,sink,(j-4)*0.19,0.10+h/2);
+}
+mesh(new THREE.CylinderGeometry(0.68,0.63,0.13,64), graphite,rotor);
+const wheel = group(rotor,0,0.15);
+const vane=new THREE.Shape();
+vane.moveTo(0.13,-0.03); vane.quadraticCurveTo(0.47,-0.15,0.69,0.11);
+vane.quadraticCurveTo(0.51,0.07,0.18,0.13); vane.closePath();
+for (let j=0;j<9;j++) {
+  const blade=mesh(milled(vane,0.11,0.022).rotateX(-Math.PI/2),silver,wheel);
+  blade.rotation.y=TAU*j/9;
+}
+mesh(new THREE.ConeGeometry(0.235,0.30,48),gold,wheel,0,0.14);
+
+st.start(t => {
+  lifts.forEach(({part,stem}, i) => {
+    const start = (i < 3 ? 5.0 : 10.0) + (i % 3) * 0.62;
+    const up = ease(t, start, start+1.55) - ease(t, 15.3+(5-i)*0.27, 17.8+(5-i)*0.27);
+    part.position.y = 0.50 + (1.10 + (i%3)*0.14)*up;
+    stem.scale.y = part.position.y - 0.31;
+    stem.position.y = (part.position.y + 0.31) / 2;
+  });
+  neural.rotation.y = ease(t, 10, 15.7) * Math.PI / 2;
+  wheel.rotation.y = ease(t, 11.2, 17.7) * TAU * 2;
+  const yaw = (st.isPortrait ? 0.90 : -0.28) + (st.isPortrait ? 0.30 : 0.63) * ease(t, 0, 20);
+  const distance = st.isPortrait ? 20.5 : 9.75;
+  camera.fov = st.isPortrait ? 39 : 35;
+  camera.position.set(distance * Math.sin(yaw), 1.4 + distance * 0.92, distance * Math.cos(yaw));
+  camera.lookAt(0, st.isPortrait ? 0.95 : 0.35, 0);
+  camera.updateProjectionMatrix();
+
+  // The physical-world compositor uses logical width and height in both formats.
+  st.width = st.W;
+  st.height = st.H;
+  world.renderToStage(st);
+  const act = Math.min(3, Math.floor(t / 5));
+  const [text, subtext] = acts[act];
+  drawMonumentType(st, {
+    text, subtext, x: st.safe.left + 4, y: st.safe.top + 4, size: st.isPortrait ? 94 : 82,
+    subSize: st.isPortrait ? 32 : 29, color: "#14161C", subColor: "#383B40",
+    maxWidth: st.safe.w - 8, alpha: 1,
+  });
+  const cue = captions[act];
+  if (t >= cue.start && t < cue.end) drawPhysicalCaption(st, cue.text, world.preset);
+});
+</script>
+</body>
+</html>

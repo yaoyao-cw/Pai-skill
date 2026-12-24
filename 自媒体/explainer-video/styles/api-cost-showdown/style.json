@@ -1,0 +1,42 @@
+{
+  "id": "api-cost-showdown",
+  "station": "03-ai-tech",
+  "stationTitleEn": "AI Workflows & Tech Reviews",
+  "stationTitleZh": "AI 工作流与科技横评",
+  "order": 36,
+  "titleEn": "SaaS vs. Open-Source Cost Breakdown",
+  "titleZh": "付费订阅与开源成本对比",
+  "taglineEn": "Break a monthly software bill into four replaceable line items.",
+  "taglineZh": "将月度软件账单拆为四笔可替换的订阅费。",
+  "palette": [
+    "#FBF9F5",
+    "#EAE5DC",
+    "#18181B",
+    "#0284C7",
+    "#E11D48"
+  ],
+  "bgm": "cyber_grid",
+  "bestForEn": [
+    "Software budget audits",
+    "Self-hosted stack reviews",
+    "Creator tooling comparisons"
+  ],
+  "bestForZh": [
+    "软件预算复盘",
+    "自托管工具横评",
+    "创作者工具对比"
+  ],
+  "demoTitleEn": "Tear Here · The $5,040 receipt",
+  "demoTitleZh": "沿线撕开 · 5,040 美元的年账单",
+  "duration": 20,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Parallel brass balance linkage",
+    "Damped impact response",
+    "Refractive crystal wafer",
+    "Die-stamped pricing"
+  ]
+}

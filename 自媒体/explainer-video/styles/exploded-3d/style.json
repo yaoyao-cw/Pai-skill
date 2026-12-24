@@ -1,0 +1,54 @@
+{
+  "id": "exploded-3d",
+  "station": "06-science-3d",
+  "stationTitleEn": "How Things Work & 3D Cutaways",
+  "stationTitleZh": "万物原理与三维视觉奇观",
+  "order": 86,
+  "titleEn": "3D Compute Node Cutaway",
+  "titleZh": "液冷计算节点三维剖视",
+  "taglineEn": "Follow coolant through copper fins, then lift the cooler to trace data from stacked memory to silicon.",
+  "taglineZh": "沿铜微鳍片追踪冷却液，抬升散热模组，观察数据如何从堆叠显存传至 GPU 裸片。",
+  "palette": [
+    "#101C29",
+    "#C7D4DE",
+    "#E58649",
+    "#42D7FF",
+    "#63F5BD",
+    "#FFC266"
+  ],
+  "bgm": "editorial_pulse",
+  "demoTitleEn": "Inside an AI Superchip & Liquid-Cooled Compute Node",
+  "demoTitleZh": "拆解 AI 超级芯片与液冷计算节点",
+  "duration": 24,
+  "fps": 30,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js PBR + planar reflection",
+    "Animated section planes",
+    "Instanced fins, rotors and microvias",
+    "Spline flow shaders",
+    "Projected component labels"
+  ],
+  "bestForEn": [
+    "AI accelerators and advanced packaging",
+    "Liquid cooling and thermal design",
+    "Mechanical assemblies and industrial cutaways"
+  ],
+  "bestForZh": [
+    "AI 加速器与先进封装",
+    "液冷回路与热设计",
+    "机械装配与工业剖视动画"
+  ],
+  "benchmarkChannel": {
+    "name": "Animagraffs",
+    "handle": "@Animagraffs",
+    "url": "https://www.youtube.com/@Animagraffs",
+    "subscribers": 2400000,
+    "subscribersDisplay": "2.4M",
+    "referenceVideo": "https://www.youtube.com/@Animagraffs",
+    "referenceTitle": "Animagraffs 3D Mechanical Cutaways"
+  }
+}

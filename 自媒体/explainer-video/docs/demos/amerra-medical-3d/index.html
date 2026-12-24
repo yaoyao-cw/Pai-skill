@@ -1,0 +1,821 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Inside the Nose • A Droplet’s Journey</title>
+<script type="importmap">{"imports":{"three":"../../vendor/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import * as T from "three";
+import { ExplainerStage } from "../../runtime/stage.js";
+import { TAU, clamp, lerp, smoothstep as ease, createRng, noise2D } from "../../runtime/motion.js";
+
+const chapters = [
+  { start: 0, end: 5.4, title: "Nasal cavity" },
+  { start: 5.4, end: 9.6, title: "Metered spray" },
+  { start: 9.6, end: 14, title: "Nasal passage" },
+  { start: 14, end: 18.6, title: "Inside the nose" },
+  { start: 18.6, end: 24, title: "Mucosal lining" }
+];
+const stage = new ExplainerStage({
+  id: "amerra-medical-3d", title: document.title, duration: 24, fps: 30, chapters,
+  events: [{ t: 7.42, sfx: "pop", gain: .24 }, { t: 14, sfx: "whoosh", gain: .16 }]
+});
+const renderer = new T.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(1);
+const camera = new T.PerspectiveCamera(32, 1, .025, 100);
+const { sin, cos, exp, abs, PI, pow } = Math;
+const V = (x,y,z) => new T.Vector3(x,y,z);
+const bell = x => exp(-x*x);
+const rng = createRng("nasal-section");
+const range = (a,b) => lerp(a,b,rng());
+const material = (color, options={}) => new T.MeshPhongMaterial({color, ...options});
+function add(parent, obj, x=0, y=0, z=0) {
+  obj.position.set(x,y,z);
+  parent.add(obj);
+  return obj;
+}
+const group = (p,...xyz) => add(p,new T.Group(),...xyz);
+const mesh = (p,g,m,...xyz) => add(p,new T.Mesh(g,m),...xyz);
+const unit = new T.SphereGeometry(1,40,28);
+function oval(p,m,x,y,z,w,h,d,angle=0) {
+  const o = mesh(p,unit,m,x,y,z);
+  o.scale.set(w,h,d);
+  o.rotation.z = angle;
+  return o;
+}
+function curve(points) {
+  return new T.CatmullRomCurve3(points.map(a=>V(...a)));
+}
+function tube(p,m,pts,r,n=48,segments=10) {
+  return mesh(p,new T.TubeGeometry(curve(pts),n,r,segments),m);
+}
+function field(p,m,n,geom=new T.SphereGeometry(1,12,8)) {
+  const cells = add(p,new T.InstancedMesh(geom,m,n));
+  cells.frustumCulled = false;
+  return cells;
+}
+const dummy = new T.Object3D();
+function place(batch,i,point,x,y=x,z=x,a=0,b=0,c=0) {
+  dummy.position.copy(point);
+  // Hidden particles shrink below a pixel. Keep their normal matrices invertible.
+  dummy.scale.set(Math.max(1e-7,x),Math.max(1e-7,y),Math.max(1e-7,z));
+  dummy.rotation.set(a,b,c);
+  dummy.updateMatrix();
+  batch.setMatrixAt(i,dummy.matrix);
+}
+// Sample a smooth profile at fractional row indices.
+function profile(rows,t) {
+  const k = Math.min(rows.length-2,Math.floor(t));
+  const f = t-k;
+  return rows[k].map((b,j)=>{
+    const a=rows[Math.max(0,k-1)][j], c=rows[k+1][j], d=rows[Math.min(k+2,rows.length-1)][j];
+    return b + .5*f*(c-a + f*(2*a-5*b+4*c-d + f*(3*(b-c)+d-a)));
+  });
+}
+function surface(p,m,nu,nv,sample,flip=false) {
+  const pos=[],uv=[],idx=[],rgba=[];
+  for(let j=0;j<=nv;j++) for(let i=0;i<=nu;i++) {
+    const u=i/nu,v=j/nv;
+    pos.push(...sample(u,v,rgba));
+    uv.push(u,v);
+    if(i<nu && j<nv) {
+      const a=j*(nu+1)+i,b=a+1,c=a+nu+1,d=c+1;
+      idx.push(...(flip?[a,c,b,b,c,d]:[a,b,c,b,d,c]));
+    }
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute("position",new T.Float32BufferAttribute(pos,3));
+  g.setAttribute("uv",new T.Float32BufferAttribute(uv,2));
+  if(rgba.length) g.setAttribute("color",new T.Float32BufferAttribute(rgba,4));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return mesh(p,g,m);
+}
+function texture(n,paint) {
+  const data = new Uint8ClampedArray(n*n*4);
+  for(let j=0;j<n;j++) for(let i=0;i<n;i++) {
+    const value=paint(i,j);
+    data.set([...value,255],4*(i+j*n));
+  }
+  const map=new T.DataTexture(new Uint8Array(data.buffer),n,n);
+  map.wrapS=map.wrapT=T.RepeatWrapping;
+  map.magFilter=T.LinearFilter;
+  map.minFilter=T.LinearMipmapLinearFilter;
+  map.generateMipmaps=true;
+  map.needsUpdate=true;
+  return map;
+}
+const pores = texture(512,(x,y)=>{
+  const l = 144+noise2D(x*.07,y*.09)*23+noise2D(x*.32,y*.3)*20+range(-27,27);
+  return [l,l,l];
+});
+pores.repeat.set(2,3);
+function studio(key,fill,rim) {
+  const s=new T.Scene();
+  add(s,new T.HemisphereLight(0xfff9f1,0xffcfcb,fill));
+  add(s,new T.DirectionalLight(0xfff6e8,key),-4,6,4);
+  add(s,new T.DirectionalLight(0xc9ffff,rim),3,4,-4);
+  return s;
+}
+// Edge reflections on optically thin interfaces. Tint and specular stay separate.
+function shell(tint,alpha,edge=1) {
+  return new T.ShaderMaterial({
+    transparent:true, depthWrite:false, side:T.DoubleSide, forceSinglePass:true,
+    uniforms:{tint:{value:new T.Color(tint)}, base:{value:alpha}, edge:{value:edge}},
+    vertexShader:`
+      varying vec3 N, E;
+      void main(){
+        vec4 point=vec4(position,1.);
+        vec3 n=normal;
+        #ifdef USE_INSTANCING
+          point=instanceMatrix*point;
+          mat3 m=mat3(instanceMatrix);
+          n=m*(n/vec3(dot(m[0],m[0]),dot(m[1],m[1]),dot(m[2],m[2])));
+        #endif
+        vec4 p=modelViewMatrix*point;
+        E=-p.xyz;
+        N=normalMatrix*n;
+        gl_Position=projectionMatrix*p;
+      }`,
+    fragmentShader:`
+      varying vec3 N, E;
+      uniform vec3 tint;
+      uniform float base, edge;
+      void main(){
+        vec3 n=normalize(N), e=normalize(E);
+        float f=pow(max(0.,1.-abs(dot(n,e))),2.65);
+        vec3 r=reflect(-e,n);
+        float box=smoothstep(.94,.996,abs(r.x))*.65+
+                  pow(max(0.,dot(r,normalize(vec3(-.5,.8,.32)))),18.);
+        float s=clamp(edge*(1.85*f+box),0.,1.);
+        gl_FragColor=vec4(mix(tint,vec3(.93,1.,1.),s),mix(base,1.,s));
+        #include <colorspace_fragment>
+      }`
+  });
+}
+// Diffuse studio cyclorama, lit from above left. The low-frequency mottling
+// stays fixed in screen space as the two cameras move around the face.
+function cyclorama(rows) {
+  const map=texture(512,(i,j)=>{
+    const x=i/511,y=1-j/511;
+    const grain=noise2D(x*13,y*8,51)*3+noise2D(x*37,y*24,78)*1.5+noise2D(i,j,92)*1.7;
+    const sample=row=>profile(row,x*(row.length-1));
+    const top=sample(rows[0]),mid=sample(rows[1]),low=sample(rows[2]);
+    const v=clamp(y+.024*noise2D(4*x,3*y,91));
+    return profile([top,mid,low],2*v).map(c=>c+grain);
+  });
+  map.colorSpace=T.SRGBColorSpace;
+  map.wrapS=map.wrapT=T.ClampToEdgeWrapping;
+  return map;
+}
+
+// Sagittal loft. Rows run from shoulders over the chin to the crown.
+// y, anterior, posterior, half breadth, nasal projection, bridge width
+const headRows=[
+  [-8.36,-3,6,7.5],[-4.21,-2.11,5.25,6.373],[-3.27,-1.36,4.52,4.81],
+  [-2.704,-.38,3.63,2.79],
+  [-2.38,.065,3.01,1.633],[-2.173,.136,2.803,1.38],[-1.975,-.017,2.79,1.312],
+  [-1.826,-.58,2.84,1.276],[-1.703,-.95,2.92,1.30],[-1.59,-1.133,2.99,1.338],
+  [-1.42,-1.216,3.04,1.397],[-1.25,-1.207,3.12,1.447],[-1.04,-1.116,3.22,1.504],
+  [-.85,-1.16,3.3,1.54],[-.68,-1.21,3.42,1.59],[-.38,-1.24,3.54,1.68],
+  [-.18,-1.25,3.64,1.72,.04,.16],[-.09,-1.24,3.69,1.74,.17,.14],
+  [-.025,-1.23,3.72,1.75,.34,.17],[.04,-1.23,3.74,1.76,.55,.23],
+  [.14,-1.23,3.77,1.77,.68,.29],[.28,-1.24,3.8,1.78,.64,.275],
+  [.51,-1.24,3.83,1.79,.47,.235],[.78,-1.22,3.85,1.78,.32,.218],
+  [1.04,-1.2,3.86,1.76,.18,.23],[1.25,-1.25,3.85,1.75,.12,.3],
+  [1.43,-1.31,3.82,1.75,.065,.34],[1.67,-1.3,3.78,1.76],
+  [2.14,-1.22,3.65,1.8],[2.62,-1.06,3.41,1.77],[3.07,-.71,3.07,1.62],
+  [3.46,-.13,2.55,1.26],[3.7,.55,1.89,.72],[3.79,1.2,1.22,.01]
+].map(([a,b,c,d,e=0,f=.2])=>[a,b,c,d,e,f]);
+const portrait=studio(2.28,1.39,1.95);
+portrait.background=cyclorama([
+  [[202,241,232],[240,255,250],[219,255,239],[154,232,202],[99,204,167]],
+  [[117,191,178],[160,216,202],[132,193,169],[80,150,131],[35,88,67]],
+  [[57,119,104],[105,165,148],[101,155,144],[49,100,83],[9,31,21]]
+]);
+const [fillLight,keyLight,rimLight]=portrait.children;
+const temple=add(portrait,new T.PointLight(0xf5ffef,22,5.68,1.55),.12,2.35,3.86);
+const skin=new T.Color("#B1958A"), lip=new T.Color("#874E50"), crease=new T.Color("#250F13");
+// Bias the mesh resolution towards the alae, philtrum and lid margins.
+const angleAt=u=>PI*u*(.345+.655*u);
+const dermalRows=Array.from({length:1024},(_,j)=>profile(headRows,j/1023*(headRows.length-1)));
+const dermis=texture(1024,(i,j)=>{
+  const [y,,,width]=dermalRows[j];
+  const a=angleAt(i/1023),z=width*sin(a);
+  const beard=ease(-.12,-.38,y)*ease(-1.82,-1.53,y)*ease(1.06,.53,z)
+    *ease(.016,.17,z)*ease(.12,.21,abs(y+.697)+.46*Math.max(0,z-.55))*ease(1.42,.84,a);
+  const stipple=noise2D(i*.66,j*.47,62);
+  const f=240+9*noise2D(.105*i,.088*j,65)+8*stipple+7*noise2D(i,j,8)
+    -beard*(11+62*ease(.18,.86,stipple));
+  return [f-7*beard,f,f+3*beard];
+});
+dermis.wrapS=dermis.wrapT=T.ClampToEdgeWrapping;
+const faceMat=material(0xffffff,{vertexColors:true,shininess:18,specular:0x1c1917,
+  map:dermis,bumpMap:pores,bumpScale:.024});
+const windowMat=faceMat.clone();
+faceMat.side=T.DoubleSide;
+windowMat.transparent=true;
+function facePoint(u,v,rgba,side) {
+  const [y,front,back,width,nose,nw]=profile(headRows,v*(headRows.length-1));
+  const theta=angleAt(u), z=width*sin(theta), c=cos(theta);
+  let x=lerp(front,back,(1-c)*.5);
+  const color=skin.clone();
+  if(c>0 && y>-1.82) {
+    const spot=(yc,zc,h,w)=>bell((y-yc)/h)*bell((z-zc)/w);
+    const nostril=spot(.016-.69*(z-.289)**2-.13*(z-.289),.289,.051,.119);
+    const ala=spot(.106,.377,.164,.157);
+    const orbit=spot(1.035,.73,.32,.47);
+    const lid=1.01+.052*(z-.74)**2;
+    const mouth=-.708-.014*bell(z/.073)+.014*bell((z-.23)/.2)-.018*(z/.7)**2;
+    const dy=y-mouth, taper=clamp(1-(z/.68)**2);
+    const upper=.132+.03*bell((z-.149)/.116);
+    const vermilion=bell(dy/(.016+taper*(dy>0?upper:.167)))*ease(.72,.53,z);
+    const line=bell(dy/.014)*ease(.715,.57,z);
+    x-=nose*.93*bell((z/Math.max(.08,nw*1.04))**1.23)+.303*ala;
+    x+=.103*nostril+.035*spot(.094,.53,.128,.042);
+    x-=.024*spot(-.32,.115,.205,.06)+.096*vermilion-.018*line;
+    x+=.034*spot(-.74,.65,.095,.106)+.15*orbit-.105*spot(1.018,.74,.185,.314);
+    x-=.095*spot(1.385,.735,.148,.54)+.117*spot(.47,.96,.44,.47);
+    x+=.025*spot(lid,.75,.038,.34)+.024*spot(lid+.131,.752,.042,.34);
+    const brow=bell((y-1.37+.52*(z-.82)**2)/.062)*ease(.32,.51,z)*ease(1.33,1.03,z);
+    const shadow=ease(-.517,-.402,y)*ease(.024,-.067,y)*ease(.38+.426*y,.294+.426*y,abs(side*z-.38*y));
+    const sulcus=spot(.055,.526,.103,.045)+.46*spot(-.916,.28,.095,.38);
+    color.lerp(lip,clamp(vermilion*1.33)).lerp(crease,clamp(.86*line+1.53*nostril));
+    color.lerp(crease,.19*orbit+.66*brow+.6*spot(lid,.75,.015,.34)+.21*sulcus+.324*shadow);
+    color.multiplyScalar(1+.052*noise2D(z*47,y*47,52)+.047*noise2D(z*13,y*16));
+  }
+  // Feather the underside of the mandible into the lateral neck.
+  x+=.115*bell((y+1.96)/.314)*bell((z-.94)/.49)*Math.max(0,c);
+  color.multiplyScalar(1-.14*bell((y+1.88)/.21)*Math.max(0,c));
+  // Keep the lips, nose tip and jaw silhouette while revealing the near-side airway.
+  const border=-.997-.5*bell((y-.31)/.58);
+  const cheek=ease(border-.106,border+.21,x)*ease(1.98,1.19,x)
+    *ease(1.74-.31*x,.692-.15*x,y)*ease(-1.94,-1.33,y);
+  const throat=ease(.74,.27,abs(x-1.157+.086*y))*ease(-4.11,-2.765,y)*ease(.56,-.39,y);
+  rgba.push(color.r,color.g,color.b,side>0?1-.947*Math.max(cheek,throat):1);
+  return [x,y,side*z];
+}
+const slices=288, skinPatches=[];
+for(const side of [-1,1]) {
+  const patch=surface(portrait,side>0?windowMat:faceMat,slices,352,
+    (u,v,rgba)=>facePoint(u,v,rgba,side),side<0);
+  const normals=patch.geometry.attributes.normal;
+  for(let i=0;i<normals.count;i++) if(i%(slices+1)===0 || i%(slices+1)===slices) normals.setZ(i,0);
+  // A shared silhouette with separate vertex colors for the two views.
+  // Continue the shadow beneath the jaw across the midline in the wide shot.
+  const {color:cut,position}=patch.geometry.attributes;
+  const full=cut.clone();
+  for(let i=0;i<position.count;i++){
+    full.setW(i,1);
+    const k=1-.43*ease(-1.64,-2.66,position.getY(i));
+    cut.setXYZ(i,k*cut.getX(i),k*cut.getY(i),k*cut.getZ(i));
+  }
+  skinPatches.push({geometry:patch.geometry,cut,full});
+  patch.renderOrder=8;
+}
+// Pinna as a continuous cupped surface. Rolled helix, forked inner ridge,
+// tragus and lobe share one perimeter, including the blend into the temple.
+const ear=group(portrait,2.46,1.117,1.472);
+ear.rotation.z=-.31;
+const cartilage=faceMat.clone();
+cartilage.map=null;
+surface(ear,cartilage,112,58,(u,r,rgba)=>{
+  const a=TAU*u,y=.748*r*sin(a),x=.449*r*cos(a)*(1+.30*y)+.032*r*sin(2*a);
+  const at=(cx,cy,w,h)=>bell((x-cx)/w)*bell((y-cy)/h);
+  const bowl=at(-.113,.028,.178,.217),concha=at(-.135,.037,.092,.098);
+  const rim=bell((r-.819)/.128)*ease(-.62,.25,sin(a)+.48*cos(a)+.38);
+  const fork=bell((x-.091-.069*sin(y*7))/.071)*bell(y/.356)+.77*at(-.02,.362,.17,.063);
+  const tragus=at(-.295,-.073,.078,.124),lobe=at(-.024,-.47,.23,.205);
+  const h=.197+.168*rim+.089*fork+.095*tragus+.057*lobe-.134*bowl-.049*concha;
+  const col=skin.clone().lerp(crease,.38*bowl+.34*concha+.16*bell((r-.62)/.106));
+  rgba.push(col.r,col.g,col.b,1);
+  return [x,y,h-.34*ease(.88,1,r)-.24*x];
+},true);
+
+// Hollow passages share a continuous outline, with separate turbinates and soft palate.
+const airway=group(portrait);
+const clear=shell("#7EDBE6",.085,.94), ice=shell("#B5F6FF",.26,1.27);
+const outline=new T.MeshBasicMaterial({color:0xe1fcff,transparent:true,opacity:.86,depthWrite:false});
+const palate=material("#FFDAD1",{emissive:0x3a1512});
+const contour=(pts,r=.009)=>tube(airway,outline,pts,r).renderOrder=3;
+const roof=[[-1.49,.047,.26],[-1.43,.328,.32],[-1.01,.68,.36],[-.45,.96,.37],
+  [.18,.91,.33],[.684,.66,.27],[.844,.26,.24],[1.12,-.11,.22],[1.35,-.61,.22],[1.5,-1.52,.22],[1.789,-4.62,.22]];
+const floor=[[-1.399,.021,.26],[-1.157,-.068,.29],[-.661,-.018,.31],[-.084,.016,.31],
+  [.32,-.019,.29],[.59,-.146,.27],[.747,-.39,.23],[.755,-.71,.25],[.841,-1.067,.21],[.99,-1.56,.21],[1.22,-4.62,.21]];
+function passage(top,bottom,mat,radius) {
+  const a=curve(top), b=curve(bottom);
+  surface(airway,mat,60,112,(u,v)=>{
+    const hi=a.getPoint(v),lo=b.getPoint(v);
+    const q=hi.lerp(lo,.5-.5*cos(TAU*u));
+    return [q.x,q.y,q.z+radius*sin(TAU*u)];
+  });
+  contour(top);
+  contour(bottom);
+}
+passage(roof,floor,clear,.29);
+passage([[-1,-.592,.23],[-.664,-.318,.29],[-.214,-.18,.29],[.284,-.158,.27],[.59,-.32,.25],[.678,-.585,.23]],
+  [[-1,-.794,.23],[-.87,-1.369,.25],[-.65,-1.59,.24],[-.16,-1.5,.23],[.45,-1.47,.225],[.924,-1.55,.22]],clear,.42);
+tube(airway,palate,floor.slice(1,7).map(([x,y,z])=>[x,y-.052,z]),.043);
+// Arched tongue surface and the lower jaw trace follow the mouth opening.
+const dorsum=[[-.927,-.766,.28],[-.617,-.679,.37],[-.177,-.686,.44],
+  [.25,-.804,.426],[.477,-1.146,.364],[.709,-1.36,.321]];
+passage(dorsum,[[-.928,-.778,.28],[-.811,-1.212,.31],[-.47,-1.4,.29],
+  [.05,-1.397,.24],[.42,-1.362,.22],[.717,-1.362,.32]],shell("#AFA8A2",.047,.38),.224);
+contour([[-.93,-.876,.35],[-.987,-1.331,.36],[-.82,-1.562,.35],[-.44,-1.625,.29],[.265,-1.601,.24]],.007);
+contour([[.753,-.846,.26],[.578,-1.045,.29],[.553,-1.179,.26],[.755,-1.28,.26],[.965,-1.318,.26]]);
+// A tapered, recurved cross section gives each turbinate a distinct free edge.
+const concha=shell("#C4FAFF",.64,1.18);
+for(let i=0;i<3;i++){
+  const w=[1.19,1.027,.71][i],front=[-1.072,-1.108,-.892][i];
+  function scroll(a,v) {
+    const span=Math.max(.001,sin(PI*v))**.61;
+    const r=(.091+.021*i)*span;
+    const x=front+w*v;
+    const y=.137+.201*i+.101*bell((v-.208)/.451)-.044*v+.082*v*v*i;
+    return [x,y+r*(cos(a)-.27*sin(2*a)),.537+.045*sin(PI*v)+r*1.49*sin(a)];
+  }
+  surface(airway,concha,42,50,(u,v)=>scroll(u*TAU,v));
+  contour(Array.from({length:14},(_,j)=>scroll(.89*PI,j/13)),.011);
+}
+const antrum=shell("#EAFFC2",.335,1.21);
+surface(airway,antrum,56,74,(u,v)=>{
+  const a=TAU*u,r=sin(PI*v)**.6*(1+.105*sin(5*PI*v)+.084*sin(3*a+v*8));
+  return [-1.246+1.825*v,1.343-.718*v+.269*r*cos(a),.382+.25*r*sin(a)+.22*v];
+});
+oval(airway,shell("#ECFFD6",.17,1.07),-1.045,1.42,.275,.174,.51,.147,.225);
+for(let j=0;j<9;j++) {
+  const y=-1.71-j*.214, x=1.26+.089*(-y-1.6);
+  tube(airway,ice,[[x-.24,y,.22],[x-.17,y,.426],[x,y,.508],[x+.185,y,.426],[x+.24,y,.22]],.028,20);
+}
+const stream=curve([[-1.57,.02,.263],[-1.249,.244,.36],[-.878,.372,.453],[-.047,.354,.454],
+  [.49,.273,.405],[.785,-.067,.303],[1.072,-.568,.323],[1.226,-1.286,.25],[1.398,-3.8,.28]]);
+const luminous=new T.MeshBasicMaterial({color:0xe6ffff});
+const flow=field(airway,luminous,91);
+function airflow(t) {
+  for(let i=0;i<flow.count;i++) {
+    const u=(i*.618034+t*.183)%1;
+    const pt=stream.getPointAt(u);
+    pt.y+=.066*sin(i*72+u*8);
+    pt.x+=.062*cos(i*35+u*4);
+    pt.z+=.128*sin(i*153);
+    place(flow,i,pt,(.006+.007*sin(i*136)**2)*ease(0,.052,u));
+  }
+  flow.instanceMatrix.needsUpdate=true;
+}
+
+// Glass vial, crimp collar and sliding metering pump. Long reflections come
+// from the same warm floor, high white softboxes and cool right-hand card.
+const lab=studio(2.46,1.43,1.74);
+lab.background=new T.Color("#938F8C");
+const cards=texture(512,(x,y)=>{
+  const u=x/512, v=y/512;
+  const skylight=bell((v-.696)/.116);
+  const panel=bell((u-.164)/.048)+bell((u-.582)/.032)+bell((u-.753)/.044)+bell((u-.79)/.012);
+  const blue=bell((u-.455)/.105)+.68*bell((u-.952)/.083);
+  const shine=157*panel+124*skylight+85*bell((u-.255)/.053)*bell((v-.64)/.048);
+  const floorBounce=ease(.55,.29,v);
+  return [99+88*floorBounce+shine+blue*78,91+20*floorBounce+shine+blue*142,101+shine+blue*184];
+});
+cards.mapping=T.EquirectangularReflectionMapping;
+cards.colorSpace=T.SRGBColorSpace;
+const nickel=material("#C6BBB9",{envMap:cards,reflectivity:.93,combine:T.MixOperation,shininess:92,specular:0x8b8b92});
+const polymer=material("#F3F1EB",{shininess:52,specular:0x483F3F});
+const seam=material("#3D3032"), cyan=material("#326D70");
+function lathe(p,m,points) {
+  return mesh(p,new T.LatheGeometry(points.map(a=>new T.Vector2(...a)),96),m);
+}
+function ring(p,m,r,y,d) {
+  const o=mesh(p,new T.TorusGeometry(r,d,12,96),m,0,y,0);
+  o.rotation.x=PI/2;
+  return o;
+}
+const bottle=group(lab);
+bottle.scale.set(1.324,1,1.324);
+lathe(bottle,shell("#D4F7FF",.12,.96),[[0,.04],[.476,.04],[.54,.063],[.578,.123],[.585,.21],
+  [.585,1.68],[.57,1.775],[.525,1.84],[.368,1.935],[.345,2.025],[.345,2.16]]);
+const solution=material("#FFB977",{transparent:true,opacity:.82,shininess:67,specular:0x74564b});
+lathe(bottle,solution,[[0,.138],[.46,.138],[.514,.164],[.527,.24],[.527,1.39],[.516,1.424],[.486,1.397],[0,1.39]]).renderOrder=-1;
+ring(bottle,shell("#FFFEF3",.45),.53,1.407,.012);
+ring(bottle,shell("#BBCAC7",.38),.53,.098,.041);
+tube(bottle,polymer,[[.23,.224,0],[.052,.95,0],[0,1.66,0],[0,2.14,0]],.042);
+lathe(bottle,nickel,[[.34,1.973],[.455,1.975],[.488,2.016],[.498,2.062],
+  [.498,2.318],[.483,2.359],[.445,2.39],[.336,2.418],[.146,2.432]]);
+ring(bottle,seam,.492,2.083,.017);
+ring(bottle,nickel,.48,2.352,.013);
+lathe(bottle,polymer,[[.163,2.335],[.163,2.775],[0,2.775]]);
+const pump=group(bottle);
+pump.scale.set(.802,1,.802);
+lathe(pump,polymer,[[.185,-1.31],[.28,-1.31],[.298,-1.27],[.298,-1.08],[.71,-1.059],
+  [.736,-1.035],[.736,-.966],[.71,-.944],[.297,-.917],[.23,-.873],[.192,-.788],
+  [.133,-.057],[.119,-.012],[.09,0],[.032,0]]);
+ring(pump,cyan,.291,-1.24,.011);
+lathe(pump,seam,[[0,-.01],[.032,-.01],[.032,0],[0,0]]);
+
+// Enamel graduation ticks on the near glass wall.
+for(let i=0;i<11;i++){
+  const len=i%5===0?.366:.155;
+  tube(bottle,cyan,Array.from({length:6},(_,j)=>{
+    const a=-.5+len*j/5;
+    return [.588*sin(a),.35+.119*i,.588*cos(a)];
+  }),i%5===0?.008:.004,8,5);
+}
+const applicator=group(portrait);
+const handPiece=add(applicator,bottle.clone());
+handPiece.scale.set(1.075,1,1.075);
+handPiece.position.y=-3.79;
+handPiece.children[bottle.children.indexOf(pump)].position.y=3.79;
+applicator.scale.setScalar(.78);
+const parquet=texture(512,(x,y)=>{
+  const row=y>>6,col=x>>6, horizontal=(row+col)%2===0;
+  const u=horizontal?x:y,v=horizontal?y:x;
+  const plank=noise2D(Math.floor(u/64),Math.floor(v/16),58);
+  const grain=noise2D(.042*u,.55*v,5)*9+noise2D(u*.013,.26*v,16)*12;
+  const joint=(u%64===0||v%16===0)?-24:((u%64===1||v%16===1)?9:0);
+  const a=grain+joint+plank*11+noise2D(row,col,94)*13+range(-4,4);
+  return [126+a,88+a,80+a];
+});
+parquet.colorSpace=T.SRGBColorSpace;
+parquet.repeat.set(23,23);
+parquet.anisotropy=4;
+const wood=material(0xffffff,{map:parquet,specular:0x19161c,shininess:14});
+const table=mesh(lab,new T.PlaneGeometry(90,90,24,24),wood);
+table.rotation.set(-PI/2,0,.52);
+lab.fog=new T.FogExp2("#928F8D",.044);
+const shade=texture(128,(x,y)=>{
+  const s=255*bell(Math.hypot(x-63.5,y-63.5)/27);
+  return [s,s,s];
+});
+function shadow(x,z,w,d,opacity) {
+  const o=mesh(lab,new T.PlaneGeometry(w,d),new T.MeshBasicMaterial({
+    color:0x260f0c,alphaMap:shade,transparent:true,opacity,depthWrite:false}),x,.008,z);
+  o.rotation.x=-PI/2;
+}
+shadow(0,0,3.62,3.62,.97);
+shadow(.88,-.34,6,3.33,.5);
+const mistMat=material("#E0FFFF",{emissive:0x8ba5a2,transparent:true,opacity:.76,depthWrite:false});
+const mist=field(lab,mistMat,550,new T.IcosahedronGeometry(1,0));
+const spray=Array.from({length:mist.count},()=>[rng(),range(0,TAU),Math.sqrt(rng()),range(.005,.022)]);
+function atomize(t) {
+  pump.position.y=3.79-.176*(ease(1.79,2.13,t)-ease(2.52,3.38,t));
+  for(let i=0;i<spray.length;i++) {
+    const [delay,a,r,size]=spray[i], h=(t-1.96-delay*.61)*(2.14+r);
+    const w=(.01+h*.252)*r;
+    place(mist,i,V(w*cos(a),3.62+h-.103*h*h,w*sin(a)),size*ease(0,.08,h)*ease(1.86,.543,h));
+  }
+  mist.instanceMatrix.needsUpdate=true;
+}
+
+// An asymmetric endoscope path. The light travels just ahead of the lens,
+// grazing the septal wall; the deep recess under the fold stays in shadow.
+const scope=new T.Scene();
+scope.background=new T.Color("#31191C");
+scope.fog=new T.FogExp2("#411E22",.29);
+add(scope,new T.HemisphereLight(0xffccc7,0xff9897,.526));
+const lamp=add(scope,new T.PointLight(0xfff1e4,1.757,4.08,1.49));
+const wallMap=texture(768,(x,y)=>{
+  const swell=noise2D(.026*x,.013*y,41);
+  const grain=noise2D(.121*x,.08*y,82);
+  const strand=x+4.2*sin(y*.024+x*.055)+2.8*swell+.094*y;
+  const vessel=bell((strand%94-51)/.84)*ease(-.5,.34,noise2D(x*.01,y*.012));
+  const f=swell*13+grain*7+noise2D(x,y,148)*5-vessel*25;
+  return [179+f,96+f,99+f];
+});
+wallMap.colorSpace=T.SRGBColorSpace;
+wallMap.repeat.set(1,3);
+const wet=material(0xffffff,{side:T.DoubleSide,map:wallMap,vertexColors:true,
+  bumpMap:pores,bumpScale:.037,shininess:94,specular:0x633d3e});
+// A rounded septum on the left and a much broader overhang on the right.
+// Third coordinate carries occlusion into the creases, independent of the lamp.
+const lining=[
+  [-.53,-.98,.8],[-.579,-.61,1],[-.529,-.27,1],[-.521,.174,1],[-.568,.535,1],
+  [-.576,.964,.81],[-.379,1.151,.7],[-.022,1.208,.62],[.242,1.095,.53],
+  [.281,.803,.65],[.188,.57,.67],[.134,.298,.64],[.098,.027,.61],
+  [.084,-.301,.58],[.18,-.483,.5],[.396,-.543,.39],[.68,-.486,.26],
+  [.472,-.665,.36],[.163,-.689,.44],[.015,-.874,.48],[-.24,-1.074,.61],
+  [-.53,-.98,.8]
+];
+const axis=z=>.155*sin(z*1.23)+.055*cos(.56*z);
+const height=z=>.072*cos(z*1.72);
+surface(scope,wet,168,212,(u,v,rgba)=>{
+  const z=.68-11.42*v;
+  const [x,y,occlusion]=profile(lining,u*(lining.length-1));
+  const ripple=.024*sin(3.081*z+4*y)+.014*cos(z*4.6-7*y)+.006*sin(12*z+15*y);
+  const swell=ease(-.34,.18,x)*(.144*sin(z*1.43+.54)+.038*sin(1.9*z+6*y));
+  const l=occlusion*(1-.54*ease(-.41,.12,x))*(1+.133*noise2D(x*6+y*3,z*2,46));
+  rgba.push(l,l,l,1);
+  return [axis(z)+x+ripple+swell,height(z)+y+.072*sin(2.12*z+3*x),z];
+});
+const drops=field(scope,shell("#D0F5F4",.102,.838),35);
+const seeds=Array.from({length:drops.count},()=>[rng(),range(-.15,.128),range(-.437,.475),range(.005,.019)]);
+function drift(t) {
+  const z=.256-.806*t-.128*sin(t*1.38);
+  seeds.forEach(([start,x,y,r],i)=>{
+    const d=(start*4.25+t*.39)%4.25, depth=z-d-.26;
+    const k=ease(.26,.69,d)*ease(4.25,2.65,d);
+    const offset=.04*sin(i+1.69*t);
+    place(drops,i,V(axis(depth)-.219+x+offset,height(depth)+y+.039*cos(i-1.31*t),depth),r*k);
+  });
+  drops.instanceMatrix.needsUpdate=true;
+  return z;
+}
+
+// Microscopy scale. Each column meets the same wavy basement membrane.
+// The front is sectioned at z=0, the ciliated surface continues into depth.
+const section=studio(2.273,2.232,1.83);
+section.background=cyclorama([
+  [[137,160,163],[165,189,187],[175,196,193],[142,166,166]],
+  [[107,129,133],[138,162,162],[140,166,161],[101,124,126]],
+  [[76,91,96],[90,116,117],[99,123,123],[77,94,99]]
+]);
+const ridge=(x,z=0)=>.31+.214*sin(.96*x+.32*z)+.126*sin(1.81*x-1.13*z)+.027*sin(5.1*x+z);
+const filmHeight=(x,z)=>ridge(x,z)+.526+.009*sin(x*9-z*6);
+// Cut connective tissue. Distort the bands of colour along the grain of
+// the section, leaving pale septa between the rose and gold regions.
+const fascia=texture(768,(x,y)=>{
+  const warp=38*noise2D(x*.006,y*.006,28)+13*noise2D(x*.025,y*.018,82);
+  const bands=noise2D(x*.007,(y+warp)*.023,22);
+  const stipple=noise2D(x*.17,y*.115,54)*15+noise2D(x,y,14)*12;
+  const gold=ease(.04,.28,bands);
+  const border=bell((bands-.09)/.116);
+  return [254+stipple,210+stipple+38*gold+42*border,
+    211+stipple-117*gold+51*border];
+});
+fascia.colorSpace=T.SRGBColorSpace;
+fascia.repeat.set(2.53,1.43);
+const stroma=material(0xffffff,{map:fascia,bumpMap:pores,bumpScale:.029,side:T.DoubleSide});
+surface(section,stroma,112,24,(u,v)=>{
+  const x=u*16-8;
+  return [x,ridge(x)-.374-6*v,-.067];
+});
+const membrane=material("#FFF2DA",{shininess:35});
+tube(section,membrane,Array.from({length:81},(_,j)=>{
+  const x=j*.2-8;
+  return [x,ridge(x)-.404,.038];
+}),.04,160);
+
+// Rounded, tightly packed columns with a broader apical end. Vary their
+// pitch and nucleus depth along the cut, keeping a continuous basal layer.
+const column=new T.SphereGeometry(1,12,12);
+const vertices=column.attributes.position;
+for(let i=0;i<vertices.count;i++){
+  const y=vertices.getY(i),w=1+.18*y+.68*y*y;
+  vertices.setX(i,vertices.getX(i)*w-.23*sin(3*y));
+  vertices.setZ(i,vertices.getZ(i)*w);
+}
+column.computeVertexNormals();
+const cellSkin=material("#FFBEB5",{shininess:23,specular:0x40221f,bumpMap:pores,bumpScale:.004});
+const columns=field(section,cellSkin,84*20,column);
+const nuclei=field(section,material("#B86A7D",{shininess:25}),84);
+const hairs=field(section,material("#FFE5D9",{shininess:39}),84*20*5,new T.CylinderGeometry(.28,1,1,5));
+const tufts=[];
+for(let j=0;j<20;j++) for(let i=0;i<84;i++) {
+  const k=j*84+i, x=(i-41.5)*.154+range(-.014,.014),z=-j*.184;
+  const y=ridge(x,z),lean=.087*sin(i*.89)+.053*cos(i*1.4);
+  const h=range(.351,.411);
+  const pale=rng()<.165;
+  place(columns,k,V(x,y+h-.394,z),pale?.115:.102,h,.12,0,0,lean);
+  columns.setColorAt(k,new T.Color().setRGB(1,pale?1.54:range(.86,1.24),pale?1.49:range(.84,1.32)));
+  if(!j){
+    const d=range(.017,.238);
+    place(nuclei,i,V(x+d*lean,y-d,.098),range(.033,.046),range(.062,.099),.035,0,0,lean+range(-.27,.27));
+    nuclei.setColorAt(i,new T.Color().setRGB(1,pale?1.75:range(.86,1.29),pale?1.52:1.02));
+  }
+  for(let hair=0;hair<5;hair++) {
+    const base=y+2*h-.436;
+    tufts.push([x-.28*lean+range(-.065,.065),base,z+range(-.061,.061),
+      range(.191,.236),range(.005,.009),x*5.4+z*2.77+range(-.36,.36)]);
+  }
+}
+// Rock each tuft about its root, with a travelling phase across the film.
+function beatCilia(t){
+  const m=hairs.instanceMatrix.array;
+  for(let i=0;i<tufts.length;i++){
+    const [x,y,z,len,r,phase]=tufts[i],a=.214+.434*sin(phase-7.6*t);
+    const c=cos(a),s=sin(a),k=16*i;
+    m[k]=r*c; m[k+1]=-r*s; m[k+4]=len*s; m[k+5]=len*c; m[k+10]=r;
+    m[k+12]=x+len*s*.5; m[k+13]=y+len*c*.5; m[k+14]=z;
+  }
+  hairs.instanceMatrix.needsUpdate=true;
+}
+const film=shell("#C2EFED",.164,.294);
+surface(section,film,156,48,(u,v)=>{
+  const x=13*u-6.5,z=.128-v*3.73;
+  return [x,filmHeight(x,z),z];
+});
+const lobules=field(section,material("#FFEC65",{shininess:19,specular:0x684032}),613);
+for(let i=0;i<lobules.count;i++) {
+  const x=range(-6,6), y=ridge(x)-range(.619,4.162);
+  const size=.73+.32*noise2D(x,y*2,95);
+  place(lobules,i,V(x,y,range(-.067,-.025)),range(.14,.328)*size,range(.067,.194)*size,.079,0,0,range(-.59,.59));
+  lobules.setColorAt(i,new T.Color().setRGB(1,range(.92,1.16),range(.72,1.63)));
+}
+const fibre=material("#FFF3E4",{transparent:true,opacity:.73,depthWrite:false});
+for(let i=0;i<108;i++) {
+  const x=range(-6,5.64),depth=range(.706,3.91),slope=range(-.315,.315),span=range(.5,1.48);
+  const strand=Array.from({length:10},(_,j)=>{
+    const u=j/9,X=x+span*u;
+    return [X,ridge(X)-depth+slope*u+.051*sin(i+j*.682),.065+.012*sin(j)];
+  });
+  tube(section,fibre,strand,range(.004,.015),16,5);
+}
+
+const vesselPath=[[-7,-1.39,.47],[-4.15,-1.04,.498],[-2,-1.44,.546],[.24,-1.19,.588],
+  [1.54,-.89,.53],[3.67,-1.25,.512],[6.96,-1.48,.461]];
+const vessel=curve(vesselPath);
+tube(section,material("#771E37",{side:T.BackSide,bumpMap:pores,bumpScale:.014}),vesselPath,.295,148,28);
+tube(section,shell("#BC314B",.175,.604),vesselPath,.304,148,36);
+const branch=material("#C35060",{shininess:39});
+// Join the capillary bed on the far side of the lumen. The opaque back
+// wall hides the roots, so no clipped red stubs protrude between the cells.
+for(let i=0;i<13;i++){
+  const x=-5.5+.924*i+.156*sin(8*i),y=ridge(x)-range(.56,.745);
+  const root=vessel.getPointAt((x+7)/14),reach=range(.13,.281);
+  const p=[x+.043,y-.126,.126];
+  tube(section,branch,[[root.x,root.y,.107],[x+reach*.47,y-.223,.125],p,
+    [x-.04,y,.119],[x-.236,y-.018,.12],[x-.215-reach,y-.283,.113],
+    [x-.391,root.y-.076,.112]],range(.018,.031),36,8);
+  if(i%3!==1) tube(section,branch,[p,[x+.169,y-.075,.126],[x+.353,ridge(x+.353)-.661,.129],
+    [x+.531,ridge(x+.531)-.657,.122],[x+.649,root.y-.125,.102]],.013,24,6);
+}
+const disc=unit.clone(), dp=disc.attributes.position;
+for(let i=0;i<dp.count;i++){
+  const r2=dp.getX(i)**2+dp.getY(i)**2;
+  dp.setZ(i,dp.getZ(i)*(.172+.93*r2));
+}
+disc.computeVertexNormals();
+const blood=field(section,material("#DB3545",{specular:0x762e29,shininess:38}),33,disc);
+const water=shell("#D2F8F7",.248,1.08);
+const beads=field(section,water,25,new T.SphereGeometry(1,24,16));
+const beadsData=Array.from({length:beads.count},()=>{
+  // Let the left side settle first so later arrivals clear the label
+  // and draw the eye along the camera's rightward move.
+  const x=range(-4.7,4.7),z=range(-3.05,.04),r=range(.046,.126);
+  return [x,z,r,range(-1.2,x<-.45 ? .78 : 3.98)];
+});
+// Deform a separate drop onto the local height field. The free surface
+// stays round in flight, then settles into a meniscus instead of rotating.
+const drop=mesh(section,unit.clone(),water);
+drop.frustumCulled=false;
+drop.renderOrder=2;
+function landDrop(t){
+  const elapsed=t-1.26,air=Math.max(0,-elapsed),wet=ease(-.079,.51,elapsed);
+  const cx=.056-.263*air+.047*Math.max(0,elapsed),cz=-.43;
+  const spread=1+.49*wet+.133*bell((elapsed-.184)/.108);
+  const width=.297*spread,depth=.297/(spread*spread);
+  const start=unit.attributes.position,end=drop.geometry.attributes.position;
+  const level=filmHeight(cx,cz)+.583*air+.121*air*air;
+  for(let i=0;i<start.count;i++){
+    const x=cx+width*start.getX(i),z=cz+width*start.getZ(i);
+    const base=lerp(level,filmHeight(x,z),wet);
+    const y=base+depth*(start.getY(i)+1-.79*wet)-.009;
+    end.setXYZ(i,x,y,z);
+  }
+  end.needsUpdate=true;
+  drop.geometry.computeVertexNormals();
+}
+function micro(t) {
+  beatCilia(t);
+  landDrop(t);
+  for(let i=0;i<blood.count;i++) {
+    const u=(i/blood.count+t*.044)%1;
+    const pt=vessel.getPointAt(u);
+    pt.y+=.069*sin(i*65+u*31);
+    pt.z+=.073*cos(i*27);
+    const size=.147+.014*cos(i*23);
+    place(blood,i,pt,size,size,size,.91*sin(i*71+1.64*t),.74*cos(i*41+t),i);
+  }
+  blood.instanceMatrix.needsUpdate=true;
+  beadsData.forEach(([x,z,r,land],i)=>{
+    const air=Math.max(0,land-t),wet=ease(land,land+.67,t);
+    const spread=1+.423*wet+.114*bell((t-land-.165)/.119);
+    const w=r*spread,h=r/(spread*spread);
+    const cx=x-.276*air+.047*Math.max(0,t-land);
+    const slope=Math.atan((filmHeight(cx+.035,z)-filmHeight(cx-.035,z))/.07);
+    place(beads,i,V(cx,filmHeight(cx,z)+h*(1-.528*wet)+.81*air+.187*air*air-.01,z),w,h,w,0,0,wet*slope);
+  });
+  beads.instanceMatrix.needsUpdate=true;
+}
+
+function view(target,span,yaw,pitch,fov=31) {
+  camera.fov=fov;
+  const d=span/(2*Math.tan(fov*PI/360));
+  camera.position.copy(target).add(V(sin(yaw)*cos(pitch),sin(pitch),cos(yaw)*cos(pitch)).multiplyScalar(d));
+  camera.lookAt(target);
+}
+function compose(k,t,p,tall) {
+  if(k===0 || k===2) {
+    const profileView=k===0;
+    temple.intensity=profileView?22:0;
+    fillLight.intensity=profileView?1.31:1.64;
+    fillLight.groundColor.set(profileView?0xe7decf:0xffdfd6);
+    keyLight.intensity=profileView?2.54:1.52;
+    keyLight.position.set(profileView?-2.13:-3.6,6,profileView?2.66:5.8);
+    keyLight.color.set(profileView?0xfffdec:0xffefeb);
+    rimLight.intensity=profileView?1.49:.68;
+    // Cool, high-key sagittal view and a lower-contrast exterior close-up.
+    for(const m of [faceMat,windowMat,cartilage])
+      m.color.setRGB(...(profileView?[.931,1.229,1.16]:[1,1,1]));
+    airway.visible=profileView;
+    applicator.visible=!profileView;
+    for(const {geometry,cut,full} of skinPatches)
+      geometry.setAttribute("color",profileView?cut:full);
+    if(profileView) {
+      airflow(t);
+      view(V(tall ? lerp(.982,.941,p) : lerp(-.13,0,p),lerp(-.532,-.242,p)+(tall ? 0 : .225),.36),
+        tall?lerp(11.82,11.074,p):lerp(5.557,4.56,p),lerp(-.327,-.045,p),.046,25);
+    } else {
+      const rise=ease(.51,2.961,t);
+      applicator.rotation.z=-.438;
+      applicator.position.set(-1.532-.732*(1-rise),-.021-2.52*(1-rise),.289);
+      const turn=ease(.57,4.62,t);
+      view(V(-.95,-.811+.498*turn,tall?.184:.058),tall?lerp(6.43,4.572,p):lerp(2.483,2.037,p),
+        lerp(-PI/2,-.963,turn),lerp(.112,-.164,p),23);
+    }
+    return portrait;
+  }
+  if(k===1) {
+    atomize(t);
+    // Leave space above the plume before the downstroke, then follow its axis.
+    const climb=ease(.73,2.818,t);
+    const focus=1.859+.267*p+1.362*climb-.358*ease(3.02,4.61,t);
+    view(V(0,focus,0),tall?lerp(5.87,4.87,p):lerp(4.963,3.34,p),
+      -.516+.729*p,.503-.403*p,28);
+    return lab;
+  }
+  if(k===3) {
+    const z=drift(t);
+    camera.fov=tall?88:53;
+    camera.position.set(axis(z)-.176,height(z)-.042,z);
+    camera.lookAt(axis(z-1.53)-(tall?.241:.158),height(z-1.53)-.132-.127*p,z-1.53);
+    const ahead=z-(tall?1.034:.741);
+    lamp.position.set(axis(ahead)-.285,height(z)-.029,ahead);
+    return scope;
+  }
+  micro(t);
+  const descend=ease(1.13,4.96,t);
+  view(V(lerp(-.432,.652,p),lerp(.225,-.366,descend),-.094),
+    tall?lerp(7.19,5.905,p):lerp(4.683,3.896,p),
+    lerp(-.304,.133,p),lerp(.176,.05,p),29);
+  return section;
+}
+function vignette(st,inside) {
+  const {ctx,W,H}=st;
+  ctx.save();
+  ctx.scale(W,H);
+  if(inside) {
+    const x=st.isPortrait?.194:.205;
+    const spill=ctx.createRadialGradient(x,.48,0,x,.48,.296);
+    spill.addColorStop(0,"rgba(255,239,219,.38)");
+    spill.addColorStop(.6,"rgba(255,177,161,.153)");
+    spill.addColorStop(1,"rgba(255,156,142,0)");
+    ctx.fillStyle=spill;
+    ctx.fillRect(0,0,1,1);
+  }
+  const shade=ctx.createRadialGradient(.5,.49,.21,.5,.49,.694);
+  shade.addColorStop(0,"rgba(11,15,18,0)");
+  if(inside) {
+    shade.addColorStop(.269,"rgba(11,15,18,.18)");
+    shade.addColorStop(.515,"rgba(11,15,18,.87)");
+    shade.addColorStop(.646,"rgba(11,15,18,.983)");
+  }
+  shade.addColorStop(1,inside?"#0B0F12":"rgba(28,20,23,.052)");
+  ctx.fillStyle=shade;
+  ctx.fillRect(0,0,1,1);
+  ctx.restore();
+}
+const clean=new URLSearchParams(location.search).get("nocap")==="1";
+stage.meta.bgm="minimal_pad";
+stage.start((t,st)=>{
+  const k=chapters.findLastIndex(c=>t>=c.start);
+  const {start,end,title}=chapters[k], local=t-start;
+  const fraction=clamp(local/(end-start));
+  const p=lerp(ease(0,1,fraction),fraction,.26);
+  const {W,H,ctx,safe,isPortrait}=st;
+  if(renderer.domElement.width!==W || renderer.domElement.height!==H) renderer.setSize(W,H,false);
+  camera.aspect=W/H;
+  const set=compose(k,local,p,isPortrait);
+  camera.updateProjectionMatrix();
+
+  renderer.render(set,camera);
+  ctx.drawImage(renderer.domElement,0,0,W,H);
+  vignette(st,k===3);
+  if(!clean) {
+    const alpha=.975*ease(.08,.49,local)*ease(.055,.47,end-t);
+    ctx.save();
+    ctx.shadowOffsetY=1;
+    // Keep the advancing nozzle and the vessel unobstructed.
+    const upper=k===4 || (isPortrait && (k===1 || k===2));
+    const baseline=upper?safe.top+(isPortrait?43:31):safe.bottom-16;
+    st.drawText(title,safe.left+4,baseline,{
+      size:isPortrait?32:23,family:"Arial, Helvetica, sans-serif",color:"#FFFFFF",weight:500,letterSpacing:.48,
+      maxWidth:safe.w*.46,shadowBlur:5,shadowColor:"rgba(22,21,22,.92)",role:"anatomy",alpha
+    });
+    ctx.restore();
+  }
+});
+</script>
+</body>
+</html>

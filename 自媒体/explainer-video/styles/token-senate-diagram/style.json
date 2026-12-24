@@ -1,0 +1,52 @@
+{
+  "id": "token-senate-diagram",
+  "station": "05-finance-maps",
+  "stationTitleEn": "Business, Money & Global Maps",
+  "stationTitleZh": "商业拆解、财富逻辑与全球地图",
+  "order": 76,
+  "titleEn": "Senate Token Diagram",
+  "titleZh": "棋子议政平面图",
+  "taglineEn": "Follow a single square across the senate floor and watch a tied vote release three ships.",
+  "taglineZh": "一枚方棋穿过议事厅，打破平票，三艘粮船就此出港。",
+  "palette": [
+    "#94B2CD",
+    "#DAC169",
+    "#201D19",
+    "#EDE4CF",
+    "#366BA5",
+    "#C14D3E"
+  ],
+  "bgm": "docu_drone",
+  "demoTitleEn": "The Grain Vote",
+  "demoTitleZh": "一票定粮船去留",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js orthographic camera",
+    "Canvas 2D engraving",
+    "Procedural harbor plan",
+    "Position-based vote tally"
+  ],
+  "bestForEn": [
+    "Parliamentary votes",
+    "Faction realignments",
+    "Trade and political history"
+  ],
+  "bestForZh": [
+    "议会表决",
+    "派系转向",
+    "贸易与政治史"
+  ],
+  "benchmarkChannel": {
+    "name": "Historia Civilis",
+    "handle": "@HistoriaCivilis",
+    "url": "https://www.youtube.com/@HistoriaCivilis",
+    "subscribers": 1090000,
+    "subscribersDisplay": "1.09M",
+    "referenceVideo": "https://www.youtube.com/watch?v=aq4G-7v-_xI",
+    "referenceTitle": "The Bronze Age Collapse (approximately 1200 B.C.E.)"
+  }
+}

@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>The lookup bench</title>
+</head>
+<body>
+<script type="module">
+import { ExplainerStage } from "/core/runtime/stage.js";
+import { THREE, createPhysicalWorld, PhysicalMaterials, drawMonumentType, drawPhysicalCaption } from "/core/runtime/physical-world.js";
+import { lerp, smoothstep, clamp } from "/core/runtime/motion.js";
+
+const acts = [
+  ["Eight passes", "Eight iron blocks crowd the carriage."],
+  ["Strip the bed", "The old blocks lift clear of the track."],
+  ["Two guides", "Two polished guides take their place."],
+  ["4× faster", "The same trip takes one second instead of four."],
+];
+const chapters = acts.map(([title], i) => ({ title, start: i * 5, end: (i + 1) * 5 }));
+const captions = acts.map(([, text], i) => ({ text, start: i * 5 + 0.2, end: (i + 1) * 5 - 0.15 }));
+const st = new ExplainerStage({
+  id: "cinema-code-diff", title: "The lookup bench", duration: 20, chapters, captions,
+  events: [{ t: 5.2, sfx: "impact" }, { t: 10.8, sfx: "shutter" }, { t: 15.1, sfx: "whoosh" }]
+});
+st.meta.narration = captions.map(cue => cue.text).join(" ");
+st.meta.bgm = "editorial_pulse";
+const world = createPhysicalWorld("sunlit-concrete", { shadowSpan: 8 });
+const { scene, camera } = world;
+
+function mesh(geometry, material, parent = scene) {
+  const part = new THREE.Mesh(geometry, material);
+  part.castShadow = part.receiveShadow = true;
+  parent.add(part);
+  return part;
+}
+
+// Mill the outside edges of a solid blank. Its local XY face points toward +Z.
+function billet(w, h, d, bevel) {
+  const x = w / 2 - bevel, y = h / 2 - bevel;
+  const profile = new THREE.Shape();
+  profile.moveTo(-x, -y);
+  profile.lineTo(x, -y);
+  profile.lineTo(x, y);
+  profile.lineTo(-x, y);
+  profile.closePath();
+  const depth = d - 2 * bevel;
+  return new THREE.ExtrudeGeometry(profile, {
+    depth, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel,
+    bevelSegments: 3, steps: 1,
+  }).translate(0, 0, -depth / 2);
+}
+
+const brass = PhysicalMaterials.brushedMetal("#AE8234", 0.88, 0.25);
+const iron = PhysicalMaterials.brushedMetal("#333737", 0.75, 0.38);
+const silver = PhysicalMaterials.brushedMetal("#C1CDD1", 0.96, 0.10);
+const emerald = PhysicalMaterials.brushedMetal("#04865D", 0.89, 0.12);
+const gold = PhysicalMaterials.brushedMetal("#E4A520", 0.84, 0.14);
+const enamel = PhysicalMaterials.matteCeramic("#9D3026");
+const bed = PhysicalMaterials.stone("#BCB7AB");
+function blank(w, h, d, bevel, material, x, y, z, parent = scene) {
+  const part = mesh(billet(w, h, d, bevel), material, parent);
+  part.position.set(x, y, z);
+  return part;
+}
+blank(9.1, 0.48, 4.18, 0.11, bed, 0, 0.24, -0.25);
+blank(8.7, 0.19, 1.85, 0.055, iron, 0, 0.57, 0.53);
+for (const z of [0.85, 0.22]) {
+  const rail = mesh(new THREE.CylinderGeometry(0.13, 0.13, 8.35, 48), brass);
+  rail.rotation.z = Math.PI / 2;
+  rail.position.set(0, 0.83, z);
+}
+for (const x of [-4.07, 4.07]) {
+  blank(0.22, 0.58, 1.42, 0.055, brass, x, 0.94, 0.53);
+  for (const z of [1.04, 0.02]) {
+    const bolt = mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.04, 6), silver);
+    bolt.position.set(x, 1.24, z);
+  }
+}
+// A letterpress sort with an open throat, so the sphere travels beneath its crown.
+function guide(w, material, accent) {
+  const sort = new THREE.Group();
+  scene.add(sort);
+  blank(w, 1.13, 0.35, 0.055, material, 0, 0.565, -0.64, sort);
+  blank(w, 0.37, 1.42, 0.07, material, 0, 1.16, -0.035, sort);
+  blank(w * 0.64, 0.035, 0.11, 0.014, accent, 0, 1.35, 0.32, sort);
+  return sort;
+}
+const legacy = Array.from({ length: 8 }, () => guide(0.70, iron, enamel));
+const replacement = [guide(0.46, silver, emerald), guide(0.46, emerald, silver)];
+const ball = mesh(new THREE.SphereGeometry(0.38, 48, 32), gold);
+const band = mesh(new THREE.TorusGeometry(0.376, 0.012, 8, 72), brass, ball);
+band.rotation.y = Math.PI / 2;
+function arrange(t, portrait) {
+  legacy.forEach((sort, i) => {
+    const p = clamp((t - 5.16 - i * 0.23) / 1.18);
+    const s = smoothstep(0, 1, p);
+    sort.position.set(-3.22 + i * 0.92 + 0.13 * Math.sin(i * 3) * s,
+      lerp(0.67, 0.49, s) + 1.12 * 4 * p * (1 - p), lerp(0.53, -1.53, s));
+    sort.rotation.set(0.50 * Math.sin(p * Math.PI * 2), (0.17 * Math.cos(i * 2)) * s, 0.16 * Math.sin(p * Math.PI));
+  });
+  replacement.forEach((sort, i) => {
+    const p = smoothstep(10.05 + i * 0.48, 11.65 + i * 0.48, t);
+    sort.visible = p > 0;
+    sort.scale.setScalar(0.01 + 0.99 * p);
+    sort.position.set(-2.65 + i * 5.30, lerp(2.55, 0.67, p), 0.53);
+    sort.rotation.y = 0.56 * (1-p);
+  });
+  // Identical endpoints. The original outward stroke takes four seconds.
+  // A return stroke re-homes the sphere while the guides are being exchanged.
+  let stroke = clamp((t - 0.55) / 4);
+  if (t >= 8) stroke = 1 - smoothstep(8, 10, t);
+  if (t >= 15) {
+    const cycle = (t - 15) % 2.6;
+    stroke = cycle < 1.3 ? clamp(cycle) : 1 - clamp(cycle - 1.3);
+  }
+  ball.position.set(lerp(-3.52, 3.52, stroke), 1.23, 0.53);
+  ball.rotation.z = -ball.position.x / 0.38;
+  camera.position.set(portrait ? 7.8 : 5.0, portrait ? 10.8 : 8.2, 13.4);
+  camera.lookAt(0, portrait ? 1.3 : 1.0, -0.15);
+  camera.fov = portrait ? 68 : 29;
+}
+
+st.start(t => {
+  // The physical compositors use logical width/height, including after a live aspect switch.
+  st.width = st.W;
+  st.height = st.H;
+  arrange(t, st.isPortrait);
+  camera.updateProjectionMatrix();
+  world.renderToStage(st);
+  const act = Math.min(3, Math.floor(t / 5));
+  drawMonumentType(st, {
+    text: acts[act][0], x: st.safe.left, y: st.safe.top + (st.isPortrait ? 50 : 6),
+    size: st.isPortrait ? 106 : 94, maxWidth: st.safe.w, alpha: 1,
+    color: "#14161C",
+  });
+  const cue = captions[act];
+  if (t >= cue.start && t < cue.end) drawPhysicalCaption(st, cue.text, world.preset);
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,42 @@
+{
+  "id": "saas-spatial-tour",
+  "station": "01-product-launch",
+  "stationTitleEn": "Product & App Showcases",
+  "stationTitleZh": "产品揭幕与独立开发",
+  "order": 2,
+  "titleEn": "Spatial Glass Walkthrough",
+  "titleZh": "空间毛玻璃界面导览",
+  "taglineEn": "Perspective-tilted frosted workspace with animated cursor choreography, Command-K modal, and live metrics.",
+  "taglineZh": "三维透视悬浮工作台，融合光标交互动效、快捷命令面板与实时增长图表。",
+  "palette": [
+    "#FBF9F5",
+    "#EAE5DC",
+    "#2563EB",
+    "#93C5FD",
+    "#14161C"
+  ],
+  "bgm": "cyber_grid",
+  "bestForEn": [
+    "B2B SaaS & AI workspace product tours",
+    "Linear, Raycast & developer cloud feature launches",
+    "Interactive ⌘K workflow & live MRR growth reels"
+  ],
+  "bestForZh": [
+    "B2B SaaS 与 AI 协同工作台首发大片",
+    "Linear / Raycast 级高质感功能导览",
+    "⌘K 快捷流与核心营收增长演示"
+  ],
+  "demoTitleEn": "Linear-Grade 3D Spatial SaaS Launch Film",
+  "demoTitleZh": "纯代码打造 Linear 级 3D 空间毛玻璃产品导览",
+  "duration": 20,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Refractive optical glass",
+    "Anodized aperture frames",
+    "Z-axis exploded assembly",
+    "Three.js daylight shadows"
+  ]
+}

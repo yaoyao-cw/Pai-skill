@@ -1,0 +1,53 @@
+{
+  "id": "lemmino-noir-dossier",
+  "station": "04-documentary",
+  "stationTitleEn": "Investigations, Scams & True Crime",
+  "stationTitleZh": "起底调查、塌房与真实悬案",
+  "order": 51,
+  "titleEn": "Dark Minimalist Mystery Dossier",
+  "titleZh": "极简暗黑悬案档案",
+  "taglineEn": "An ink portrait leads to a single red landing and two witnesses, seventy-five minutes apart.",
+  "taglineZh": "从一幅黑白版画走进红色楼梯平台，追溯两次目击之间的七十五分钟。",
+  "palette": [
+    "#101010",
+    "#EAE9E5",
+    "#C9CDD0",
+    "#D83D43",
+    "#98B7BA",
+    "#C7AD79"
+  ],
+  "bgm": "docu_drone",
+  "bestForEn": [
+    "Historical investigations",
+    "Witness accounts",
+    "Architectural reconstructions"
+  ],
+  "bestForZh": [
+    "历史悬案",
+    "证词对照",
+    "建筑空间还原"
+  ],
+  "demoTitleEn": "The Landing at George Yard",
+  "demoTitleZh": "乔治巷的楼梯平台",
+  "duration": 24,
+  "fps": 30,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js perspective survey",
+    "Instanced plaster architecture",
+    "ACES filmic lighting and soft shadows",
+    "Canvas engraving and movable type"
+  ],
+  "benchmarkChannel": {
+    "name": "LEMMiNO",
+    "handle": "@LEMMiNO",
+    "url": "https://www.youtube.com/@LEMMiNO",
+    "subscribers": 5800000,
+    "subscribersDisplay": "5.8M",
+    "referenceVideo": "https://www.youtube.com/watch?v=lADBHDg-JtA",
+    "referenceTitle": "The Enduring Mystery of Jack the Ripper"
+  }
+}

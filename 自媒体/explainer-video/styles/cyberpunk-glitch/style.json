@@ -1,0 +1,42 @@
+{
+  "id": "cyberpunk-glitch",
+  "station": "08-creative-brand",
+  "stationTitleEn": "Cinematic Essays & Visual Craft",
+  "stationTitleZh": "电影感视觉随笔与先锋美学",
+  "order": 129,
+  "titleEn": "Industrial Glitch HUD",
+  "titleZh": "高反差工业故障界面",
+  "taglineEn": "High-contrast yellow and carbon frames with chamfered type, telemetry matrices, and RGB cuts.",
+  "taglineZh": "明黄与碳黑斜切构图，融合切角工业字体、矩阵扫描与色差转场。",
+  "palette": [
+    "#0F1117",
+    "#1B1F2A",
+    "#F43F5E",
+    "#22D3EE",
+    "#F8FAFC"
+  ],
+  "bgm": "cyber_grid",
+  "bestForEn": [
+    "AI infrastructure, security & high-speed GPU launches",
+    "Cybersecurity, Red-Team & Web3 protocol trailers",
+    "High-energy gaming & hardware benchmark reels"
+  ],
+  "bestForZh": [
+    "AI 算力、安全攻防与高性能引擎首发片",
+    "极客黑客松、游戏硬件跑分与快节奏预告片",
+    "高视觉冲击力短视频钩子与品牌宣言"
+  ],
+  "demoTitleEn": "Breach Protocol 99.8%: High-Voltage Neural Throughput",
+  "demoTitleZh": "入侵协议 99.8%：高能赛博算力与毫秒级神经同步",
+  "duration": 20,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js Physical World",
+    "Beveled obsidian sections",
+    "Emissive crimson core",
+    "Polished stone reflection"
+  ]
+}

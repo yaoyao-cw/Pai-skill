@@ -1,0 +1,571 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The Night Is Yours</title>
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import { Vector2, CubicBezierCurve, QuadraticBezierCurve, LineCurve } from "three";
+import { ExplainerStage } from "/core/runtime/stage.js";
+import { TAU, clamp, lerp, smoothstep as ease, createRng, withAlpha } from "/core/runtime/motion.js";
+
+const black = "#040404", wall = "#0C0C0C", edge = "#646470", duvet = "#2B2C3E";
+const ivory = "#DFDECD", paper = "#EEE9D5", red = "#CF2D32", light = "#F4F2EC";
+const chapters = [
+  { start: 0, end: 4, title: "The offer" },
+  { start: 4, end: 8, title: "The exchange" },
+  { start: 8, end: 12.1, title: "The price" },
+  { start: 12.1, end: 18.3, title: "Face down" },
+  { start: 18.3, end: 24, title: "Morning" }
+];
+const events = [
+  [.72, "data_tick", .32], [1.76, "data_tick", .32], [4, "sub_drop", .41],
+  [5.85, "click", .32], [8, "paper_flip", .5], [8.25, "marker", .6],
+  [8.78, "marker", .48], [9.14, "marker", .48], [9.53, "marker", .44],
+  [9.88, "marker", .44], [13.91, "click", .53], [18.92, "chime", .35]
+].map(([t, sfx, gain]) => ({ t, sfx, gain }));
+const st = new ExplainerStage({
+  id: "dayone-docu-essay", title: document.title, duration: 24, fps: 30, chapters, events, bg: wall
+});
+st.meta.bgm = "docu_drone";
+st.meta.narration = [
+  "The night is yours, the little voice said. Just one more video.",
+  "He wasn't lazy. He was giving away his sleep.",
+  "Every video was free. Every minute came out of tomorrow.",
+  "At two oh seven, he turned the phone over.",
+  "Little by little, the morning was his, too."
+].join(" ");
+const c = st.ctx;
+const { sin, cos, PI } = Math;
+const noCaptions = new URLSearchParams(window.location.search).get("nocap") === "1";
+const v = (x, y) => new Vector2(x, y);
+const pulse = (t, center, width) => Math.exp(-(((t - center) / width) ** 2));
+
+// One ink unit is four output pixels. Geometry stays in the same space as the pen.
+function place(x, y, scale, angle, draw) {
+  c.save();
+  c.translate(x, y);
+  c.rotate(angle);
+  c.scale(scale, scale);
+  draw();
+  c.restore();
+}
+function shape(d, fill, stroke, width = .76) {
+  const p = typeof d === "string" ? new Path2D(d) : d;
+  if (fill) { c.fillStyle = fill; c.fill(p); }
+  if (stroke) { c.strokeStyle = stroke; c.lineWidth = width; c.stroke(p); }
+}
+const line = (d, color, w) => shape(d, null, color, w);
+function oval(x, y, rx, ry, fill, stroke, w) {
+  const p = new Path2D();
+  p.ellipse(x, y, rx, ry, 0, 0, TAU);
+  shape(p, fill, stroke, w);
+  return p;
+}
+function box(x, y, w, h, r, fill, stroke, width) {
+  const p = new Path2D();
+  p.roundRect(x, y, w, h, r);
+  shape(p, fill, stroke, width);
+  return p;
+}
+function gradient(g, ...colors) {
+  colors.forEach((color, i) => g.addColorStop(i / (colors.length - 1), color));
+  return g;
+}
+function haze(x, y, rx, ry, color, opacity) {
+  if (opacity <= 0) return;
+  place(x, y, 1, 0, () => {
+    c.scale(rx, ry);
+    c.globalAlpha *= clamp(opacity);
+    c.fillStyle = gradient(c.createRadialGradient(0, 0, 0, 0, 0, 1),
+      color, withAlpha(color, .52), withAlpha(color, .13), withAlpha(color, 0));
+    c.fillRect(-1, -1, 2, 2);
+  });
+}
+function bloom(color, blur, draw) {
+  c.save();
+  c.shadowColor = color;
+  c.shadowBlur = blur * 4;
+  draw();
+  c.restore();
+}
+function grainTile() {
+  const tile = document.createElement("canvas");
+  tile.width = tile.height = 256;
+  const g = tile.getContext("2d"), bits = g.createImageData(256, 256);
+  const rng = createRng(207);
+  for (let i = 0; i < bits.data.length; i += 4) {
+    bits.data[i] = bits.data[i+1] = bits.data[i+2] = rng() < .5 ? 255 : 0;
+    bits.data[i+3] = Math.floor(rng() * 4);
+  }
+  g.putImageData(bits, 0, 0);
+  return c.createPattern(tile, "repeat");
+}
+const grain = grainTile();
+
+// Register the same transformed envelope as the hand-inked marks, including
+// camera movement and tag rotation. No hidden text layer or font dependency.
+function register(text, role, x, y, w, h) {
+  if (c.globalAlpha < .01) return;
+  const m = c.getTransform();
+  const pts = [[x,y],[x+w,y],[x+w,y+h],[x,y+h]].map(([a,b]) => m.transformPoint(new DOMPoint(a,b)));
+  const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
+  st.frameTexts.push({ text, role, alpha: c.globalAlpha,
+    x0: Math.floor(Math.min(...xs)), y0: Math.floor(Math.min(...ys)),
+    x1: Math.ceil(Math.max(...xs)), y1: Math.ceil(Math.max(...ys)) });
+}
+
+// Rounded nib, ten units from cap to baseline, occasional falling descenders.
+const glyph = {
+  " ": [2.7, ""], ".": [1, "M.4 9.4l.2.4"], ",": [1, "M1 9l-1 2.6"],
+  "'": [1, "M.7 0L0 2.5"],
+  H: [7, "M0 0L.2 10M7 0L6.8 10M0 5.5L7 5"],
+  T: [7, "M0 .5L7 0M3.5 .5L3.6 10"],
+  a: [6, "M5.6 4C-.4 .6 -2.2 11.3 2.6 10Q4.7 9.4 5.5 6L6 10M5.5 6V3.5"],
+  d: [6, "M5.6 4.5C.9 .5 -2.6 9.3 2.1 10Q4.4 10.2 5.7 7L6 0M5.7 7L6 10"],
+  e: [6, "M.3 7Q8 6.3 5 3.8C1 1.1 -2.2 9.1 2.6 10Q4.7 10.3 6 9"],
+  g: [6, "M5.8 4C.8 1 -2 8 1.6 9.3Q4.6 10 5.7 6L5.9 3.5C5.1 9 8.1 16 .4 13"],
+  h: [6, "M.4 0L0 10C1 3 5.9 .3 5.9 7L6 10"],
+  i: [1, "M.3 3.5L.5 10M.4 .4l.1.2"],
+  l: [1, "M.4 0Q0 6 .6 10"],
+  m: [9, "M0 3.5L.2 10Q1 4 3.2 3.4Q4.9 3 4.5 10Q5.6 3.3 7.4 3.4Q9.3 3.3 9 10"],
+  n: [6, "M0 3.6L.2 10C1 3.5 5.8 .4 5.8 6.5L6 10"],
+  o: [6, "M3 3.3C-1 3.4 -1 10 2.9 10C7 10 7.2 3 3 3.3"],
+  p: [6, "M0 3.4L.4 13.3M.3 5.5C5.3 -.6 9.9 10 1 9.4"],
+  r: [4.6, "M0 3.6L.2 10Q.3 3.5 4.6 3.2"],
+  s: [5.3, "M5 3.8C2 2 -.9 5.3 1.6 6.2C9 7.8 4.1 11.8 0 9.3"],
+  t: [5, "M2.3 1L2.6 10M0 4.4L5 4"],
+  u: [6, "M0 3.5Q-.5 15 5.6 7L5.8 3.2L6 10"],
+  v: [6, "M0 3.6L2.6 10L6 3.2"],
+  w: [9, "M0 3.5L2 10L4.6 4L6.6 10L9 3.4"],
+  y: [6, "M0 3.5L3 9M6 3.5L1 13.4"],
+  z: [6, "M0 4L5.7 3.5L0 10L6 9.6"],
+  P: [6, "M0 .5L.2 10M0 .5C7 -2 8.5 5.8 .3 5.9"],
+  R: [7, "M0 .5L.2 10M0 .5C7 -2 8.5 5.4 .3 5.2L7 10"],
+  I: [4, "M0 .3H4M2 0L2.3 10M0 10H4"],
+  C: [7, "M7 .8C-2.7 -3 -2 13.5 7 9.3"],
+  E: [6, "M6 0L0 .5L.3 10L6 9.8M.2 5L5 4.6"],
+  "$": [7, "M6.8 1.6C-.2 -1.1 -2.7 4.4 3.4 5C10.2 5.9 7.1 11.5 0 8.8M3.3 -1L3.6 11"],
+  0: [6.6, "M3.1 0C-1.4 .1 -.7 10.4 3.6 10C8.2 9.7 7.5 -.1 3.1 0"],
+  1: [4.5, "M0 2L2.5 0L2.7 10M.4 10L4.5 9.7"],
+  2: [6.5, "M0 2.4C3.3 -3.6 11 2.2 2.6 7.2L0 10L6.6 9.6"],
+  3: [6, "M0 1C6 -2 8 3.2 2 4.7C9.4 4.6 6 12.3 0 9.4"],
+  4: [7, "M4 0L0 6.1L7 5.9M5.6 1L5.4 10"],
+  5: [6, "M5.7 0L.6 .3L0 4.7C8 -1 8.3 13 0 9.4"],
+  6: [6, "M5 0C-.3 .7 -2 10 3 10C8.1 10 6.4 1.6 .5 5.6"],
+  7: [6, "M0 .4L6 0Q2.7 5.3 1.5 10"],
+  8: [6.4, "M3.4 4.5C-1.6 3.5 .5 -.4 3.4 0C8 .2 5.7 4 3.4 4.5C-1 5.4 -1.1 10 3.4 10C7.6 10 7 5.4 3.4 4.5"],
+  9: [6, "M5.6 4.1C-.5 9 -2 -1.1 3.5 0Q8 1 3 10"],
+  "%": [9, "M1 10L8 0M2 0C-.5 0 -.3 4 2 4C4.4 4 4.2 0 2 0M7 6C4.5 6 4.8 10 7 10C9.5 10 9.5 6 7 6"]
+};
+function lettering(text, x, y, height, maxW, color, role, nib = 1.48) {
+  const gap = role === "caption" ? 2.23 : 2.45, chars = [...text];
+  const width = chars.reduce((sum, ch) => sum + glyph[ch][0] + gap, -gap);
+  const scale = Math.min(height / 10, maxW / (width + 3));
+  place(x, y, scale, 0, () => {
+    let left = -width / 2;
+    chars.forEach((ch, i) => {
+      const [advance, path] = glyph[ch];
+      if (path) place(left, -5 + .15 * sin(i * 16), 1, .023 * cos(i * 9), () => line(path, color, nib));
+      left += advance + gap;
+    });
+    register(text, role, -width/2 - 1.6, -7.4, width + 3.2, /[gyp]/.test(text) ? 17.5 : 14.8);
+  });
+}
+
+// A single closed silhouette keeps the red spill off the joints.
+// The outline leans from the ankles. The two feet stay planted on the rule.
+function visitor(x, floor, scale, t, reach) {
+  place(x, floor, scale, 0, () => {
+    const lean = 1.6 + 3.5*reach + .6*sin(1.6*t);
+    const arm = 26 + 6*reach, handY = -39 - 12*reach;
+    const figure = new Path2D(`
+      M-20 -125 C-30 -144 -18 -167 5 -167 C27 -167 39 -144 25 -123
+      Q25 -109 21 -92 Q18 -83 22 -77 L${arm+3} ${handY-6}
+      C${arm+11} ${handY+3} ${arm-1} ${handY+11} ${arm-8} ${handY+3}
+      L13 -64 L10 -59 L13 -13 Q24 -12 21 -4 Q20 1 6 0 Q0 0 0 -10 L-5 -58
+      L-8 -14 Q3 -11 -3 -3 Q-5 1 -16 0 Q-22 0 -22 -9
+      L-22 -44 Q-27 -44 -26 -51 L-27 -75 Q-29 -82 -26 -95 Z`);
+    c.transform(1, 0, -lean/150, 1, 0, 0);
+    haze(1,-82,50,108,red,.26);
+    bloom("#B72B32CE", 12, () => shape(figure, black, "#611B20", .78));
+    bloom("#DE4145CE", 6.5, () => shape(figure, black));
+    place(5, -141 + .55*sin(2*t), 1, .035*reach, () => {
+      haze(6,0,24,15,red,.14);
+      bloom("#CB363B", 4, () => line("M-9 1l11 -4M10 -3l10 3", "#F38D8A", 2.22));
+      line(`M-4 11 Q5 ${10+4*reach} 16 11`, "#562F34", 1.12);
+    });
+  });
+}
+function face(x, y, scale, look, blink, smile, tilt, gazeY = 0) {
+  place(x, y, scale, tilt, () => {
+    shape("M-19 -1C-18 -13 -10 -19 1 -19C14 -19 20 -11 20 1C20 13 11 19 0 19C-11 19 -20 11 -19 -1Z",
+      ivory, "#1D1B1B", .56);
+    // Compress the far cheek as the gaze turns. The eyes lead the brows.
+    place(7.5*look, -1+gazeY, 1, 0, () => {
+      c.scale(1-.18*Math.abs(look),1);
+      for (const side of [-1, 1]) {
+        place(7.2*side, 0, 1, 0, () => {
+          const brow = -5.5 + .36*smile - .16*look*side;
+          const slope = -side * (.24*smile + .12);
+          line(`M-5.5 ${brow-slope} Q0 ${brow-.15} 5 ${brow+slope}`, "#211F1F", 2.06);
+          if (blink < .87) oval(look, 0, 2.1, 2.09*(1-blink), "#191719");
+          if (blink > .4) {
+            const w = 3.6*ease(.4,.92,blink);
+            line(`M${-w} -.1Q0 .75 ${w} -.2`, "#252325", 1.42);
+          }
+        });
+      }
+      line(`M-4.5 6.9 Q.4 ${6.9+3.3*smile} 5 ${6.9-smile}`, "#252326", 1.46);
+    });
+  });
+}
+function battery(x, y, scale, amount, left = false, recovered = false) {
+  const color = recovered ? "#FFE2A0" : "#DB494C";
+  place(x, y, scale, 0, () => {
+    bloom(withAlpha(color,.43), 3, () => {
+      box(-22,-10.4,44,20.8,3.5,"#0D0C0E",color,1.35);
+      box(22,-4,3.4,8,1.3,color);
+      if (amount) box(-18.6,-7.3,37.2*amount/100,14.6,1, recovered ? "#FFCF79" : "#E33A40");
+    });
+    // Hold the edge nearest the battery fixed as the digits change width.
+    const width = amount === 100 ? 48 : amount >= 10 ? 36 : 25;
+    lettering(amount+"%", left ? -27-width/2 : 29+width/2, -.2, 11.8,
+      width, color, "charge", 1.84);
+  });
+}
+function windowPane(x, y, w, h, dawn) {
+  place(x, y, 1, 0, () => {
+    haze(w/2, h*.62, w*1.15, h*1.22, "#8685A2", .044+.028*dawn);
+    const sky = gradient(c.createLinearGradient(0,0,0,h), "#0B0B13", "#151522", "#0F0F18");
+    const pane = box(0,0,w,h,8,sky,"#585866",1.07);
+    c.save();
+    c.clip(pane);
+    if (dawn) {
+      // The first reflected light rises from the sill, leaving the top pane cool.
+      const skyLight = c.createLinearGradient(0,h*(.5-.31*dawn),0,h);
+      shape(pane, gradient(skyLight, "#303041", "#544156", "#885258", "#AF6858"));
+      haze(w*.78,h*.88,w*.99,h*.86,"#F1AB81",.23*dawn);
+      haze(w*.06,h*.85,w*.52,h*1.06,wall,.33);
+    } else {
+      const moonY = h*(st.isPortrait ? .33 : .415);
+      haze(w*.67,moonY,32,33,"#ADB0D0",.21);
+      oval(w*.67,moonY,11,11,"#A9AAB7");
+    }
+    line(`M${w*.5} 0V${h} M0 ${h*.53}H${w}`,dawn ? "#625463" : "#565663",1.3);
+    c.restore();
+  });
+}
+const segments = ["abcdef","bc","abged","abgcd","fgbc","afgcd","afgecd","abc","abcdefg","abfgcd"];
+function clock(time) {
+  box(-29,-76,43,18,8,"#19161A","#656069",.85);
+  const bars = {a:"M0 0h5",b:"M6 1v4",c:"M6 7v4",d:"M5 12H0",e:"M-1 11V7",f:"M-1 5V1",g:"M0 6h5"};
+  const start = time.length === 5 ? -29.5 : -24.3;
+  let x = start;
+  bloom("#9B252B", 2.2, () => {
+    for (const ch of time) {
+      place(x, -73, 1, 0, () => {
+        if (ch === ":") {
+          oval(.3, 4, .83, .83, red);
+          oval(.3, 8, .83, .83, red);
+        } else {
+          for (const [key, d] of Object.entries(bars)) {
+            const on = segments[ch].includes(key);
+            if (on || ch !== "1") line(d, on ? "#CE4146" : "#311B20", 1.08);
+          }
+        }
+      });
+      x += ch === ":" ? 3.8 : 9.2;
+    }
+  });
+  const left = start + (time.startsWith("1") ? 5 : -2);
+  register(time,"clock",left,-74,x-left-2,14);
+}
+function bedside(x, floor, time, flip, lit) {
+  place(x,floor,1,0,() => {
+    box(-32,-58,64,58,13,"#231F20","#5E5960",.8);
+    line("M-30 -31Q0 -30 30 -31", "#534F54",.78);
+    oval(0,-41,2,1.7,"#857F7A");
+    clock(time);
+    // Pivot the phone over its long edge. Its light goes out at half a turn.
+    place(25,-59.8-10*sin(PI*flip),1,PI*flip,() => {
+      box(-9.6,-1.14,19.2,2.28,1.1,"#121217","#676673",.59);
+      line("M-8.9 -1.15H8.9", lit > 0 ? "#B9BBCB" : "#686772", .7);
+    });
+    haze(23,-77,52,88,"#697FA0",.4*lit);
+    haze(23,-63,27,27,"#95AED9",.49*lit);
+  });
+}
+function bed(x, floor, t, look, blink, smile, turn, flip) {
+  const breath = 1.35*sin(t*2.2);
+  place(x,floor,1,0,() => {
+    box(0,-86,14,86,7,"#222229",edge,.84);
+    box(5,-18,427,18,8,"#201D1F","#504F56");
+    box(8,-34,427,17,8,"#2F2E35","#5B5964");
+    shape("M15 -36Q15 -47 39 -48Q81 -53 91 -38Q81 -31 41 -33Q23 -32 15 -36Z",
+      "#39383F","#514F57",.65);
+    oval(50,-35,20,3,"#15151B88");
+    face(49 + 1.2*look, -53 + breath*.38, 1, look, blink, smile, -.026+.043*smile);
+    // The arm clears the pillow just long enough to turn the screen down.
+    if (turn > 0) {
+      const lift = sin(PI*flip);
+      const hx = lerp(78,-14+5*cos(PI*flip),turn);
+      const hy = -29 - 33*ease(.48,1,turn) - 5*lift;
+      const arm = `M84 -34 Q38 -17 ${hx} ${hy}`;
+      line(arm, "#211E20", 10.7);
+      line(arm, ivory, 9.4);
+    }
+    const ridge = -49 - breath;
+    shape(`M66 -19 Q65 -45 81 -47 C98 -49 110 ${ridge-6} 138 ${ridge}
+      C175 ${ridge+4} 216 -50 261 -45 Q353 -33 430 -38 V-17
+      Q209 -16 140 -17 Q68 -15 66 -19Z`, duvet, "#5E6073",.86);
+    line(`M133 ${ridge+1} Q156 -39 175 -41 M80 -46Q68 -41 68 -23`, "#44455A",.85);
+  });
+}
+function ground(y) {
+  line(`M-150 ${y}H675`, "#434247", .7);
+  haze(st.W/8, y+2, st.W/6, 7, "#969498", .038);
+}
+
+function caption(text, x, y, maxWidth, opacity, color = light) {
+  if (noCaptions || opacity <= 0) return;
+  c.save();
+  c.globalAlpha *= clamp(opacity);
+  lettering(text, x, y, st.isPortrait ? 13.1 : 10.2,
+    Math.min(maxWidth, st.safe.w/4 - 8), color, "caption", 1.55);
+  c.restore();
+}
+
+// Keep the feet and furniture on the same line as the lens moves in or out.
+function bedroom(t, u, shot) {
+  const p = st.isPortrait, first = shot === 0, morning = shot === 4;
+  const floor = p ? 343 : first ? 230 : morning ? 234 : 206;
+  const x = p ? (first ? 157 : 122) : first ? 196 : morning ? 178 : 186;
+  const scale = p ? (first ? 1.02 : morning ? 1.31 : 1.28) : first ? .995 : morning ? 1.015 : 1.17;
+  const turn = shot === 3 ? ease(.42,1.42,u)*(1-ease(1.99,2.8,u)) : 0;
+  const flip = morning ? 1 : shot === 3 ? ease(1.45,1.99,u) : 0;
+  const dawn = morning ? .47+.53*ease(0,5.9,u) : 0;
+  const wake = ease(.38,1.03,u);
+  const blink = first ? pulse(u,2.61,.11) : morning ? 1-wake + pulse(u,3.38,.105)
+    : ease(2.13,2.72,u) - ease(3.36,3.76,u) + ease(5.16,5.72,u);
+  const smile = morning ? .92*ease(.62,1.32,u) : shot === 3 ? .78*ease(3.1,4.11,u) : 0;
+  const look = morning ? .93*ease(.19,1.17,u) - .22*ease(3.32,3.94,u) : first ? -.89*ease(.26,1.05,u)
+    : -.98 + 1.82*ease(1.89,2.94,u);
+  const move = first ? ease(0,4.2,u) : morning ? ease(.12,5.95,u) : ease(0,2.36,u);
+  const zoom = first ? .978+.05*move : morning ? 1.027-.062*move
+    : .958+.057*move-.036*ease(2.61,6.4,u);
+  const pivotX = p ? 135 : first ? 204 : morning ? 242 : 160;
+  const camX = (pivotX-st.W/8)*(1-1/zoom);
+  const camY = (floor-st.H/8)*(1-1/zoom);
+  st.useCamera({ t, zoom, x: 4*camX, y: 4*camY }, () => {
+    place(0,0,4,0,() => {
+      if (first || morning) {
+        if (p) windowPane(first ? 151 : 128,first ? 98 : 43,first ? 94 : 116,first ? 104 : 126,dawn);
+        else windowPane(first ? 358 : 346,0,first ? 101 : 104,99,dawn);
+      }
+      ground(floor);
+      if (first) visitor(p ? 44 : 84,floor,p ? .957 : 1,t,ease(.35,2.25,u)-.33*ease(2.75,4,u));
+      place(x,floor,scale,0,() => {
+        const lit = (1-ease(.34,.57,flip)) * (.93+.07*cos(4.5*t));
+        if (morning) {
+          const lift = .78+.22*ease(.04,.72,u) - .11*ease(1.3,5.7,u);
+          haze(44,-92,99,92,"#947139",.46*lift);
+          haze(44,-94,48,52,"#BF9F4D",.19*lift);
+        }
+        bedside(-39,0,first ? "11:02" : morning ? "6:59" : "2:07",flip,lit);
+        bed(0,0,t,look,blink,smile,turn,flip);
+        if (first || morning) {
+          const charge = morning ? 100 : 9 - Number(u >= .72) - Number(u >= 1.76);
+          battery(p ? (morning ? 23 : 30) : 41,(p ? -103 : -91) + .5*sin(2*t),
+            p ? (morning ? .83 : .9) : 1,charge,false,morning);
+        }
+      });
+    });
+  });
+  place(0,0,4,0,() => {
+    if (first) caption("the night is yours.",p ? 135 : 198,p ? 66 : 60,p ? 211 : 145,ease(.14,.46,u),"#D94A4E");
+    if (shot === 3) caption("He turned it over.",p ? 135 : 240,p ? 119 : 57,201,ease(3.24,3.59,u)*(1-ease(5.36,5.84,u)));
+    if (morning) caption("The morning was his, too.",p ? 135 : 218,p ? 396 : 59,219,ease(2.45,2.91,u));
+  });
+}
+
+function mirror(x, floor, scale, slump) {
+  place(x,floor,scale,0,() => {
+    box(-45,-35,75,35,6,"#2B2A2F","#57565C");
+    box(-53,-42,93,11,6,"#37363D","#716D77",.89);
+    line("M-7 -42V-53H5V-42","#585761",1.46);
+    c.save();
+    const glass = oval(0,-100,44,55,"#0B0B0D","#73727B",1.98);
+    c.clip(glass);
+    haze(1,-91,58,70,"#282731",.28);
+    place(3,-86+4*slump,1,0,() => {
+      shape("M-20 45Q-18 20 -11 12C-21 -12 11 -19 15 -1Q17 6 13 12Q21 26 23 46Z",ivory);
+    });
+    c.restore();
+    oval(0,-100,42,53,null,"#44434E",.62);
+  });
+}
+function boy(x, floor, scale, slump, t) {
+  place(x,floor,scale,0,() => {
+    const limb = (d, w, color) => {
+      line(d, "#242226", w+1.6);
+      line(d, color, w);
+    };
+    limb("M5 -32L6 -5H3",9,"#CBCABF");
+    limb("M-2 -33L-5 -5L-10 -4.8",9.4,ivory);
+    const top = -71 + 4*slump + .55*sin(2.4*t);
+    const up = ease(4.73,5.56,t) * (1-ease(6.46,7.55,t));
+    shape(`M-11 ${top} Q-9 ${top-6} 10 ${top} Q15 -47 12 -30 Q3 -26 -10 -31Z`,ivory,"#242226",.7);
+    face(-1 - 2.5*slump,top-8,.729,-.76,pulse(t,6.68,.095),-.46,-.05+.31*up,-4.1*up);
+    limb(`M-3 ${top+11} Q-5 -42 ${-14+3*slump} ${top+41}`,8.1,ivory);
+  });
+}
+// Draw a sagging lead. The white points travel at equal arc-length intervals.
+function exchange(a, b, u) {
+  const curve = st.isPortrait
+    ? new CubicBezierCurve(a, v(a.x+9,a.y+26), v(b.x-15,b.y-8), b)
+    : new CubicBezierCurve(a, v(a.x+12,a.y+19), v(b.x-34,b.y+29), b);
+  const wire = new Path2D();
+  wire.moveTo(a.x,a.y);
+  wire.bezierCurveTo(curve.v1.x,curve.v1.y,curve.v2.x,curve.v2.y,b.x,b.y);
+  bloom(red, 2.5, () => line(wire, "#B95355", .94));
+  for (let k = 0; k < 5; k++) {
+    const d = (k/5 + .9 - .5*u + 2)%1;
+    const {x,y} = curve.getPointAt(.05+.9*d);
+    const power = (.97-.42*ease(2,3.7,u))*ease(0,.08,d)*(1-ease(.92,1,d));
+    haze(x,y,12,12,"#FFC2A6",power*.51);
+    haze(x,y,6,6,paper,power*.74);
+    oval(x,y,1.74,1.74,withAlpha(light,Math.min(1,1.5*power)));
+  }
+}
+function exchangeShot(t, u) {
+  const p = st.isPortrait, push = ease(0,4.18,u);
+  const floor = p ? 338 : 205;
+  const thiefX = p ? 55 : 174, boyX = p ? 143 : 297;
+  const high = p ? 108 : 45, low = p ? 177 : 99;
+  const lightX = p ? 188 : 300;
+  const drain = ease(.12,2.13,u), taken = Math.round(7*drain);
+  st.useCamera({t, zoom: .974+.055*push, x: p ? 0 : 18*(.5-push), y: 0},() => {
+    place(0,0,4,0,() => {
+      ground(floor);
+      mirror(p ? 207 : 368, floor, 1, drain);
+      const lampY = p ? 117 : 52;
+      line(`M${lightX} -10V${lampY}`, "#3B393D", .78);
+      haze(lightX,lampY,26,30,"#FFCF89",.18);
+      haze(lightX,lampY,14,15,"#FFE1A9",.55);
+      oval(lightX,lampY,3,3,"#FFF3C8");
+      visitor(thiefX,floor,p ? 1.22 : .84,t,.35+.57*drain);
+      boy(boyX,floor,p ? 1.22 : 1,drain,t);
+      const topX = thiefX + (p ? 46 : 9), bottomX = boyX - (p ? 6 : 22);
+      exchange(v(topX+20,high), v(bottomX-18,low), u);
+      battery(topX,high,.82,93+taken,true);
+      battery(bottomX,low,.82,7-taken);
+    });
+  });
+  place(0,0,4,0,() => caption("He wasn't lazy.", st.W/8,p ? 386 : 222,170,ease(.12,.4,u)));
+}
+
+// One path drives the ink and the physical nib. Short moves between strokes
+// lift the nib without leaving a connecting mark on the paper.
+const strokes = [
+  [.25, .54, new QuadraticBezierCurve(v(-59,5),v(1,-2),v(56,-8)), 5.5],
+  [.78, .87, new LineCurve(v(-70,78),v(-71,36))],
+  [.87, .96, new QuadraticBezierCurve(v(-71,36),v(-59,34),v(-44,35))],
+  [1, 1.09, new LineCurve(v(-70,55),v(-49,54))],
+  [1.14, 1.23, new LineCurve(v(-33,78),v(-34,35))],
+  [1.23, 1.39, new CubicBezierCurve(v(-34,35),v(-2,31),v(5,59),v(-31,56))],
+  [1.39, 1.48, new QuadraticBezierCurve(v(-31,56),v(-18,61),v(-6,77))]
+];
+for (const [x, y, t] of [[7,35,1.53],[45,34,1.88]]) {
+  strokes.push(
+    [t, t+.065, new LineCurve(v(x+26,y-1),v(x,y))],
+    [t+.065, t+.16, new LineCurve(v(x,y),v(x+1,y+42))],
+    [t+.16, t+.23, new QuadraticBezierCurve(v(x+1,y+42),v(x+13,y+43),v(x+27,y+41))],
+    [t+.265, t+.33, new LineCurve(v(x+1,y+20),v(x+22,y+19))]
+  );
+}
+function marker(u) {
+  let nib = v(-25,98), previous = 0;
+  for (const [start,end,curve,width = 8.1] of strokes) {
+    if (u < start) {
+      nib.lerp(curve.getPoint(0),ease(previous,start,u));
+      break;
+    }
+    const progress = clamp((u-start)/(end-start));
+    const d = new Path2D(), origin = curve.getPointAt(0);
+    d.moveTo(origin.x,origin.y);
+    for (let j = 1; j <= 40; j++) {
+      nib = curve.getPointAt(progress*j/40);
+      d.lineTo(nib.x,nib.y);
+    }
+    line(d,red,width);
+    if (u < end) break;
+    previous = end;
+  }
+  if (u >= .78) register("FREE","marker",-77,27,156,58);
+  nib.lerp(v(98,94),ease(2.21,2.5,u));
+  nib.lerp(v(180,224),ease(2.8,3.54,u));
+  place(nib.x,nib.y,.91,-.06+.09*sin(4*u),() => {
+    shape("M0 0Q-1 -3 3 -2L12 4L5 11Z",red,"#281619",1.4);
+    shape("M4 9L11 2Q14 0 17 4L47 36L36 48L3 15Q1 12 4 9Z","#B51F29","#1C1819",1.5);
+    shape("M11 23L23 11L29 17L17 29Z",ivory,"#262123",1);
+    shape("M22 42C17 33 27 22 40 24Q56 25 67 45L322 426L250 448Z","#BCBCB3","#211F21",1.6);
+    line("M33 27Q45 31 47 38","#84847E",1.2);
+  });
+}
+function priceShot(t,u) {
+  const p = st.isPortrait;
+  const swing = .091*Math.exp(-1.85*u)*sin(6*u) + .012*pulse(u,.61,.19) - .014*pulse(u,2.7,.36);
+  const zoom = .946+.064*ease(0,2.94,u)-.029*ease(3,4.23,u);
+  st.useCamera({t,zoom}, () => {
+    place(st.W/2,st.H/2,4,0,() => {
+      haze(-10,-15,383,p ? 310 : 324,"#4C4B4A",.98);
+      place(p ? 0 : -16,p ? -11 : -15.5,p ? .818 : .995,-.046+swing,() => {
+        line("M0 -79Q-9 -154 5 -344", "#65615F",1.18);
+        const tag = new Path2D("M-132 -56L-3 -91Q0 -92 4 -91L132 -57L134 110L-130 112Z");
+        tag.moveTo(8,-73);
+        tag.arc(0,-73,8,0,TAU,true);
+        c.save();
+        c.shadowColor="#030303D4"; c.shadowOffsetX=14; c.shadowOffsetY=22; c.shadowBlur=27;
+        shape(tag,paper,"#898476",.91);
+        c.restore();
+        oval(0,-73,9,9,"#302D2C","#655F58",.9);
+        oval(0,-73,8,8,null,"#DDD9C6",1.1);
+        lettering("PRICE",0,-40,10.5,49,"#504D43","label",1.52);
+        lettering("$20",0,-4,31,89,"#221F25","price",1.84);
+        marker(u);
+      });
+    });
+  });
+}
+
+st.start(t => {
+  const shot = chapters.findIndex(ch => t < ch.end);
+  const index = shot < 0 ? chapters.length - 1 : shot;
+  const u = t - chapters[index].start;
+  c.save();
+  c.lineCap = c.lineJoin = "round";
+  // The wide compositions in this series have a shallow cinema matte.
+  // Portrait uses the full native frame and its own blocking.
+  c.fillStyle = "#000";
+  c.fillRect(0,0,st.W,st.H);
+  if (!st.isPortrait) {
+    c.beginPath();
+    c.rect(0,96,st.W,st.H-192);
+    c.clip();
+  }
+  c.fillStyle = gradient(c.createRadialGradient(st.W*.5,st.H*.5,st.H*.14,
+    st.W*.5,st.H*.5,Math.max(st.W,st.H)*.57),wall,wall,"#060606");
+  c.fillRect(0,0,st.W,st.H);
+  if (index === 1) exchangeShot(t,u);
+  else if (index === 2) priceShot(t,u);
+  else bedroom(t,u,index);
+  c.fillStyle = grain;
+  c.fillRect(0,0,st.W,st.H);
+  c.restore();
+});
+</script>
+</body>
+</html>

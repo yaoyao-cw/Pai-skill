@@ -1,0 +1,55 @@
+{
+  "id": "nasa-cosmos-sim",
+  "station": "06-science-3d",
+  "stationTitleEn": "How Things Work & 3D Cutaways",
+  "stationTitleZh": "万物原理与三维视觉奇观",
+  "titleEn": "Scientific Orbital & Space Simulation",
+  "titleZh": "科学级天体与轨道三维仿真",
+  "taglineEn": "Follow light from an orbiting observatory to the warped image of a black hole’s disk.",
+  "taglineZh": "从轨道望远镜出发，追踪黑洞引力如何弯折吸积盘的光。",
+  "palette": [
+    "#060606",
+    "#1B1C30",
+    "#80604E",
+    "#9991B8",
+    "#E1D6E7",
+    "#F67720",
+    "#F9D972",
+    "#FDF8B1"
+  ],
+  "demoTitleEn": "Light Around a Black Hole",
+  "demoTitleZh": "黑洞周围的光",
+  "bestForEn": [
+    "Space observatories",
+    "Stellar outflows",
+    "Gravitational lensing"
+  ],
+  "bestForZh": [
+    "空间望远镜",
+    "恒星外流",
+    "引力透镜"
+  ],
+  "tech": [
+    "Three.js",
+    "WebGL 2",
+    "Schwarzschild ray table",
+    "Procedural starfields"
+  ],
+  "duration": 24,
+  "fps": 30,
+  "bgm": "docu_drone",
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "benchmarkChannel": {
+    "name": "NASA Goddard",
+    "handle": "@NASAGoddard",
+    "url": "https://www.youtube.com/@NASAGoddard",
+    "subscribers": 1720000,
+    "subscribersDisplay": "1.72M",
+    "referenceVideo": "https://www.youtube.com/watch?v=6vhZ5zIcEKU",
+    "referenceTitle": "NASA Finds New Structures at Solar System’s Edge"
+  },
+  "order": 117
+}

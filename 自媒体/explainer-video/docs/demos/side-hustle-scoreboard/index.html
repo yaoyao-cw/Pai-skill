@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The load test</title>
+</head>
+<body>
+<script type="importmap">{"imports":{"three":"../../vendor/three.module.js"}}</script>
+<script type="module">
+import { ExplainerStage } from "../../runtime/stage.js";
+import { smoothstep } from "../../runtime/motion.js";
+import { THREE, createPhysicalWorld, PhysicalMaterials, drawMonumentType, drawPhysicalCaption } from "../../runtime/physical-world.js";
+import { RoundedBoxGeometry } from "../../vendor/jsm/geometries/RoundedBoxGeometry.js";
+
+const acts = [
+  ["The load test", "Five businesses face the same sales target.", "Each tower stands for a different way to earn the first $1,000."],
+  ["Under load", "Every sale carries a time cost.", "Charge for the hours it takes to make and deliver the work."],
+  ["Room to scale", "Some models need more work with every order.", "A finished template can serve the next customer too."],
+  ["No. 1", "Digital templates lead this example.", "Over ninety days, reuse gives templates the highest return."],
+];
+const chapters = acts.map(([title], i) => ({ title, start: i * 5, end: (i + 1) * 5 }));
+const captions = chapters.map(({ start, end }, i) => ({ start, end, text: acts[i][2] }));
+const st = new ExplainerStage({
+  id: "side-hustle-scoreboard", title: "The load test", duration: 20, fps: 30,
+  bg: "#DCEAF7", chapters, captions,
+  events: [{"t": 5.6, "sfx": "sub_hit"}, {"t": 6.4, "sfx": "impact"}, {"t": 10, "sfx": "click"}, {"t": 15, "sfx": "chime"}],
+});
+st.meta.narration = captions.map(cue => cue.text).join(" ");
+st.meta.bgm = "editorial_pulse";
+// Supply the physical renderer with the current logical size, including live aspect switches.
+Object.defineProperties(st, { width: { get: () => st.W }, height: { get: () => st.H } });
+st.minimalHud = new URLSearchParams(location.search).get("hud") !== "1";
+const world = createPhysicalWorld("stratosphere-noon", { shadowSpan: 9 });
+const { scene, camera } = world;
+const TAU = 2 * Math.PI;
+
+function mesh(parent, geometry, material, x = 0, y = 0, z = 0) {
+  const part = new THREE.Mesh(geometry, material);
+  part.position.set(x, y, z);
+  part.castShadow = true;
+  part.receiveShadow = true;
+  parent.add(part);
+  return part;
+}
+
+function group(parent, x = 0, y = 0, z = 0) {
+  const assembly = new THREE.Group();
+  assembly.position.set(x, y, z);
+  parent.add(assembly);
+  return assembly;
+}
+
+// Radial section from bottom to top, in workshop units.
+function turned(parent, material, section, x = 0, y = 0, z = 0, segments = 96) {
+  const profile = section.map(([radius, height]) => new THREE.Vector2(radius, height));
+  return mesh(parent, new THREE.LatheGeometry(profile, segments), material, x, y, z);
+}
+
+function rod(parent, material, a, b, radius) {
+  const start = new THREE.Vector3(...a), end = new THREE.Vector3(...b);
+  const axis = end.clone().sub(start);
+  const part = mesh(parent, new THREE.CylinderGeometry(radius, radius, axis.length(), 20), material);
+  part.position.copy(start).lerp(end, 0.5);
+  part.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis.normalize());
+  return part;
+}
+
+function block(parent, material, x, y, z, w, h, d, bevel = 0.035) {
+  return mesh(parent, new RoundedBoxGeometry(w, h, d, 2, bevel), material, x, y, z);
+}
+
+const plaza = group(scene);
+plaza.scale.setScalar(1.55);
+const tile = PhysicalMaterials.stone("#CBD5D9");
+const slate = PhysicalMaterials.stone("#273548");
+slate.flatShading = true;
+slate.side = THREE.DoubleSide;
+const copper = PhysicalMaterials.brushedMetal("#BF7048", 0.82, 0.3);
+const brick = ["#9A4C37","#AC5940","#BA684B"].map(c => PhysicalMaterials.stone(c));
+const mortar = PhysicalMaterials.stone("#CCAC91");
+const steel = PhysicalMaterials.brushedMetal("#61768C", 0.78, 0.29);
+const titanium = PhysicalMaterials.brushedMetal("#E8C67A", 0.88, 0.2);
+const gold = PhysicalMaterials.brushedMetal("#E4AA32", 0.91, 0.25);
+const iron = PhysicalMaterials.brushedMetal("#454F5A", 0.64, 0.52);
+const columns = [];
+const heights = [2.18, 2.38, 2.58, 2.8, 2.92];
+
+for (let i = 0; i < 5; i++) {
+  const foot = group(plaza);
+  const shaft = group(foot, 0, 0.18);
+  const h = heights[i];
+  turned(foot, tile, [[0,0],[0.84,0],[0.9,0.06],[0.9,0.13],[0.84,0.18],[0,0.18]]);
+  if (i === 0) {
+    // Alternating mountain and valley creases in a single faceted load-bearing shell.
+    const faces = [], uvs = [];
+    function fold(row, j) {
+      const a = TAU*j/16 + (row%2)*0.07;
+      const r = (j%2 ? 0.40 : 0.62) * (row%2 ? 0.87 : 1);
+      return [r*Math.cos(a), h*row/10, r*Math.sin(a)];
+    }
+    for (let row=0; row<10; row++) {
+      for (let j=0; j<16; j++) {
+        const a=fold(row,j), b=fold(row,j+1), c=fold(row+1,j), d=fold(row+1,j+1);
+        faces.push(...a,...c,...b,...b,...c,...d);
+        const u0=j/16, u1=(j+1)/16, v0=row/10, v1=(row+1)/10;
+        uvs.push(u0,v0, u0,v1, u1,v0, u1,v0, u0,v1, u1,v1);
+      }
+    }
+    const sheet = new THREE.BufferGeometry();
+    sheet.setAttribute("position", new THREE.Float32BufferAttribute(faces, 3));
+    sheet.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+    sheet.computeVertexNormals();
+    mesh(shaft, sheet, slate);
+  } else if (i === 2) {
+    const section = [[0,0]];
+    for (let j=0; j<=96; j++) {
+      const u=j/96;
+      section.push([0.51+0.09*Math.sin(Math.PI*u)+0.03*Math.cos(24*Math.PI*u), u*h]);
+    }
+    turned(shaft, copper, [...section,[0,h]]);
+  } else if (i === 1) {
+    turned(shaft, mortar, [[0,0],[0.545,0],[0.545,h],[0,h]], 0,0,0,32);
+    for (let row=0; row<8; row++) {
+      for (let k=0; k<7; k++) {
+        const a=TAU*(k+0.5*(row%2))/7;
+        const unit=block(shaft, brick[(k+row)%3], 0.478*Math.sin(a), (row+0.5)*h/8,
+          0.478*Math.cos(a), 0.458,h/8-0.028,0.22,0.012);
+        unit.rotation.y=a;
+      }
+    }
+  } else if (i === 3) {
+    for (const x of [-0.40,0.40]) block(shaft,steel,x,h/2,0,0.14,h,0.90);
+    block(shaft,steel,0,h/2,0,0.72,h,0.15);
+    for (const y of [0.09,h-0.09]) block(shaft,steel,0,y,0,1.12,0.18,1.03);
+  } else {
+    turned(shaft,gold,[[0,0],[0.67,0],[0.67,0.15],[0.56,0.22],[0.56,h-0.12],[0.62,h-0.1],[0.62,h],[0,h]]);
+    for (let k=0; k<16; k++) {
+      const a=TAU*k/16;
+      rod(shaft,titanium,[0.55*Math.sin(a),0.22,0.55*Math.cos(a)],
+        [0.55*Math.sin(a),h-0.15,0.55*Math.cos(a)],0.037);
+    }
+  }
+  const piston = group(foot, 0, 0.18);
+  if (i === 4) {
+    turned(piston,titanium,[[0,0],[0.47,0],[0.47,h-0.1],[0.61,h-0.08],[0.61,h],[0,h]]);
+  }
+  const load = group(foot);
+  turned(load,iron,[[0,0],[0.61,0],[0.70,0.055],[0.70,0.32],[0.62,0.40],[0,0.40]]);
+  turned(load,steel,[[0.69,0.12],[0.708,0.12],[0.708,0.16],[0.69,0.16]]);
+  mesh(load,new THREE.TorusGeometry(0.105,0.034,12,28),iron,0,0.47,0);
+  columns.push({foot,shaft,piston,load});
+}
+
+const widePlan = [[-3.9,0.40],[-2.02,-0.35],[-0.12,0.44],[1.84,-0.45],[3.78,0.26]];
+const tallPlan = [[-1.03,1.74],[-2.15,-1.75],[1.05,1.64],[2.15,-1.80],[0,-2.27]];
+function pose(t, portrait) {
+  columns.forEach(({foot,shaft,piston,load}, i) => {
+    const [x,z] = (portrait ? tallPlan : widePlan)[i];
+    foot.position.set(x,0,z);
+    const landing = 5.6 + i*0.28;
+    const elapsed = Math.max(0,t-landing);
+    const drop = Math.min(1, Math.max(0,(t-landing+1.2)/1.2));
+    const pressure = smoothstep(0,0.65,elapsed);
+    const recoil = Math.exp(-1.65*elapsed) * Math.sin(8*elapsed);
+    const crush = [0.39,0.27,0.16,0.085,0][i];
+    shaft.scale.y = 1 - crush*(pressure+0.70*recoil);
+    shaft.rotation.z = crush*(-0.18*pressure + 0.57*recoil);
+    const lift = i===4 ? 1.95*smoothstep(10,16.5,t) : 0;
+    piston.position.y = 0.18 + lift;
+    const h = heights[i]*shaft.scale.y;
+    load.position.set(-h*Math.sin(shaft.rotation.z),0.18+h*Math.cos(shaft.rotation.z)+lift+0.86*(1-drop*drop),0);
+    load.rotation.z = shaft.rotation.z;
+  });
+  const yaw = (portrait ? 0.04 : 0.13) + 0.045*Math.sin(TAU*t/20);
+  const distance = portrait ? 25.0 : 17.0;
+  camera.fov = portrait ? 37.5 : 36;
+  camera.position.set(distance*Math.sin(yaw),portrait ? 13.8 : 6.75,distance*Math.cos(yaw));
+  camera.lookAt(0,portrait ? 4.15 : 3.85,0);
+}
+
+st.start(t => {
+  pose(t, st.isPortrait);
+  camera.updateProjectionMatrix();
+  world.renderToStage(st, { bgTop: "#AACDE9" });
+  const [text, subtext, captionText] = acts[Math.min(3, Math.floor(t / 5))];
+  drawMonumentType(st, {
+    text, subtext, x: st.safe.left, y: st.safe.top + 6,
+    size: st.isPortrait ? 96 : 84, subSize: st.isPortrait ? 34 : 30,
+    maxWidth: st.safe.w, color: "#14161C", subColor: "#30343B", alpha: 1,
+  });
+  drawPhysicalCaption(st, captionText, world.preset);
+});
+</script>
+</body>
+</html>

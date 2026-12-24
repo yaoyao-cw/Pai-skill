@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>04 · Three.js Commit City & Repo Launch — explainer-video</title>
+</head>
+<body>
+<script type="module">
+  import { ExplainerStage } from "../../runtime/stage.js";
+  import { TAU, clamp, lerp, spring, Easing, createRng, withAlpha, formatNumber } from "../../runtime/motion.js";
+  import { resolveScene, drawCutTransition, drawStyledCaptions, drawCinemaAtmosphere } from "../../runtime/cinema.js";
+  import { drawCard, drawWindowChrome } from "../../runtime/primitives.js";
+  import { createThreeStage, THREE } from "../../runtime/three-helpers.js";
+  import { bindRepoPayload } from "../../runtime/repo-payload.js";
+
+  const DURATION = 20;
+  const SCENES = [
+    { id: "erupt", start: 0.0, end: 5.0 },
+    { id: "drone", start: 5.0, end: 10.0 },
+    { id: "monolith", start: 10.0, end: 15.0 },
+    { id: "clone", start: 15.0, end: 20.0 },
+  ];
+
+  const CAPTIONS = [
+    { start: 0.4, end: 4.7, text: "Every commit builds momentum—watch 112 days erupt in real 3D." },
+    { start: 5.2, end: 9.7, text: "Fly low across pull requests, core benchmarks, and shipping streaks." },
+    { start: 10.2, end: 14.7, text: "Launch day hits—release v3.0 surges past thirty thousand GitHub stars." },
+    { start: 15.2, end: 19.6, text: "Clone the MIT repo and ship studio launch videos from terminal." },
+  ];
+
+  const EVENTS = [
+    { t: 0.25, sfx: "sub_hit" },
+    { t: 1.0, sfx: "whoosh" },
+    { t: 5.0, sfx: "whoosh" },
+    { t: 6.1, sfx: "ping" },
+    { t: 7.8, sfx: "ping" },
+    { t: 10.0, sfx: "riser" },
+    { t: 10.6, sfx: "impact" },
+    { t: 15.0, sfx: "sub_hit" },
+    { t: 16.0, sfx: "type_tick" },
+    { t: 17.4, sfx: "chime" },
+  ];
+
+  const stage = new ExplainerStage({
+    id: "github-3d-skyline",
+    title: "Turn Every Commit Into a 3D Open-Source Launch",
+    duration: DURATION,
+    fps: 30,
+    bg: "#060D14",
+    captions: CAPTIONS,
+    events: EVENTS,
+  });
+  stage.meta.narration = CAPTIONS.map((c) => c.text).join(" ");
+  stage.meta.bgm = "cyber_grid";
+
+  const getRepo = bindRepoPayload(stage, {
+    owner: "studio",
+    name: "explainer-video",
+    fullName: "studio/explainer-video",
+    stars: 30000,
+    language: "Three.js",
+    license: "MIT",
+    installCmd: "npx explainer render github-3d-skyline --aspect both",
+    cloneCmd: "git clone https://github.com/studio/explainer-video",
+    pills: ["★ 30,000 GitHub Stars", "v3.0 Release Ready", "$0 Cloud Render"],
+  });
+
+  const three = createThreeStage(stage, {
+    alpha: true,
+    fov: 38,
+    exposure: 1.26,
+    fog: { color: 0x060d14, density: 0.028 },
+    skyLight: 0xd1fae5,
+    groundLight: 0x060d14,
+    hemiIntensity: 0.98,
+    keyColor: 0xecfdf5,
+    keyIntensity: 2.15,
+    keyPos: [8, 14, 9],
+    rimColor: 0x10b981,
+    rimIntensity: 3.4,
+    rimPos: [-9, 5, -6],
+    fillColor: 0x34d399,
+    fillIntensity: 1.8,
+    fillPos: [9, 2, 6],
+  });
+
+  // Architectural base plinth + emerald cyber grid
+  const plinth = new THREE.Mesh(
+    new THREE.BoxGeometry(20.2, 0.26, 9.6),
+    new THREE.MeshStandardMaterial({ color: 0x081520, metalness: 0.62, roughness: 0.34 })
+  );
+  plinth.position.set(0, -0.14, 0);
+  three.scene.add(plinth);
+
+  const grid = new THREE.GridHelper(34, 34, 0x10b981, 0x0c2230);
+  grid.position.y = -0.01;
+  three.scene.add(grid);
+
+  // Build deterministic 16x7 Commit Skyscraper City
+  const WEEKS = 16;
+  const DAYS = 7;
+  const STEP = 1.12;
+  const rng = createRng(20261204);
+  const unitGeo = new THREE.BoxGeometry(0.84, 1.0, 0.84);
+  unitGeo.translate(0, 0.5, 0);
+  const capGeo = new THREE.PlaneGeometry(0.78, 0.78);
+  capGeo.rotateX(-Math.PI * 0.5);
+
+  const LEVEL_COLORS = [0x064e3b, 0x047857, 0x10b981, 0x34d399];
+  const CAP_COLORS = [0x059669, 0x10b981, 0x34d399, 0xa7f3d0];
+  const towers = [];
+  let heroTower = null;
+  let prTowerA = null;
+  let prTowerB = null;
+
+  for (let w = 0; w < WEEKS; w++) {
+    for (let d = 0; d < DAYS; d++) {
+      const momentum = 0.25 + (w / (WEEKS - 1)) * 0.75;
+      const r = rng() * momentum + rng() * 0.35;
+      let lvl = r > 0.78 ? 3 : r > 0.52 ? 2 : r > 0.26 ? 1 : 0;
+      let baseH = [0.22, 0.68, 1.32, 2.05][lvl] + rng() * 0.32;
+
+      const isHero = w === 13 && d === 3;
+      const isPrA = w === 7 && d === 2;
+      const isPrB = w === 10 && d === 4;
+      if (isHero) {
+        lvl = 3;
+        baseH = 1.58;
+      }
+      if (isPrA) {
+        lvl = 3;
+        baseH = 2.05;
+      }
+      if (isPrB) {
+        lvl = 3;
+        baseH = 2.38;
+      }
+
+      const mat = new THREE.MeshStandardMaterial({
+        color: LEVEL_COLORS[lvl],
+        emissive: LEVEL_COLORS[lvl],
+        emissiveIntensity: 0.24 + lvl * 0.12,
+        metalness: 0.48,
+        roughness: 0.24,
+      });
+      const mesh = new THREE.Mesh(unitGeo, mat);
+      const x = (w - (WEEKS - 1) * 0.5) * STEP;
+      const z = (d - (DAYS - 1) * 0.5) * STEP;
+      mesh.position.set(x, 0, z);
+      three.scene.add(mesh);
+
+      const capMat = new THREE.MeshBasicMaterial({ color: CAP_COLORS[lvl] });
+      const cap = new THREE.Mesh(capGeo, capMat);
+      cap.position.set(x, 0.02, z);
+      three.scene.add(cap);
+
+      const entry = { w, d, x, z, baseH, lvl, isHero, mesh, mat, cap, capMat, curH: baseH };
+      towers.push(entry);
+      if (isHero) heroTower = entry;
+      if (isPrA) prTowerA = entry;
+      if (isPrB) prTowerB = entry;
+    }
+  }
+
+  // Architectural Glowing Golden Crown atop the v3.0 Release Monolith
+  const heroCrownGroup = new THREE.Group();
+  const crownTier1 = new THREE.Mesh(
+    new THREE.BoxGeometry(0.94, 0.10, 0.94),
+    new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0 })
+  );
+  const crownTier2 = new THREE.Mesh(
+    new THREE.BoxGeometry(0.64, 0.14, 0.64),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0 })
+  );
+  crownTier2.position.y = 0.11;
+  const crownHalo = new THREE.Mesh(
+    new THREE.RingGeometry(0.56, 0.66, 4),
+    new THREE.MeshBasicMaterial({ color: 0xfef08a, side: THREE.DoubleSide, transparent: true, opacity: 0 })
+  );
+  crownHalo.rotation.x = -Math.PI * 0.5;
+  crownHalo.rotation.z = Math.PI * 0.25;
+  crownHalo.position.y = 0.24;
+  heroCrownGroup.add(crownTier1, crownTier2, crownHalo);
+  heroCrownGroup.position.set(heroTower.x, heroTower.baseH, heroTower.z);
+  three.scene.add(heroCrownGroup);
+
+  // Golden viral shockwave ring + warm gold point light for Act 2+
+  const goldRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.76, 0.98, 64),
+    new THREE.MeshBasicMaterial({ color: 0xfacc15, side: THREE.DoubleSide, transparent: true, opacity: 0 })
+  );
+  goldRing.rotation.x = -Math.PI * 0.5;
+  goldRing.position.set(heroTower.x, 0.04, heroTower.z);
+  three.scene.add(goldRing);
+
+  const goldLight = new THREE.PointLight(0xfacc15, 0, 15);
+  goldLight.position.set(heroTower.x, 4.4, heroTower.z);
+  three.scene.add(goldLight);
+
+  function drawSideConnector(ctx, anchorPt, elbowPt, targetPt, color, alpha) {
+    if (alpha <= 0.02) return;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2.2;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    ctx.moveTo(anchorPt.x, anchorPt.y);
+    ctx.lineTo(elbowPt.x, elbowPt.y);
+    ctx.lineTo(targetPt.x, targetPt.y);
+    ctx.stroke();
+
+    ctx.fillStyle = withAlpha(color, 0.28);
+    ctx.beginPath();
+    ctx.arc(anchorPt.x, anchorPt.y, 9, 0, TAU);
+    ctx.fill();
+
+    ctx.fillStyle = "#060D14";
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(anchorPt.x, anchorPt.y, 4.5, 0, TAU);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  stage.start((t) => {
+    const { ctx, W, H, isPortrait, safe } = stage;
+    const { index: act, localT, progress: p } = resolveScene(t, SCENES);
+
+    stage.wrapper.style.background = act >= 2
+      ? "radial-gradient(circle at 56% 34%, #132a22 0%, #060d14 60%, #03070b 100%)"
+      : "radial-gradient(circle at 48% 30%, #0a2622 0%, #060d14 62%, #03070b 100%)";
+
+    // Update 112 commit skyscrapers — gracefully capped golden v3.0 monolith so full glowing crown stays in frame!
+    const goldSurge = act === 2
+      ? spring(Math.max(0, localT - 0.3) * 1.35, { stiffness: 160, damping: 16 })
+      : act === 3
+      ? 1
+      : 0;
+    const HERO_SURGE_H = 4.25;
+
+    for (const tw of towers) {
+      const eruptDt = t - (tw.w * 0.13 + tw.d * 0.035 + 0.15);
+      const rise = act === 0 ? clamp(spring(eruptDt * 1.4, { stiffness: 170, damping: 15 }), 0.02, 1.12) : 1;
+      const breath = 1 + 0.035 * Math.sin(t * 2.8 + tw.w * 0.5 + tw.d);
+      let h = tw.baseH * rise * breath;
+
+      if (tw.isHero && goldSurge > 0.01) {
+        h = lerp(tw.baseH, HERO_SURGE_H, clamp(goldSurge, 0, 1.03));
+        tw.mat.color.setHex(0xfacc15);
+        tw.mat.emissive.setHex(0xf59e0b);
+        tw.mat.emissiveIntensity = 0.78;
+        tw.capMat.color.setHex(0xfef9c3);
+      } else if (tw.isHero) {
+        tw.mat.color.setHex(0x34d399);
+        tw.mat.emissive.setHex(0x34d399);
+        tw.mat.emissiveIntensity = 0.5;
+        tw.capMat.color.setHex(0xa7f3d0);
+      }
+
+      tw.curH = Math.max(0.04, h);
+      tw.mesh.scale.y = tw.curH;
+      tw.cap.position.y = tw.curH + 0.015;
+    }
+
+    // Update glowing golden monolith crown + shockwave ring
+    const crownOp = clamp(goldSurge, 0, 1);
+    heroCrownGroup.position.set(heroTower.x, heroTower.curH + 0.05, heroTower.z);
+    crownTier1.material.opacity = crownOp * 0.95;
+    crownTier2.material.opacity = crownOp * 0.98;
+    crownHalo.material.opacity = crownOp * (0.65 + 0.25 * Math.sin(t * 4.5));
+    crownHalo.rotation.z = Math.PI * 0.25 + t * 0.55;
+
+    if (act >= 2) {
+      const waveP = act === 2 ? (localT * 0.72) % 1 : (localT * 0.45) % 1;
+      goldRing.scale.setScalar(1 + waveP * 5.0);
+      goldRing.material.opacity = (1 - waveP) * 0.75 * crownOp;
+      goldLight.intensity = 4.4 * crownOp;
+      goldLight.position.y = heroTower.curH + 0.6;
+    } else {
+      goldRing.material.opacity = 0;
+      goldLight.intensity = 0;
+    }
+
+    // 4-Act 3D Camera Rig (calibrated for both 16:9 & 9:16 so golden crown & callouts never clip!)
+    const zPort = isPortrait ? 4.4 : 0;
+    if (act === 0) {
+      three.camera.position.set(lerp(-10.8, -5.6, Easing.easeOutCubic(p)), lerp(8.2, 6.2, p), 12.6 + zPort);
+      three.camera.lookAt(0, isPortrait ? 1.4 : 0.85, 0);
+    } else if (act === 1) {
+      if (isPortrait) {
+        const cx = lerp(-3.0, 2.2, Easing.easeInOutCubic(p));
+        three.camera.position.set(cx, 5.6, 12.4);
+        three.camera.lookAt(cx + 2.8, 1.35, -0.1);
+      } else {
+        const cx = lerp(-6.2, 2.2, Easing.easeInOutCubic(p));
+        three.camera.position.set(cx, 3.85, 7.6);
+        three.camera.lookAt(cx + 3.6, 1.25, -0.2);
+      }
+    } else if (act === 2) {
+      if (isPortrait) {
+        // Pull back & offset lookAt slightly right so golden tower sits left-of-center below top card, with right sky open for callout!
+        const ang = lerp(-0.42, 0.28, Easing.easeInOutCubic(p));
+        const rad = 16.2;
+        three.camera.position.set(heroTower.x + Math.sin(ang) * rad, 6.8, heroTower.z + Math.cos(ang) * rad);
+        three.camera.lookAt(heroTower.x + 1.15, 1.95, 0);
+      } else {
+        // Pull camera distance/elevation back so full glowing crown sits around y≈225 with clear side margin for callout!
+        const ang = lerp(-0.52, 0.34, Easing.easeInOutCubic(p));
+        const rad = 11.8;
+        three.camera.position.set(heroTower.x + Math.sin(ang) * rad, 5.5, heroTower.z + Math.cos(ang) * rad);
+        three.camera.lookAt(heroTower.x - 0.95, 2.05, 0);
+      }
+    } else {
+      const pull = Easing.easeOutCubic(clamp(localT / 1.3, 0, 1));
+      if (isPortrait) {
+        three.camera.position.set(lerp(4.0, 2.8, pull), lerp(6.8, 9.5, pull), lerp(16.2, 20.4, pull));
+        three.camera.lookAt(3.15, 2.75, 0);
+      } else {
+        three.camera.position.set(lerp(3.4, 0.8, pull), lerp(5.5, 7.2, pull), lerp(11.8, 15.0, pull));
+        three.camera.lookAt(1.1, 2.05, 0);
+      }
+    }
+
+    three.render();
+
+    // 2D Terminal HUD, 3D-Tracked PR Callouts & v3.0 Release Monolith Side Callout
+    const rp = getRepo();
+    if (act === 0) {
+      const enter = spring(localT * 1.45, { stiffness: 170, damping: 16 });
+      const chipY = isPortrait ? safe.top + 8 : safe.top + 4;
+      stage.drawChip(
+        rp.isCustom ? `${rp.fullName.toUpperCase()} · ${rp.language.toUpperCase()} SKYLINE` : "16×7 COMMIT MATRIX · THREE.JS SKYLINE",
+        W * 0.5,
+        chipY,
+        {
+          align: "center", bg: "rgba(16, 185, 129, 0.16)", border: "rgba(52, 211, 153, 0.52)",
+          color: "#34D399", dotColor: "#FACC15", size: isPortrait ? 19 : 18, alpha: clamp(localT * 2.5, 0, 1),
+        }
+      );
+      stage.drawText(rp.isCustom ? `${rp.name} — 3D Commit Skyline` : "Every Commit Builds A Skyline.", W * 0.5, chipY + 106 + 20 * (1 - enter), {
+        size: isPortrait ? 54 : 68, weight: 900, letterSpacing: -2, color: "#E2E8F0",
+        align: "center", maxWidth: safe.w - 24, alpha: clamp(localT * 2.1, 0, 1), role: "headline",
+      });
+    } else if (act === 1) {
+      const ptA = three.project(new THREE.Vector3(prTowerA.x, prTowerA.curH + 0.08, prTowerA.z));
+      const ptB = three.project(new THREE.Vector3(prTowerB.x, prTowerB.curH + 0.08, prTowerB.z));
+      const aAlpha = clamp((localT - 0.2) * 2.5, 0, 1);
+      const bAlpha = clamp((localT - 0.95) * 2.5, 0, 1);
+
+      if (isPortrait) {
+        const boxA = stage.drawChip("PR #412 · ZERO-DEP WEBGL CORE (+4,820)", W * 0.5, safe.top + 14, {
+          align: "center", bg: "rgba(6, 13, 20, 0.92)", border: "#34D399",
+          color: "#E2E8F0", dotColor: "#10B981", size: 18, weight: 800, alpha: aAlpha,
+        });
+        if (ptA.visible && ptA.x > 40 && ptA.x < W - 40) {
+          drawSideConnector(
+            ctx,
+            ptA,
+            { x: clamp(ptA.x, safe.left + 80, safe.right - 80), y: boxA.y + boxA.height + 34 },
+            { x: W * 0.5, y: boxA.y + boxA.height },
+            "#34D399",
+            aAlpha
+          );
+        }
+
+        const boxB = stage.drawChip("PR #508 · 60FPS HEADLESS AUDIO PIPE", W * 0.5, safe.top + 86, {
+          align: "center", bg: "rgba(6, 13, 20, 0.92)", border: "#FACC15",
+          color: "#E2E8F0", dotColor: "#FACC15", size: 18, weight: 800, alpha: bAlpha,
+        });
+        if (ptB.visible && ptB.x > 40 && ptB.x < W - 40) {
+          drawSideConnector(
+            ctx,
+            ptB,
+            { x: clamp(ptB.x, safe.left + 80, safe.right - 80), y: boxB.y + boxB.height + 44 },
+            { x: W * 0.5, y: boxB.y + boxB.height },
+            "#FACC15",
+            bAlpha
+          );
+        }
+      } else {
+        // Clean sky callout lanes above the commit towers on 16:9
+        const chipAX = clamp(ptA.x, safe.left + 260, W * 0.45);
+        const chipAY = safe.top + 22;
+        const boxA = stage.drawChip("PR #412 · ZERO-DEP WEBGL CORE (+4,820)", chipAX, chipAY, {
+          align: "center", bg: "rgba(6, 13, 20, 0.92)", border: "#34D399",
+          color: "#E2E8F0", dotColor: "#10B981", size: 18, weight: 800, alpha: aAlpha,
+        });
+        if (ptA.visible && ptA.x > 40 && ptA.x < W - 40) {
+          drawSideConnector(
+            ctx,
+            ptA,
+            { x: ptA.x, y: boxA.y + boxA.height + 36 },
+            { x: boxA.x + boxA.width * 0.5, y: boxA.y + boxA.height },
+            "#34D399",
+            aAlpha
+          );
+        }
+
+        const chipBX = clamp(ptB.x, W * 0.56, safe.right - 260);
+        const chipBY = safe.top + 96;
+        const boxB = stage.drawChip("PR #508 · 60FPS HEADLESS AUDIO PIPE", chipBX, chipBY, {
+          align: "center", bg: "rgba(6, 13, 20, 0.92)", border: "#FACC15",
+          color: "#E2E8F0", dotColor: "#FACC15", size: 18, weight: 800, alpha: bAlpha,
+        });
+        if (ptB.visible && ptB.x > 40 && ptB.x < W - 40) {
+          drawSideConnector(
+            ctx,
+            ptB,
+            { x: ptB.x, y: boxB.y + boxB.height + 36 },
+            { x: boxB.x + boxB.width * 0.5, y: boxB.y + boxB.height },
+            "#FACC15",
+            bAlpha
+          );
+        }
+      }
+    } else if (act === 2) {
+      // Viral Release Star Counter Card + Side-Anchored v3.0 Release Monolith Callout
+      const starP = Easing.easeOutQuart(clamp((localT - 0.3) / 3.0, 0, 1));
+      const targetStars = rp.isCustom && rp.stars > 0 ? rp.stars : 30000;
+      const stars = Math.round(lerp(0, targetStars, starP));
+      const cw = isPortrait ? safe.w - 16 : 516;
+      const ch = isPortrait ? 216 : 238;
+      const cx = isPortrait ? safe.left + 8 : safe.left + 20;
+      const cy = isPortrait ? safe.top + 6 : safe.top + 22;
+
+      drawCard(ctx, cx, cy, cw, ch, {
+        radius: 24, fill: "rgba(6, 13, 20, 0.90)", stroke: "rgba(250, 204, 21, 0.68)",
+        shadowBlur: 34, shadowColor: "rgba(250, 204, 21, 0.22)", accentTop: "#FACC15",
+      });
+      stage.drawText(rp.isCustom ? `${rp.fullName.toUpperCase()} · GITHUB MOMENTUM` : "v3.0 VIRAL RELEASE · #1 GITHUB TRENDING", cx + 28, cy + 44, {
+        size: isPortrait ? 17 : 18, weight: 800, letterSpacing: 0.8, color: "#34D399", maxWidth: cw - 56,
+      });
+      stage.drawText(`★ ${formatNumber(stars)}`, cx + 28, cy + (isPortrait ? 132 : 138), {
+        size: isPortrait ? 66 : 74, weight: 900, letterSpacing: -2, color: "#FACC15", maxWidth: cw - 56,
+      });
+      stage.drawText(rp.isCustom ? rp.tagline : "Peak release surge · 100% MIT open source", cx + 28, cy + (isPortrait ? 186 : 194), {
+        size: isPortrait ? 19 : 20, weight: 600, color: "#E2E8F0", maxWidth: cw - 56,
+      });
+
+      // Anchor connector strictly to the RIGHT face of the golden tower near its crown, placing pill cleanly to the side!
+      const monoSide = three.project(
+        new THREE.Vector3(heroTower.x + 0.48, heroTower.curH - 0.22, heroTower.z)
+      );
+      const pillAlpha = clamp((localT - 0.55) * 2.2, 0, 1);
+
+      if (monoSide.visible) {
+        if (isPortrait) {
+          const pillLabel = "v3.0 RELEASE MONOLITH";
+          const pillX = clamp(monoSide.x + 92, W * 0.46, safe.right - 310);
+          const pillY = clamp(monoSide.y - 22, cy + ch + 58, H * 0.52);
+          const box = stage.drawChip(pillLabel, pillX, pillY, {
+            align: "left", bg: "rgba(6, 13, 20, 0.94)", border: "#FACC15",
+            color: "#FACC15", dotColor: "#34D399", size: 17, weight: 800, alpha: pillAlpha,
+          });
+          drawSideConnector(
+            ctx,
+            monoSide,
+            { x: monoSide.x + 38, y: monoSide.y },
+            { x: box.x, y: box.y + box.height * 0.5 },
+            "#FACC15",
+            pillAlpha
+          );
+        } else {
+          const pillLabel = "v3.0 RELEASE MONOLITH · PEAK SURGE";
+          const pillX = clamp(monoSide.x + 108, W * 0.62, safe.right - 430);
+          const pillY = clamp(monoSide.y - 22, safe.top + 88, H * 0.42);
+          const box = stage.drawChip(pillLabel, pillX, pillY, {
+            align: "left", bg: "rgba(6, 13, 20, 0.94)", border: "#FACC15",
+            color: "#FACC15", dotColor: "#34D399", size: 18, weight: 800, alpha: pillAlpha,
+          });
+          drawSideConnector(
+            ctx,
+            monoSide,
+            { x: monoSide.x + 48, y: monoSide.y },
+            { x: box.x, y: box.y + box.height * 0.5 },
+            "#FACC15",
+            pillAlpha
+          );
+        }
+      }
+    } else {
+      // Act 3: git clone open-source launch hero lockup
+      const reveal = Easing.easeOutCubic(clamp(localT / 0.85, 0, 1));
+      const topY = isPortrait ? safe.top + 8 : 62;
+      stage.drawChip("OPEN SOURCE LAUNCH ENGINE · MIT LICENSE", W * 0.5, topY, {
+        align: "center", bg: "rgba(16, 185, 129, 0.18)", border: "#10B981",
+        color: "#34D399", dotColor: "#FACC15", size: isPortrait ? 19 : 18, alpha: reveal,
+      });
+      stage.drawText(rp.isCustom ? `Ship With ${rp.fullName}.` : "Clone. Prompt. Ship Your Launch.", W * 0.5, topY + 96, {
+        size: isPortrait ? 52 : 62, weight: 900, letterSpacing: -1.8, color: "#E2E8F0",
+        align: "center", maxWidth: safe.w - 24, alpha: reveal, role: "headline",
+      });
+
+      const winW = isPortrait ? safe.w - 16 : 940;
+      const winH = isPortrait ? 194 : 178;
+      const winX = W * 0.5 - winW * 0.5;
+      const winY = topY + 134;
+      const chrome = drawWindowChrome(ctx, stage, winX, winY, winW, winH, {
+        title: rp.isCustom ? `zsh — ${rp.fullName}` : "zsh — github-launch", dark: true, radius: 20, alpha: reveal, accent: "#10B981",
+      });
+
+      const cmd1 = `$ ${rp.isCustom ? rp.cloneCmd : "git clone https://github.com/studio/explainer-video"}`;
+      const cmd2 = `$ ${rp.isCustom ? rp.installCmd : "npx explainer render github-3d-skyline --aspect both"}`;
+      stage.drawText(cmd1, chrome.contentX, chrome.contentY + 26, {
+        size: isPortrait ? 21 : 24, weight: 700, family: "ui-monospace, Menlo, monospace",
+        color: "#34D399", maxWidth: chrome.contentW, alpha: reveal,
+      });
+      stage.drawText(cmd2, chrome.contentX, chrome.contentY + 76, {
+        size: isPortrait ? 21 : 24, weight: 700, family: "ui-monospace, Menlo, monospace",
+        color: "#FACC15", maxWidth: chrome.contentW, alpha: reveal,
+      });
+
+      const pills = rp.isCustom ? rp.pills : ["★ 30,000 GitHub Stars", "v3.0 Release Ready", "$0 Cloud Render"];
+      const pillY = winY + winH + 22;
+      if (isPortrait) {
+        pills.forEach((pl, idx) => {
+          stage.drawChip(pl, W * 0.5, pillY + idx * 54, {
+            align: "center", bg: "rgba(6, 13, 20, 0.88)", border: "rgba(52, 211, 153, 0.48)",
+            color: "#E2E8F0", dotColor: idx === 0 ? "#FACC15" : "#10B981", size: 19, alpha: reveal,
+          });
+        });
+      } else {
+        pills.forEach((pl, idx) => {
+          stage.drawChip(pl, W * 0.5 + (idx - 1) * 305, pillY, {
+            align: "center", bg: "rgba(6, 13, 20, 0.88)", border: "rgba(52, 211, 153, 0.48)",
+            color: "#E2E8F0", dotColor: idx === 0 ? "#FACC15" : "#10B981", size: 18, alpha: reveal,
+          });
+        });
+      }
+    }
+
+    drawCinemaAtmosphere(stage, t, { vignette: 0.36, lightLeak: act === 2 ? 0.25 : 0.08 });
+    drawStyledCaptions(stage, t, CAPTIONS, "terminal_cli", { bg: "rgba(6, 13, 20, 0.92)", accent: "#10B981", color: "#34D399" });
+    drawCutTransition(stage, t, [5.0, 10.0, 15.0], "flash", { color: "#34D399", window: 0.18 });
+  });
+</script>
+</body>
+</html>

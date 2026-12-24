@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Local project · Explainer Video</title>
+<link rel="stylesheet" href="studio.css?v=6"></head>
+<body>
+<header><nav>
+<a href="../index.html" class="brand"><span>▶</span> Explainer Video</a>
+<div class="navlinks"><a href="../index.html#videos">视频模板</a><a href="../index.html#thumbnails">缩略图库</a></div>
+<button id="new" class="gold">＋ 新主题</button></nav></header>
+<main>
+<section id="startProject">
+<span class="kicker">LOCAL PROJECT</span>
+<h1>打开本机封面工程</h1>
+<p>选择之前保存的 JSON 工程，继续排版和导出。文件只在本机读取。</p>
+<div class="buttons"><button class="gold" id="importProject">选择工程文件</button><select id="resume" aria-label="继续本机暂存" hidden><option value="">继续本机暂存…</option></select></div>
+</section>
+<section id="studio" hidden>
+<div class="row intro"><div><span class="kicker" id="serial">THUMBNAIL STUDIO</span><h1 id="heading">封面工作室</h1></div>
+<div class="buttons actions"><span id="saved" role="status"></span><button id="open">打开工程</button><button id="save">保存工程</button><button id="svg">分层 SVG</button><button class="gold" id="jpg">导出 JPG</button><input type="file" id="projectFile" accept=".json" hidden></div></div>
+<div class="desk">
+<section class="viewer">
+<div class="row"><div id="format" class="switch"><button>16:9</button><button>9:16</button></div><div class="switch" id="mode"><button>画布</button><button>首页</button><button>手机</button><button>小图</button></div></div>
+<div id="stage"><div id="card"><div id="poster"><img alt="当前封面" id="preview"><span id="duration">2:10</span></div><div id="feed"><b>▶</b><div><strong id="title"></strong><span>Explainer Video</span></div>⋮</div></div></div>
+<div id="noMedia" hidden><h2>选一张与你的主题有关的画面</h2><p>可以用自己的照片、无字插画，或从视频里选一帧。</p><div class="buttons"><button id="addMedia" class="gold">导入图片或视频</button><button id="getPrompt">获取无字底图提示词</button></div></div>
+<div id="tray">
+<button id="reference"><img alt="原版封面"><span>查看原图</span></button>
+<div id="candidates"></div>
+</div>
+<dialog id="compare" aria-label="原版封面">
+<img alt="原版缩略图" id="fullRef">
+<div class="row"><div><h2 id="refHeading"></h2><p>这张 AI 示例已合并图文。编辑时可用内置素材或自己的画面重新排版。</p></div>
+<div class="buttons"><a id="original" class="button" download>下载原图</a><button id="return" class="gold">返回设计</button></div></div>
+</dialog>
+<details><summary>模拟推荐页的标题与时长</summary><div class="row"><input id="feedTitle" maxlength="180" aria-label="预览标题"><input id="time" maxlength="8" aria-label="预览时长"></div><p>仅供预览，标题与时长不会印在封面上。</p></details>
+</section>
+<aside>
+<div id="inspector" class="switch"><button>版式</button><button>文案</button><button>素材</button></div>
+<div class="fieldRow">
+<div class="row"><h2>封面大字</h2><button id="moreHooks" class="sub">5 句备选</button><button id="silent" class="sub">无字版</button></div>
+<input id="hook" aria-label="编辑封面大字" maxlength="80" placeholder="无字 · 键入文字即可恢复">
+</div>
+<section id="wordPanel" hidden><div id="hooks"></div>
+<p id="source"></p>
+</section>
+<section id="stylePanel"><div class="row"><h2 id="layoutTitle">推荐构图</h2><label class="swatch">强调色 <input type="color" id="tint" aria-label="强调色"></label></div>
+<div class="row layoutTools"><label><input type="checkbox" id="pin"> 固定当前素材</label><button id="allLayouts" class="sub" aria-controls="layouts" aria-expanded="false">全部 12 款</button></div>
+<div id="layouts"></div>
+</section>
+<section id="mediaPanel" hidden><div class="row"><h2>画面素材</h2><button id="upload" class="sub">＋ 从本机导入</button></div>
+<p class="material-info" id="materialInfo"></p>
+<div class="switch" id="comic" hidden><button>漫画分栏</button><button>整图</button></div><div id="materials" class="buttons"></div>
+<p id="materialOrigin" aria-live="polite"></p>
+<label hidden><input type="checkbox" id="protect"> 大字与截图分开放置</label>
+<p class="local-note">可导入 JPG、PNG、WebP，或从视频截取一帧。文件只在本机处理，选好后用于 A/B/C 三版。</p>
+<input type="file" id="file" accept="video/*,image/jpeg,image/png,image/webp" hidden>
+<div id="videoPanel" hidden><video id="video" controls muted playsinline></video><button id="capture">使用当前帧</button></div>
+<details id="framing"><summary>调整主体大小和位置</summary>
+<label>缩放<input type="range" id="zoom" min="1" max="3" step=".01"></label>
+<label>左右<input type="range" id="pan" min="0" max="100"></label>
+<label>上下<input type="range" id="focus" min="0" max="100"></label></details>
+<details id="ai"><summary>精绘模式 · 生成无字底图提示词</summary><textarea readonly id="prompt" rows="6" aria-label="精绘提示词"></textarea><p>把提示词交给你的生图工具，再导入无字图。这里不会联网或扣费。</p><button id="copy">复制提示词</button></details>
+</section>
+</aside>
+</div></section>
+</main>
+<dialog id="brief"><form id="start"><span class="kicker">NEW PROJECT</span><h1>制作新主题</h1>
+<label>视频主题或标题<input id="topic" required maxlength="120" placeholder="How battery life went from 6 to 18 hours"></label>
+<label>片中证据或关键动作<textarea id="evidence" maxlength="600" rows="3" placeholder="写下片中真实出现的数字、变化或场景"></textarea></label>
+<label class="reuse"><input id="reuse" type="checkbox">沿用当前封面的构图和强调色</label><p>先用本地规则生成 5 句草案和 3 种构图。可导入画面，或请 Skill 根据脚本精修。当前工程可先保存。</p>
+<div class="row"><button type="button" id="cancel">取消</button><button class="gold">开始设计 →</button></div></form></dialog>
+<div role="status" id="toast" hidden></div>
+<script>globalThis.ThumbFrames={}</script><script src="cases.js?v=6"></script><script src="recipes.js?v=6"></script><script src="engine.js?v=8"></script><script src="app.js?v=8"></script>
+</body></html>

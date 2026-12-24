@@ -1,0 +1,54 @@
+{
+  "id": "polity-year-morph",
+  "station": "05-finance-maps",
+  "stationTitleEn": "Business, Money & Global Maps",
+  "stationTitleZh": "商业拆解、财富逻辑与全球地图",
+  "order": 69,
+  "titleEn": "Year-by-Year Political Atlas",
+  "titleZh": "版图逐年变形地图",
+  "taglineEn": "Follow a moving frontier one year at a time, from the whole continent down to a single strait.",
+  "taglineZh": "年份逐格跳动，疆界沿海岸推进，圆形放大图追踪关键海峡与城市。",
+  "palette": [
+    "#151516",
+    "#535355",
+    "#61F345",
+    "#198DE4",
+    "#38D7F5",
+    "#F73E85",
+    "#F29A24",
+    "#E02134"
+  ],
+  "bgm": "docu_drone",
+  "demoTitleEn": "The Early Caliphates, 632–721 CE",
+  "demoTitleZh": "早期哈里发国家的版图变迁，公元 632 至 721 年",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js orthographic camera",
+    "Canvas 2D coastline clipping",
+    "Geographic border interpolation",
+    "Synchronized circular detail map"
+  ],
+  "bestForEn": [
+    "Political geography",
+    "Historical border changes",
+    "Regional diffusion maps"
+  ],
+  "bestForZh": [
+    "政治地理",
+    "历代疆域变迁",
+    "区域传播地图"
+  ],
+  "benchmarkChannel": {
+    "name": "Ollie Bye",
+    "handle": "@OllieBye",
+    "url": "https://www.youtube.com/@OllieBye",
+    "subscribers": 377000,
+    "subscribersDisplay": "377K",
+    "referenceVideo": "https://www.youtube.com/watch?v=eUpJ4yVCNrI",
+    "referenceTitle": "The Spread of Writing: Every Year"
+  }
+}

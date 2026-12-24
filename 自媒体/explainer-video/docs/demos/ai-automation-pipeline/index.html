@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Compound Motion · AI Automation Pipeline</title>
+  <script type="importmap">{"imports":{"three":"../../vendor/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+  import * as THREE from 'three';
+  import { RoomEnvironment } from '../../vendor/jsm/environments/RoomEnvironment.js';
+  import { RoundedBoxGeometry } from '../../vendor/jsm/geometries/RoundedBoxGeometry.js';
+  import { ExplainerStage } from '../../runtime/stage.js';
+  import { createPhysicalWorld, PhysicalMaterials, drawMonumentType } from '../../runtime/physical-world.js';
+  import { TAU, lerp, smoothstep, noise2D, createRng } from '../../runtime/motion.js';
+
+  const stage = new ExplainerStage({
+    id: 'ai-automation-pipeline', title: 'Compound Motion', duration: 20, fps: 30, bg: '#F2EFE9',
+    events: [{ t: 1.3, sfx: 'click' }, { t: 5, sfx: 'data_tick' }, { t: 10, sfx: 'chime' }, { t: 15, sfx: 'stamp' }],
+  });
+  stage.meta.bgm = 'editorial_pulse';
+  stage.meta.narration = 'One marble falls. Three rings sort the feed. At the prism, a single file becomes a stream. Build the machine once. Let the loop compound.';
+  const world = createPhysicalWorld('sunlit-concrete', { fov: 32, shadowSpan: 8, floorColor: '#D5CAB9' });
+  const { scene, camera } = world;
+  // Softboxes and dark studio returns give the polished surfaces reflected edges.
+  const studio = new RoomEnvironment();
+  const pmrem = new THREE.PMREMGenerator(world.renderer);
+  scene.environment.dispose();
+  scene.environment = pmrem.fromScene(studio, 0.025).texture;
+  scene.environmentIntensity = 0.84;
+  studio.dispose();
+  pmrem.dispose();
+  scene.background = new THREE.Color(world.preset.fogColor);
+  scene.fog.density = 0.017;
+  world.sun.position.set(-8, 8, -2.5);
+  world.hemi.intensity = 0.52;
+  const V = (x, y, z) => new THREE.Vector3(x, y, z);
+  const brass = PhysicalMaterials.brushedMetal('#D97706', 0.9, 0.27);
+  const paleBrass = PhysicalMaterials.brushedMetal('#F2D284', 0.83, 0.23);
+  const steel = PhysicalMaterials.brushedMetal('#1E293B', 0.76, 0.28);
+  const enamel = PhysicalMaterials.matteCeramic('#164E9E');
+  const slate = PhysicalMaterials.stone('#30363B');
+  const gold = PhysicalMaterials.brushedMetal('#F5BC38', 0.92, 0.15);
+  const bearing = PhysicalMaterials.brushedMetal('#252B30');
+
+  function part(geo, mat, x, y, z, parent = scene) {
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = mesh.receiveShadow = true;
+    parent.add(mesh);
+    return mesh;
+  }
+
+  function strut(a, b, radius, mat, parent = scene) {
+    const axis = b.clone().sub(a);
+    const mid = a.clone().lerp(b, 0.5);
+    const mesh = part(new THREE.CylinderGeometry(radius, radius, axis.length(), 24), mat, mid.x, mid.y, mid.z, parent);
+    mesh.quaternion.setFromUnitVectors(V(0, 1, 0), axis.normalize());
+    return mesh;
+  }
+
+  // Cross-cut travertine. Long mineral beds and the open pores have different scales.
+  function travertine() {
+    const c = document.createElement('canvas');
+    c.width = 1024; c.height = 256;
+    const g = c.getContext('2d');
+    const pixels = g.createImageData(c.width, c.height);
+    const rng = createRng(372);
+    for (let y = 0; y < c.height; y++) {
+      for (let x = 0; x < c.width; x++) {
+        const drift = noise2D(x / 185, y / 94, 77) * 16;
+        const band = noise2D(x / 103, (y + drift) / 3, 12);
+        const grain = 12 * band + 8 * noise2D(x / 33, y / 22, 32) + 5 * rng();
+        const i = 4 * (y * c.width + x);
+        pixels.data.set([212 + grain, 192 + grain, 159 + grain, 255], i);
+      }
+    }
+    g.putImageData(pixels, 0, 0);
+    for (let i = 0; i < 1900; i++) {
+      g.fillStyle = 'rgba(91,71,48,0.29)';
+      g.beginPath();
+      g.ellipse(rng() * c.width, rng() * c.height, 0.4 + rng() ** 3 * 4, 0.3 + rng() * 0.75, 0, 0, TAU);
+      g.fill();
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
+    return new THREE.MeshStandardMaterial({ map: tex, roughness: 0.74, bumpMap: tex, bumpScale: 0.035 });
+  }
+
+  function contactShadow(x, y, z, width, depth, opacity) {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 128;
+    const g = canvas.getContext('2d');
+    const fade = g.createRadialGradient(64,64,0,64,64,64);
+    fade.addColorStop(0,'#27221E');
+    fade.addColorStop(0.59,'rgba(39,34,30,0.86)');
+    fade.addColorStop(0.87,'rgba(39,34,30,0.13)');
+    fade.addColorStop(1,'rgba(39,34,30,0)');
+    g.fillStyle = fade; g.fillRect(0,0,128,128);
+    const mat = new THREE.MeshBasicMaterial({ map:new THREE.CanvasTexture(canvas), transparent:true, depthWrite:false, opacity });
+    const shadow = new THREE.Mesh(new THREE.PlaneGeometry(width,depth), mat);
+    shadow.position.set(x,y,z); shadow.rotation.x = -Math.PI/2;
+    scene.add(shadow);
+  }
+  contactShadow(0, 0.006, 0, 13.9, 4.75, 0.35);
+
+  // The workshop window leaves broad bands of sun on the limewashed wall behind the bench.
+  const plaster = new THREE.Mesh(new THREE.PlaneGeometry(90,35), PhysicalMaterials.stone('#C9BFAF'));
+  plaster.position.set(0,17.49,-7.8);
+  plaster.receiveShadow = true;
+  scene.add(plaster);
+  const pane = document.createElement('canvas');
+  pane.width = pane.height = 256;
+  const pg = pane.getContext('2d');
+  pg.fillStyle = '#000'; pg.fillRect(0,0,256,256);
+  pg.filter = 'blur(2px)'; pg.fillStyle = '#FFF';
+  pg.fillRect(36,25,84,196); pg.fillRect(129,25,84,196);
+  const daylight = new THREE.SpotLight(0xFFF1D9, 830, 36, 0.52, 0.40);
+  daylight.position.set(-6.5,8.7,2.8);
+  daylight.target.position.set(1.4,1.5,-6.9);
+  daylight.map = new THREE.CanvasTexture(pane);
+  daylight.castShadow = true;
+  daylight.shadow.mapSize.set(1024,1024); daylight.shadow.bias = -0.0004;
+  scene.add(daylight, daylight.target);
+
+  const stone = travertine();
+  part(new RoundedBoxGeometry(10.8, 0.48, 2.56, 3, 0.085), stone, 0, 0.49, 0);
+  part(new RoundedBoxGeometry(9.94, 0.26, 2.02, 2, 0.035), PhysicalMaterials.stone('#A49A86'), 0, 0.13, 0);
+
+  const wheelX = 3.28, wheelY = 2.19, rim = 1.18, slope = -0.16;
+  const tangent = Math.PI / 2 + Math.atan(slope);
+  const entryX = wheelX + rim * Math.cos(tangent);
+  const entryY = wheelY + rim * Math.sin(tangent);
+  const runY = x => entryY + slope * (x - entryX);
+  const startX = -4.86, prismX = 0.62;
+  for (const z of [-0.12, 0.12]) {
+    strut(V(startX, runY(startX) - 0.14, z), V(entryX, entryY - 0.14, z), 0.047, steel);
+  }
+  // Flared cast-iron trestles with a through-hole in the web and a milled saddle at the crown.
+  function trestle(x, top, z) {
+    const height = top - 0.73;
+    const web = new THREE.Shape();
+    web.moveTo(-0.36, 0); web.lineTo(0.36, 0); web.lineTo(0.36, 0.09);
+    web.quadraticCurveTo(0.17, height * 0.4, 0.11, height);
+    web.lineTo(-0.11, height); web.quadraticCurveTo(-0.17, height * 0.4, -0.36, 0.09); web.closePath();
+    const slot = new THREE.Path();
+    slot.absellipse(0, height * 0.44, 0.066, height * 0.315, 0, TAU, true);
+    web.holes.push(slot);
+    const casting = new THREE.ExtrudeGeometry(web, { depth: 0.14, bevelSize: 0.024, bevelThickness: 0.024, bevelSegments: 3 });
+    part(casting, steel, x, 0.73, z - 0.07);
+    strut(V(x,top,z-0.16), V(x,top,0.18), 0.095, brass);
+  }
+  trestle(-4.62, runY(-4.62) - 0.22, -0.12);
+  trestle(2.47, runY(2.47) - 0.22, -0.12);
+  trestle(prismX, runY(prismX) - 0.75, -0.2);
+
+  // Three brass races share the rail's axis. The blue index sector makes their rotation legible.
+  const rings = [-3.46, -2.16, -0.86].map((x, i) => {
+    const axle = new THREE.Group();
+    axle.position.set(x, runY(x), 0);
+    axle.rotation.z = Math.atan(slope);
+    scene.add(axle);
+    const race = new THREE.Group();
+    axle.add(race);
+    const r = 0.76 - 0.055 * i;
+    trestle(x, runY(x) - r - 0.18, -0.08);
+    part(new THREE.TorusGeometry(r, 0.105, 16, 96), brass, 0, 0, 0, race).rotation.y = Math.PI / 2;
+    part(new THREE.TorusGeometry(r, 0.033, 12, 96), paleBrass, -0.096, 0, 0, race).rotation.y = Math.PI / 2;
+    part(new THREE.TorusGeometry(r, 0.11, 16, 32, 0.87), enamel, 0, 0, 0, race).rotation.y = Math.PI / 2;
+    return race;
+  });
+
+  const prismShape = new THREE.Shape();
+  prismShape.moveTo(-0.69, -0.51); prismShape.lineTo(0.69, -0.51); prismShape.lineTo(-0.08, 0.85); prismShape.closePath();
+  const prismGeo = new THREE.ExtrudeGeometry(prismShape, { depth: 1.06, bevelEnabled: true, bevelSegments: 3, bevelThickness: 0.032, bevelSize: 0.032 });
+  prismGeo.translate(0, 0, -0.53);
+  const glass = PhysicalMaterials.glass('#D0E8F6', 1);
+  glass.transmission = 0.94; glass.ior = 1.56; glass.roughness = 0.04;
+  part(prismGeo, glass, prismX, runY(prismX), 0);
+  part(new RoundedBoxGeometry(1.55, 0.15, 1.22, 2, 0.045), enamel, prismX, runY(prismX) - 0.61, 0);
+
+  // One open casting, with swept spokes joining the hub to the machined outer race.
+  const wheel = new THREE.Group();
+  wheel.position.set(wheelX, wheelY, 0);
+  scene.add(wheel);
+  const casting = new THREE.Shape();
+  casting.absarc(0, 0, 1.17, 0, TAU, false);
+  for (let i = 0; i < 6; i++) {
+    const a = i * TAU / 6;
+    const hole = new THREE.Path();
+    const xy = (r, offset) => [r * Math.cos(a + offset), r * Math.sin(a + offset)];
+    hole.moveTo(...xy(0.36, 0.09));
+    hole.bezierCurveTo(...xy(0.55, 0.22), ...xy(0.84, 0.33), ...xy(0.99, 0.33));
+    hole.absarc(0, 0, 0.99, a + 0.33, a + 1.03, false);
+    hole.bezierCurveTo(...xy(0.77, 0.97), ...xy(0.49, 0.86), ...xy(0.36, 0.74));
+    hole.absarc(0, 0, 0.36, a + 0.74, a + 0.09, true);
+    casting.holes.push(hole);
+  }
+  const wheelGeo = new THREE.ExtrudeGeometry(casting, { depth: 0.21, curveSegments: 36, bevelSegments: 3, bevelSize: 0.022, bevelThickness: 0.025 });
+  part(wheelGeo, brass, 0, 0, -0.33, wheel);
+  part(new THREE.TorusGeometry(1.105, 0.036, 12, 96), paleBrass, 0, 0, -0.075, wheel);
+  const hubGeo = new THREE.CylinderGeometry(0.28, 0.28, 0.39, 64);
+  part(hubGeo, enamel, 0, 0, -0.15, wheel).rotation.x = Math.PI / 2;
+  strut(V(wheelX, wheelY, -0.91), V(wheelX, wheelY, 0.13), 0.11, bearing);
+  trestle(wheelX, wheelY, -0.78);
+  // Radial drive pins sit inside the bead path. The offset leaves the gold visible against the casting.
+  const pins = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.064, 0.064, 0.30, 24), steel, 21);
+  const pin = new THREE.Object3D();
+  for (let i = 0; i < pins.count; i++) {
+    const a = TAU * i / pins.count;
+    pin.position.set(1.03 * Math.cos(a), 1.03 * Math.sin(a), -0.02);
+    pin.rotation.x = Math.PI / 2;
+    pin.updateMatrix(); pins.setMatrixAt(i, pin.matrix);
+  }
+  pins.castShadow = pins.receiveShadow = true;
+  wheel.add(pins);
+
+  const sphereGeo = new THREE.SphereGeometry(1, 40, 28);
+  const die = new THREE.Object3D();
+  function marbles(count, mat) {
+    const mesh = new THREE.InstancedMesh(sphereGeo, mat, count);
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.frustumCulled = false;
+    scene.add(mesh);
+    return mesh;
+  }
+  const input = marbles(4, slate), output = marbles(21, gold);
+  const spacing = Math.hypot(1, slope);
+  const straight = (entryX - prismX) * spacing;
+  const arc = rim * (tangent + Math.PI / 2);
+  const tail = 1.52;
+  const pathLength = straight + arc + tail;
+  const cup = new THREE.LatheGeometry([[0.1, 0], [0.13, 0], [0.34, 0.25], [0.34, 0.29], [0.3, 0.29], [0.09, 0.08]].map(([r, y]) => new THREE.Vector2(r, y)), 64);
+  part(cup, bearing, wheelX - tail, 0.73, 0);
+  for (const z of [-0.09,0.09]) {
+    strut(V(wheelX,wheelY-rim-0.09,z), V(wheelX-tail+0.22,wheelY-rim-0.17,z), 0.035, steel);
+  }
+  function setBall(mesh, i, x, y, r, spin) {
+    die.position.set(x, y, 0); die.scale.setScalar(r); die.rotation.z = -spin; die.updateMatrix();
+    mesh.setMatrixAt(i, die.matrix);
+  }
+
+  stage.start((t, st) => {
+    const travel = 1.1 * t + 0.055 * t * t;
+    rings.forEach((ring, i) => { ring.rotation.x = i * 1.92 + travel * (0.52 + 0.12 * i); });
+    wheel.rotation.z = -travel / rim;
+    for (let i = 0; i < input.count; i++) {
+      const x = startX + ((0.45 * t + (i + 0.28) * (prismX - startX) / input.count) % (prismX - startX));
+      setBall(input, i, x, runY(x), 0.173, x / 0.173);
+    }
+    for (let i = 0; i < output.count; i++) {
+      const s = (travel + i * pathLength / output.count) % pathLength;
+      let x, y, shrink = 1;
+      if (s < straight) {
+        x = prismX + s / spacing; y = runY(x);
+      } else if (s < straight + arc) {
+        const angle = tangent - (s - straight) / rim;
+        x = wheelX + rim * Math.cos(angle); y = wheelY + rim * Math.sin(angle);
+      } else {
+        const p = (s - straight - arc) / tail;
+        x = wheelX - tail * p;
+        y = wheelY - rim - 0.13 * p * p;
+        shrink = 1 - smoothstep(0.83, 1, p);
+      }
+      setBall(output, i, x, y, 0.117 * shrink, s / 0.117);
+    }
+    input.instanceMatrix.needsUpdate = output.instanceMatrix.needsUpdate = true;
+
+    const p = st.isPortrait, act = Math.min(3, Math.floor(t / 5));
+    const u = (t - 5 * act) / 5;
+    // A shallow arc keeps all three stages in view. Sight along the rail in portrait
+    // to trade some projected width for depth without hiding the output wheel.
+    const arcProgress=smoothstep(0,20,t);
+    const azimuth=p ? lerp(0.72,0.88,arcProgress) : lerp(-0.48,-0.28,arcProgress);
+    const elevation=p ? 0.39 : lerp(0.20,0.255,arcProgress);
+    const distance=(p ? 29.8 : 16.0)*0.68;
+    const focus=V(p ? 0.65 : -0.46,p ? 2.7 : 2.25,0.1);
+    const horizontal=distance*Math.cos(elevation);
+    camera.position.set(focus.x+horizontal*Math.sin(azimuth),focus.y+distance*Math.sin(elevation),
+      focus.z+horizontal*Math.cos(azimuth));
+    camera.lookAt(focus);
+    camera.fov=p ? 39 : 33;
+    camera.updateProjectionMatrix();
+    world.renderToStage({ ctx: st.ctx, width: st.W, height: st.H });
+
+    if (act === 2) return;
+    const text = ['One input.', 'Sort.', '', '80×'][act];
+    const alpha = (act ? smoothstep(0, 0.04, u) : 1) * (act < 3 ? 1 - smoothstep(0.74, 0.96, u) : 1);
+    drawMonumentType(st, {
+      text, subtext: act === 3 ? 'Build the machine once. Let the loop compound.' : '',
+      align: p ? "left" : "right", x: p ? st.safe.left + 12 : st.safe.right - 12, y: st.safe.top + 12,
+      size: act === 3 ? (p ? 174 : 115) : (p ? 124 : 100),
+      subSize: p ? 32 : 28, maxWidth: st.safe.w * (p ? 0.96 : 0.47), color: '#18181B', subColor: '#272324', alpha,
+    });
+  });
+</script>
+</body>
+</html>

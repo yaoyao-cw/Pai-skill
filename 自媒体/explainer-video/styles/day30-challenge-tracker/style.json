@@ -1,0 +1,42 @@
+{
+  "id": "day30-challenge-tracker",
+  "station": "02-viral-shorts",
+  "stationTitleEn": "Viral Shorts & Countdowns",
+  "stationTitleZh": "爆款短视频与盘点打榜",
+  "order": 17,
+  "titleEn": "30-Day Experiment Scoreboard",
+  "titleZh": "30 天副业挑战实测榜",
+  "taglineEn": "A printmaker's order log stamps every sale and every quiet day.",
+  "taglineZh": "看版画工作室逐日盖章，把每次开单和零单都记进挑战日历。",
+  "palette": [
+    "#F2EFE9",
+    "#DDD7CC",
+    "#D97706",
+    "#059669",
+    "#18181B"
+  ],
+  "bgm": "bento_warm",
+  "bestForEn": [
+    "Side-hustle experiments",
+    "Monthly habit recaps",
+    "Maker revenue diaries"
+  ],
+  "bestForZh": [
+    "副业实测",
+    "月度习惯复盘",
+    "创作者营收日记"
+  ],
+  "demoTitleEn": "Thirty days of selling print sets",
+  "demoTitleZh": "卖版画套装的三十天",
+  "duration": 20,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js physical world (sunlit-concrete)",
+    "Six-by-five oak frame with brass axles",
+    "Double-sided numbered wood and gold tiles",
+    "Time-indexed mechanical half-turns"
+  ]
+}

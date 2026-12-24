@@ -1,0 +1,54 @@
+{
+  "id": "ancient-athens-3d",
+  "station": "06-science-3d",
+  "stationTitleEn": "How Things Work & 3D Cutaways",
+  "stationTitleZh": "万物原理与三维视觉奇观",
+  "order": 95,
+  "titleEn": "3D Classical Temple Reconstruction",
+  "titleZh": "古典神庙纯三维重建漫游",
+  "taglineEn": "Fly over a marble roof, look up into a painted pediment and cross the shaded hall toward daylight.",
+  "taglineZh": "掠过大理石瓦顶，仰望彩绘山墙，再穿过幽暗柱厅，望向门外的日光。",
+  "palette": [
+    "#EEF2F5",
+    "#C4DBF2",
+    "#9094C0",
+    "#9D8F75",
+    "#312429",
+    "#3E2512",
+    "#483B46"
+  ],
+  "bgm": "minimal_pad",
+  "bestForEn": [
+    "Classical architecture",
+    "Archaeological site tours",
+    "Ancient city reconstructions"
+  ],
+  "bestForZh": [
+    "古典建筑",
+    "遗址漫游",
+    "古城复原"
+  ],
+  "demoTitleEn": "From the Parthenon to the Gates of Athens",
+  "demoTitleZh": "从帕特农神庙到雅典城门",
+  "duration": 24,
+  "fps": 30,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js",
+    "Instanced fluted columns",
+    "Procedural stone and terrain",
+    "Perspective camera paths"
+  ],
+  "benchmarkChannel": {
+    "name": "Ancient Athens 3D",
+    "handle": "@AncientAthens3D",
+    "url": "https://www.youtube.com/@AncientAthens3D",
+    "subscribers": 27700,
+    "subscribersDisplay": "28K",
+    "referenceVideo": "https://www.youtube.com/watch?v=PWPCZ1UjYmI",
+    "referenceTitle": "The Parthenon - 3D reconstruction"
+  }
+}

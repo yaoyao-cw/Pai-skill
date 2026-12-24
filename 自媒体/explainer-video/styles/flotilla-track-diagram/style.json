@@ -1,0 +1,51 @@
+{
+  "id": "flotilla-track-diagram",
+  "station": "05-finance-maps",
+  "stationTitleEn": "Business, Money & Global Maps",
+  "stationTitleZh": "商业拆解、财富逻辑与全球地图",
+  "order": 77,
+  "titleEn": "Flotilla Track Diagram",
+  "titleZh": "舰队航迹作战图解",
+  "taglineEn": "Follow two white tracks across a midnight sea and watch the order of events reverse.",
+  "taglineZh": "沿着深蓝海面上的两组白色虚线，回看先中弹的航母如何撑到了最后。",
+  "palette": [
+    "#041524",
+    "#FFD21B",
+    "#33CFFA",
+    "#FAFBEE",
+    "#F76410",
+    "#56BC2C"
+  ],
+  "bgm": "docu_drone",
+  "demoTitleEn": "Two Carriers Sunk in a Day",
+  "demoTitleZh": "同一天沉没的两艘航母",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js orthographic projection",
+    "Canvas 2D procedural sea, flags and relief silhouettes",
+    "Time-coded track animation and loss counter"
+  ],
+  "bestForEn": [
+    "Naval history",
+    "Parallel event timelines",
+    "Fleet movements"
+  ],
+  "bestForZh": [
+    "海战史解说",
+    "并行事件时间线",
+    "舰队航迹推演"
+  ],
+  "benchmarkChannel": {
+    "name": "Historigraph",
+    "handle": "@historigraph",
+    "url": "https://www.youtube.com/@historigraph",
+    "subscribers": 530000,
+    "subscribersDisplay": "530K",
+    "referenceVideo": "https://www.youtube.com/watch?v=JS2p1eUeuAs",
+    "referenceTitle": "US Subs sink 2 Carriers in 1 Day - Sinking of Shokaku and Taiho"
+  }
+}

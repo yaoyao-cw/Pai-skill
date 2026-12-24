@@ -1,0 +1,53 @@
+{
+  "id": "military-toe-cards",
+  "station": "05-finance-maps",
+  "stationTitleEn": "Business, Money & Global Maps",
+  "stationTitleZh": "商业拆解、财富逻辑与全球地图",
+  "order": 66,
+  "titleEn": "Military TO&E Cards",
+  "titleZh": "编制装备卡组图解",
+  "taglineEn": "Follow one field ambulance from an empty slot on a team card to the platoon inventory.",
+  "taglineZh": "从一张小队卡上的空位，追踪一辆野战救护车如何改变全排的车辆分配。",
+  "palette": [
+    "#101913",
+    "#F8EBC7",
+    "#697345",
+    "#0B3531",
+    "#F6A435",
+    "#C33922"
+  ],
+  "bgm": "docu_drone",
+  "bestForEn": [
+    "Unit organization charts",
+    "Illustrated equipment inventories",
+    "Before and after comparisons"
+  ],
+  "bestForZh": [
+    "单位编制树",
+    "装备数量图解",
+    "改编前后对照"
+  ],
+  "demoTitleEn": "Why add a third truck?",
+  "demoTitleZh": "为什么要增配第三辆救护车？",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js orthographic card projection",
+    "Canvas vector vehicle and crew sprites",
+    "Seeded print grain",
+    "Animated organization trees"
+  ],
+  "benchmarkChannel": {
+    "name": "Battle Order",
+    "handle": "@BattleOrder",
+    "url": "https://www.youtube.com/@BattleOrder",
+    "subscribers": 540000,
+    "subscribersDisplay": "540K",
+    "referenceVideo": "https://www.youtube.com/watch?v=wsGedibiLyM",
+    "referenceTitle": "More Clues to Future USMC Squad Weapons"
+  },
+  "darkHorses": []
+}

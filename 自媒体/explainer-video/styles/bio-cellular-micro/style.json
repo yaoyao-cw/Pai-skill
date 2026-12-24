@@ -1,0 +1,67 @@
+{
+  "id": "bio-cellular-micro",
+  "station": "06-science-3d",
+  "stationTitleEn": "How Things Work & 3D Cutaways",
+  "stationTitleZh": "万物原理与三维视觉奇观",
+  "order": 88,
+  "titleEn": "Clinical Anatomy & Cellular Cutaways",
+  "titleZh": "三维医学解剖与细胞剖面",
+  "taglineEn": "Travel from a glistening organ surface to the cells and ducts beneath it.",
+  "taglineZh": "从湿润的器官表面深入腺泡细胞，沿导管追踪分泌物流向。",
+  "palette": [
+    "#CDE7FA",
+    "#9F4225",
+    "#F2ACA3",
+    "#EBC184",
+    "#922E48",
+    "#414990"
+  ],
+  "bgm": "editorial_pulse",
+  "bestForEn": [
+    "Clinical anatomy",
+    "Cell physiology",
+    "Patient education"
+  ],
+  "bestForZh": [
+    "临床解剖",
+    "细胞生理",
+    "患者科普"
+  ],
+  "demoTitleEn": "Inside the Pancreas",
+  "demoTitleZh": "胰腺里的消化之旅",
+  "duration": 24,
+  "fps": 30,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js",
+    "Procedural tissue surfaces",
+    "Acinar cross section",
+    "Projected anatomical labels"
+  ],
+  "benchmarkChannel": {
+    "name": "Nucleus Medical Media",
+    "handle": "@nucleusmedicalmedia",
+    "url": "https://www.youtube.com/@nucleusmedicalmedia",
+    "subscribers": 6910000,
+    "subscribersDisplay": "6.91M",
+    "referenceVideo": "https://www.youtube.com/watch?v=axx0z5LY6OY",
+    "referenceTitle": "Surgery to Relieve the Pain of an Inflamed Pancreas (Pancreatitis)"
+  },
+  "darkHorses": [
+    {
+      "name": "Quick Biochemistry Basics",
+      "handle": "@quickbiochemistrybasics",
+      "subscribers": 181000,
+      "subscriber_source": "yt-dlp channel/videos or ytsearch metadata",
+      "recent_hit_title": "Confocal Microscopy",
+      "recent_hit_url": "https://www.youtube.com/watch?v=QFtZFbug1SA",
+      "views": 279318,
+      "why_code_can_replicate": "Diagrammatic confocal/fluorescence explainers; Canvas/WebGL blooms and reticles can recreate the teaching layer (less cinematic than Nucleus)",
+      "faceless": true,
+      "checked_at": "2026-12-12T14:30:00+08:00"
+    }
+  ]
+}

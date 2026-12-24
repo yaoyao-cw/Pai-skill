@@ -1,0 +1,53 @@
+{
+  "id": "anatomy-orbit-tutorial",
+  "station": "06-science-3d",
+  "stationTitleEn": "How Things Work & 3D Cutaways",
+  "stationTitleZh": "万物原理与三维视觉奇观",
+  "order": 110,
+  "titleEn": "3D Anatomy Orbit Tutorial",
+  "titleZh": "三维解剖环绕教程",
+  "taglineEn": "Orbit a dissected shoulder and follow each golden muscle from the shoulder blade to the upper arm.",
+  "taglineZh": "环绕观察肩部解剖模型，沿金色高亮肌束追踪每块肌肉从肩胛骨到肱骨的走向。",
+  "palette": [
+    "#343C46",
+    "#B6C3D8",
+    "#F2E4CB",
+    "#AC3929",
+    "#FFDA43",
+    "#206E6B"
+  ],
+  "bgm": "editorial_pulse",
+  "demoTitleEn": "Rotator Cuff | Four Muscles of the Shoulder",
+  "demoTitleZh": "肩袖解剖：环绕观察四块肌肉",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js orthographic orbit",
+    "Spline-lofted anatomy",
+    "Fibre bump mapping",
+    "Translucent fascia",
+    "Projected Canvas leaders"
+  ],
+  "bestForEn": [
+    "Musculoskeletal anatomy",
+    "Muscle attachment tutorials",
+    "Layer-by-layer anatomical dissections"
+  ],
+  "bestForZh": [
+    "肌肉骨骼解剖",
+    "肌肉起止点教学",
+    "分层解剖演示"
+  ],
+  "benchmarkChannel": {
+    "name": "AnatomyZone",
+    "handle": "@Anatomyzone",
+    "url": "https://www.youtube.com/@Anatomyzone",
+    "subscribers": 1400000,
+    "subscribersDisplay": "1.4M",
+    "referenceVideo": "https://www.youtube.com/watch?v=RaIt79pPfgE",
+    "referenceTitle": "Rotator Cuff | 3D Anatomy Tutorial"
+  }
+}

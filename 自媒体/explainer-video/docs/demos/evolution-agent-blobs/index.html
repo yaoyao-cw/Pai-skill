@@ -1,0 +1,892 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Day 1 to Generation 50: How Cooperation Emerges</title>
+<script type="importmap">{"imports":{"three":"../../vendor/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from "three";
+import { ExplainerStage } from "../../runtime/stage.js";
+import { TAU, clamp, lerp, smoothstep, createRng } from "../../runtime/motion.js";
+
+const beats = [
+  [0, "Why would", "anyone share?"],
+  [2.65, "One hawk", "takes both."],
+  [5.65, "Two hawks", "lose energy."],
+  [8.65, "Two doves", "split the food."],
+  [11.65, "More energy,", "more offspring."],
+  [14.15, "Doves take", "the lead."],
+  [18, "Hawks can", "still steal."],
+  [21.9, "Two in three", "are doves."],
+];
+const stage = new ExplainerStage({
+  id: "evolution-agent-blobs",
+  title: document.title,
+  duration: 24,
+  fps: 30,
+  bg: "#1B1C1E",
+  chapters: beats.map(([start, a, b]) => ({ start, title: a + " " + b })),
+  events: [
+    [0.3, "pop", 0.32],
+    [2.65, "whoosh", 0.32],
+    [4.02, "pop", 0.48],
+    [4.28, "pop", 0.53],
+    [5.7, "whoosh", 0.34],
+    [6.91, "stamp", 0.48],
+    [7.07, "pop", 0.25],
+    [8.7, "whoosh", 0.34],
+    [10.32, "pop", 0.52],
+    [10.43, "chime", 0.36],
+    [11.85, "whoosh", 0.42],
+    [14.15, "chime", 0.5],
+    [16.25, "data_tick", 0.26],
+    [18, "whoosh", 0.32],
+    [19.38, "pop", 0.45],
+    [19.64, "pop", 0.5],
+    [21.9, "whoosh", 0.32],
+    [22.42, "chime", 0.55],
+    [23.14, "pop", 0.34],
+  ].map(([t, sfx, gain]) => ({ t, sfx, gain })),
+});
+stage.meta.bgm = "bento_warm";
+const { sin, cos, sqrt, PI, abs, max, min } = Math;
+const ease = smoothstep;
+const bell = (x) => Math.exp(-x * x);
+const arc = (u) => 4 * u * (1 - u);
+const N = 72,
+  G = 50;
+// Albedo under the studio lights. Keep the brighter inks for the chart.
+const DOVE = "#448AAD",
+  HAWK = "#E46D59";
+const blue = "#72C9F1",
+  coral = "#FF917B",
+  cream = "#F6F3EB",
+  lemon = "#F4EC66";
+
+// One isolated random stream for selection. Layout and camera never consume it.
+function shuffle(a, rng) {
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+function simulate() {
+  const rng = createRng(9),
+    counts = [14];
+  for (let g = 1; g < G; g++) {
+    const d = counts[g - 1];
+    const pairs = shuffle(
+      Array.from({ length: N }, (_, i) => i < d),
+      rng,
+    );
+    let dEnergy = 7 * d,
+      hEnergy = 7 * (N - d);
+    for (let i = 0; i < N; i += 2) {
+      const doves = Number(pairs[i]) + Number(pairs[i + 1]);
+      if (doves === 2)
+        dEnergy += 2; // one pellet each
+      else if (doves === 1)
+        hEnergy += 2; // the hawk gets both
+      else hEnergy -= 4; // each fighter spends two
+    }
+    counts.push(Math.floor((N * dEnergy) / (dEnergy + hEnergy) + rng()));
+  }
+  return counts;
+}
+const historyD = simulate();
+const tie = historyD.indexOf(N / 2) + 1;
+
+// Slow the clock for the three example meals, then run the remaining generations.
+function generation(t) {
+  // Keep the opening census intact, then catch the narration by the first bite.
+  const hold = beats[1][0], join = 5;
+  const u = clamp((t - hold) / (join - hold));
+  const slow = t < join ? (join - 1.4) * ease(0, 1, u) - (join - hold) * u * u * (1 - u) : t - 1.4;
+  const dt = max(t - 12, 0);
+  const ramp = dt < 2 ? (dt * dt) / 4 : dt - 1;
+  const extraRate = (G - 1 - 0.6 * (22.4 - 1.4)) / (22.4 - 13);
+  return min(G, 1 + 0.6 * slow + extraRate * ramp);
+}
+function slope(i) {
+  const l = historyD[i] - historyD[max(0, i - 1)];
+  const r = historyD[min(G - 1, i + 1)] - historyD[i];
+  return l * r > 0 ? (2 * l * r) / (l + r) : 0;
+}
+// Monotone Hermite interpolation. The cursor, headcount and cast sample one curve.
+function dovesAt(g) {
+  const i = min(G - 2, Math.floor(g - 1)),
+    u = g - 1 - i;
+  return (
+    lerp(historyD[i], historyD[i + 1], u * u * (3 - 2 * u)) + u * (1 - u) * ((1 - u) * slope(i) - u * slope(i + 1))
+  );
+}
+
+function makeSites() {
+  const rng = createRng("meadow"),
+    sites = [];
+  const ranks = shuffle(
+    Array.from({ length: N }, (_, i) => i),
+    rng,
+  );
+  for (let i = 0; i < N / 2; i++) {
+    let best = -1,
+      x,
+      z;
+    for (let k = 0; k < 90; k++) {
+      const angle = rng() * TAU,
+        r = sqrt(rng()) * 8.28;
+      const a = r * cos(angle),
+        b = r * sin(angle);
+      let space = 100;
+      for (const s of sites) space = min(space, (a - s.x) ** 2 + (b - s.z) ** 2);
+      if (space > best) {
+        x = a;
+        z = b;
+        best = space;
+      }
+    }
+    sites.push({
+      x,
+      z,
+      angle: (rng() - 0.5) * 1.65,
+      offset: rng(),
+      speed: 0.26 + rng() * 0.13,
+      members: [-1, 1].map((side) => ({ side, rank: ranks.pop(), size: 0.91 + 0.17 * rng(), seed: rng() * TAU })),
+    });
+  }
+  return sites;
+}
+const sites = makeSites();
+
+// Each patch is a slow-motion sample of a matchup. Births change only the
+// necessary slots, so an accelerated generation never flashes a whole new cast.
+function forage(t, doveCount, yaw, tilt) {
+  const count = Math.round(doveCount);
+  const actors = [],
+    meals = [];
+  for (const s of sites) {
+    const p = (t * s.speed + s.offset) % 1,
+      phase = TAU * s.offset;
+    const a = s.angle + 0.42 * sin(t * 1.35 + phase);
+    const x = s.x + 0.36 * cos(t * 1.6 + phase),
+      z = s.z + 0.38 * sin(t * 1.23 + phase);
+    const pair = s.members.map((m) => ({ ...m, dove: m.rank < count }));
+    const bothH = pair.every((m) => !m.dove),
+      bothD = pair.every((m) => m.dove);
+    const hit = bothH ? bell((p - 0.48) / 0.047) : 0;
+    const reach = ease(0.05, 0.48, p) * (1 - ease(0.54, 0.94, p));
+    const start = actors.length;
+    for (const m of pair) {
+      const reachSide = bothD ? 0.73 : m.dove ? 1.05 : bothH ? 0.36 : 0.48;
+      const dist = lerp(1.31 + 0.2 * sin(t * 2.7 + m.seed), reachSide, reach);
+      const drift = 0.52 * sin(t * 2.25 + m.seed) * (1 - reach);
+      const angle = a + drift;
+      const stride = t * 10.6 + m.seed;
+      // The outgoing agent contracts and its replacement grows in the same slot.
+      const growth = ease(0, 0.5, abs(m.rank + 0.5 - doveCount));
+      actors.push({
+        ...m,
+        size: m.size * lerp(0.59, 1, growth),
+        x: x + m.side * cos(angle) * dist,
+        z: z + m.side * sin(angle) * dist,
+        lift: 0.08 * (0.5 + 0.5 * sin(stride)) + 0.22 * hit,
+        squash: 1 + 0.046 * sin(stride) - 0.23 * hit,
+        yaw: -m.side * (0.41 + 0.32 * reach) + 0.34 * sin(stride * 0.28),
+        roll: 0.065 * sin(stride) + m.side * 0.24 * hit,
+        blink: hit,
+        eat: !bothH && (bothD || !m.dove) ? bell((p - 0.56) / 0.055) : 0,
+      });
+    }
+    meals.push({ x, z, a, p, bothH, bothD, start });
+  }
+
+  // Reserve more room along the camera's depth axis at low elevations.
+  // Resolve in the foreshortened plane, then apply the displacement in world space.
+  const across = cos(yaw), along = sin(yaw);
+  const depth = 0.4 + 0.49 * sin(tilt);
+  for (let step = 0; step < 5; step++) {
+    for (let i = 0; i < actors.length; i++) {
+      const u = actors[i];
+      for (let j = i + 1; j < actors.length; j++) {
+        const v = actors[j],
+          dx = u.x - v.x,
+          dz = u.z - v.z;
+        const rr = 0.49 * (u.size + v.size),
+          lateral = dx * across - dz * along,
+          axial = (dx * along + dz * across) * depth,
+          d2 = lateral * lateral + axial * axial;
+        if (d2 >= rr * rr) continue;
+        const f = 0.5 * (rr / sqrt(max(1e-10, d2)) - 1);
+        u.x += f * dx;
+        u.z += f * dz;
+        v.x -= f * dx;
+        v.z -= f * dz;
+      }
+      const r = Math.hypot(u.x, u.z);
+      if (r > 9.12) {
+        u.x *= 9.12 / r;
+        u.z *= 9.12 / r;
+      }
+    }
+  }
+  return { actors, meals };
+}
+
+// Two orthographic passes share one WebGL context. The near pair is enlarged
+// for the demonstration, outside the arena's census of 72.
+const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+renderer.setPixelRatio(1);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.setClearColor(0, 0);
+function studio() {
+  const scene = new THREE.Scene();
+  scene.add(new THREE.HemisphereLight(0xe9f5ff, 0xffeadd, 1.92));
+  const sun = new THREE.DirectionalLight(0xfff6e8, 1.72);
+  sun.position.set(-4.2, 9, 4);
+  const edge = new THREE.DirectionalLight(0xc8eaff, 2.28);
+  edge.position.set(3.5, 3.2, -10);
+  scene.add(sun, edge);
+  return { scene, camera: new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 140) };
+}
+const field = studio(),
+  lesson = studio();
+// Only the foreground pellets cast moving light. The field remains one instanced pass.
+const bounce = [0, 1].map(() => {
+  const light = new THREE.PointLight(0xffbc55, 0, 1.04, 2);
+  lesson.scene.add(light);
+  return light;
+});
+function compose(st, studio, cx, cy, scale, tilt, yaw) {
+  const c = studio.camera;
+  c.left = -cx / scale;
+  c.right = (st.W - cx) / scale;
+  c.top = cy / scale;
+  c.bottom = (cy - st.H) / scale;
+  c.position.set(sin(yaw) * cos(tilt), sin(tilt), cos(yaw) * cos(tilt)).multiplyScalar(56);
+  c.lookAt(0, 0, 0);
+  c.updateProjectionMatrix();
+  renderer.render(studio.scene, c);
+  st.ctx.drawImage(renderer.domElement, 0, 0);
+}
+function lathe(points, steps, segments) {
+  const curve = new THREE.CatmullRomCurve3(points.map(([x, y]) => new THREE.Vector3(x, y, 0)));
+  return new THREE.LatheGeometry(
+    curve.getPoints(steps).map((v) => new THREE.Vector2(v.x, v.y)),
+    segments,
+  );
+}
+function texture(size, paint) {
+  const c = document.createElement("canvas");
+  c.width = c.height = size;
+  paint(c.getContext("2d"), size);
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  return map;
+}
+function radial(stops) {
+  return texture(128, (ctx, n) => {
+    const r = n / 2,
+      g = ctx.createRadialGradient(r, r, 0, r, r, r);
+    for (const [pos, color] of stops) g.addColorStop(pos, color);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, n, n);
+  });
+}
+const shadowMap = radial([
+  [0, "#271d1bd4"],
+  [0.35, "#35291fa6"],
+  [0.69, "#342a2042"],
+  [1, "#382b2300"],
+]);
+const bloomMap = radial([
+  [0, "#fff5c6"],
+  [0.27, "#ffe584a6"],
+  [0.44, "#ffcb413e"],
+  [0.7, "#ffbb1c14"],
+  [1, "#ffb00000"],
+]);
+const matte = (color, opts = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.61, ...opts });
+const flat = (color, opts = {}) => new THREE.MeshBasicMaterial({ color, ...opts });
+
+// Warm porcelain, with a rolled lip and just one engraved rim.
+const topMap = texture(1024, (ctx, n) => {
+  const g = ctx.createRadialGradient(317, 380, 30, 415, 457, 677);
+  g.addColorStop(0, "#fcf6e7");
+  g.addColorStop(0.7, "#f2e8d4");
+  g.addColorStop(0.94, "#e4d8bf");
+  g.addColorStop(1, "#cfc2ab");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, n, n);
+  for (const [radius, color, lw] of [
+    [495, "#b8a88e", 2],
+    [498, "#fff8db", 3],
+  ]) {
+    ctx.beginPath();
+    ctx.arc(512, 512, radius, 0, TAU);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = lw;
+    ctx.stroke();
+  }
+});
+const floor = new THREE.Mesh(
+  new THREE.CircleGeometry(9.89, 160),
+  matte(0xeae5da, { map: topMap, roughness: 0.96 }),
+);
+floor.rotation.x = -PI / 2;
+const rim = new THREE.Mesh(
+  lathe(
+    [
+      [9.66, -0.52],
+      [9.88, -0.43],
+      [9.99, -0.23],
+      [9.99, -0.08],
+      [9.93, -0.012],
+      [9.88, 0],
+      [9.86, -0.003],
+    ],
+    24,
+    160,
+  ),
+  matte(0xe2d4b9, { roughness: 0.39 }),
+);
+const base = new THREE.Mesh(new THREE.CylinderGeometry(9.78, 9.56, 0.21, 160), matte(0x8c7c69));
+base.position.y = -0.54;
+field.scene.add(floor, rim, base);
+
+const profile = [
+  [0, 0],
+  [0.273, 0],
+  [0.405, 0.027],
+  [0.458, 0.105],
+  [0.466, 0.234],
+  [0.436, 0.433],
+  [0.401, 0.655],
+  [0.358, 0.884],
+  [0.301, 1.066],
+  [0.214, 1.189],
+  [0.109, 1.258],
+  [0, 1.28],
+];
+function bodyGeometry(close) {
+  const geo = lathe(profile, close ? 66 : 24, close ? 64 : 24);
+  const vertices = geo.attributes.position,
+    colors = [];
+  for (let i = 0; i < vertices.count; i++) {
+    const y = vertices.getY(i),
+      shade = 0.54 + 0.27 * ease(0, 0.18, y) + 0.19 * ease(0.12, 1, y);
+    colors.push(shade, shade, shade);
+  }
+  geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  return geo;
+}
+function smileGeometry() {
+  const shape = new THREE.Shape();
+  shape.moveTo(-0.087, 0);
+  shape.quadraticCurveTo(0, 0.006, 0.087, 0);
+  shape.bezierCurveTo(0.077, -0.118, -0.077, -0.118, -0.087, 0);
+  const geo = new THREE.ShapeGeometry(shape, 18),
+    p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i),
+      y = p.getY(i);
+    p.setZ(i, -x * x * 1.32 - 0.18 * y);
+  }
+  return geo;
+}
+const eyeMat = new THREE.MeshPhongMaterial({ color: 0x0c0d10, shininess: 26, specular: 0x565759 });
+const foodMat = matte(0xffb92e, { emissive: 0xff9008, emissiveIntensity: 0.24, roughness: 0.32 });
+const bodyMat = matte(0xffffff, { vertexColors: true, roughness: 0.64 });
+const plane = new THREE.PlaneGeometry();
+const glow = flat(0xffffff, { map: bloomMap, transparent: true, depthWrite: false });
+const shade = (opacity) => flat(0xffffff, { map: shadowMap, transparent: true, opacity, depthWrite: false });
+function cast(studio, capacity, close) {
+  const patches = [];
+  function batch(geo, material, mult = 1, order = 0) {
+    const mesh = new THREE.InstancedMesh(geo, material, capacity * mult);
+    mesh.frustumCulled = false;
+    mesh.renderOrder = order;
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    studio.scene.add(mesh);
+    patches.push(mesh);
+    return mesh;
+  }
+  const ball = new THREE.SphereGeometry(1, close ? 32 : 12, close ? 20 : 9);
+  return {
+    bodies: batch(bodyGeometry(close), bodyMat),
+    eyes: batch(ball, eyeMat, 2),
+    brows: batch(ball, matte(0x472225), 2),
+    mouths: batch(smileGeometry(), flat(0x19191b, { side: THREE.DoubleSide })),
+    bites: batch(ball, foodMat),
+    halos: batch(plane, glow, 1, 4),
+    occlusion: batch(plane, shade(close ? 0.98 : 0.69), 1, 2),
+    shadows: batch(plane, shade(close ? 0.68 : 0.32), close ? 2 : 1, 1),
+    crumbs: batch(ball, flat(0xffdf82), 8),
+    reset() {
+      for (const m of patches) m.count = 0;
+    },
+    upload() {
+      for (const m of patches) {
+        m.instanceMatrix.needsUpdate = true;
+        if (m.instanceColor) m.instanceColor.needsUpdate = true;
+      }
+    },
+  };
+}
+const population = cast(field, N, false),
+  examples = cast(lesson, 2, true);
+const obj = new THREE.Object3D(),
+  pose = new THREE.Object3D(),
+  matrix = new THREE.Matrix4();
+const color = new THREE.Color();
+function put(mesh, parent, x, y, z, sx, sy, sz, rx = 0, ry = 0, rz = 0, tint = null) {
+  obj.position.set(x, y, z);
+  obj.rotation.set(rx, ry, rz, "YXZ");
+  obj.scale.set(sx, sy, sz);
+  obj.updateMatrix();
+  const i = mesh.count++;
+  mesh.setMatrixAt(i, parent ? matrix.multiplyMatrices(parent, obj.matrix) : obj.matrix);
+  if (tint) mesh.setColorAt(i, color.set(tint));
+}
+function blob(batch, m, t, yaw, close = false) {
+  const { x, z, size, lift, squash, dove, seed } = m;
+  const blink = max(m.blink, bell(sin(t * 1.09 + seed) / 0.078));
+  const gaze = close ? 0 : 0.062;
+  const width = size / sqrt(squash);
+  pose.position.set(x, lift + abs(m.roll) * width * 0.22, z);
+  pose.rotation.set(close ? -0.026 : -0.109, yaw + m.yaw, m.roll, "YXZ");
+  pose.scale.set(width, size * squash, width);
+  pose.updateMatrix();
+  const b = pose.matrix;
+  put(batch.bodies, b, 0, 0, 0, 1, 1, 1, 0, 0, 0, dove ? DOVE : HAWK);
+  for (const side of [-1, 1]) {
+    const ex = side * 0.174,
+      ey = 0.902 + gaze,
+      ez = 0.304 - gaze * 0.39;
+    const open = 1 - 0.89 * blink;
+    put(batch.eyes, b, ex, ey, ez, 0.054, 0.061 * open, 0.039, -0.26, side * 0.51);
+    if (!dove) {
+      put(batch.brows, b, ex, ey + 0.088, ez - 0.029 - 0.14 * gaze, 0.074, 0.014, 0.014, -0.39, side * 0.56, side * 0.31);
+    }
+  }
+  const talk = m.eat,
+    sad = m.sad || 0,
+    lipY = 0.695 + gaze - 0.058 * sad,
+    lipZ = 0.398 - gaze * 0.2 + 0.012 * sad;
+  put(
+    batch.mouths,
+    b,
+    0,
+    lipY,
+    lipZ,
+    1 - 0.29 * talk,
+    1 + talk * 0.54 - 1.45 * sad,
+    1,
+    -0.56 * sad,
+  );
+  const ground = size / (1 + lift * 0.7);
+  put(batch.occlusion, null, x, 0.016, z, 1.23 * ground, 1.19 * ground, 1, -PI / 2);
+  put(batch.shadows, null, x + 0.31 * size, 0.011, z - 0.31 * size, 1.93 * size, 1.04 * size, 1, -PI / 2, 0.79);
+  // Food follows the actual lips through the lean, hop and squash.
+  return new THREE.Vector3(0, lipY - 0.044 - 0.02 * talk, lipZ + 0.025).applyMatrix4(b);
+}
+function pellet(batch, x, y, z, r, tilt, yaw, light) {
+  if (light) {
+    light.position.set(x, y, z);
+    light.intensity = 0.038 * (r / 0.112) ** 2;
+  }
+  if (r < 0.001) return;
+  if (light) {
+    const footprint = r * 5 * (1 - ease(0.26, 0.92, y));
+    if (footprint > 0.001)
+      put(batch.shadows, null, x, 0.01, z, footprint, footprint * 0.85, 1, -PI / 2);
+  }
+  put(batch.bites, null, x, y, z, r, r, r);
+  put(batch.halos, null, x, y, z, r * 5, r * 5, 1, -tilt, yaw);
+}
+function drawField(st, t, g, layout) {
+  const { cx, cy, radius, tilt, yaw, focus } = layout;
+  const { actors, meals } = forage(t, dovesAt(g), yaw, tilt);
+  const batch = population;
+  batch.reset();
+  const mouths = actors.map((a) => blob(batch, a, t, yaw));
+  for (const { a, x, z, p, start, bothH, bothD } of meals) {
+    const fly = ease(0.4, 0.59, p),
+      grow = ease(0.71, 0.9, p),
+      reset = p > 0.695;
+    const r = 0.164 * (reset ? grow : 1 - ease(0.525, 0.6, p));
+    if (r < 0.001) continue;
+    for (let i = 0; i < 2; i++) {
+      const target = mouths[start + (bothD || bothH ? i : Number(actors[start].dove))];
+      const f = reset ? 0 : fly,
+        sign = i * 2 - 1;
+      const endX = bothH ? x + sign * 0.48 : target.x;
+      const endZ = bothH ? z + 0.48 : target.z;
+      pellet(
+        batch,
+        lerp(x + sign * 0.194 * cos(a), endX, f),
+        lerp(0.237 + 0.046 * sin(13 * p), bothH ? 0.21 : target.y, f) + arc(f) * 0.18,
+        lerp(z + sign * 0.194 * sin(a) + 0.19, endZ, f),
+        r,
+        tilt,
+        yaw,
+      );
+    }
+  }
+  batch.upload();
+  const ctx = st.ctx;
+  ctx.save();
+  if (focus > 0.01) {
+    ctx.globalAlpha = 1 - 0.51 * focus;
+    ctx.filter = "blur(" + (focus * 3.2).toFixed(2) + "px)";
+  }
+  compose(st, field, cx, cy, radius / 10, tilt, yaw);
+  ctx.restore();
+  if (focus > 0) {
+    // Let the front row fall into shadow behind the scores and the two faces.
+    const shade = ctx.createLinearGradient(0, cy - radius * 0.31, 0, cy + radius * 0.88);
+    shade.addColorStop(0, "#1b1c1e00");
+    shade.addColorStop(0.58, "#1b1c1ed9");
+    shade.addColorStop(1, "#1b1c1e00");
+    ctx.save();
+    ctx.globalAlpha = focus;
+    ctx.fillStyle = shade;
+    ctx.fillRect(0, 0, st.W, st.H);
+    ctx.restore();
+  }
+}
+
+const serif = 'Rockwell, "American Typewriter", "DejaVu Serif", Georgia, serif';
+const sans = "Arial, Helvetica, sans-serif";
+function label(st, text, x, y, size, width, color = cream, opts = {}) {
+  return st.drawText(text, x, y, {
+    family: serif,
+    weight: 400,
+    align: "center",
+    baseline: "middle",
+    role: "label",
+    size,
+    maxWidth: width,
+    color,
+    ...opts,
+  });
+}
+function framing(st, t) {
+  const p = st.isPortrait,
+    { left, top, bottom, w } = st.safe;
+  const focus = ease(2.3, 3.5, t) - ease(11.55, 12.95, t) + ease(17.65, 18.8, t) - ease(20.85, 22.28, t);
+  const wide = ease(11.52, 13.04, t) - ease(17.45, 18.72, t);
+  const cx = p ? left + w / 2 : st.safe.right - 554;
+  // Arc past the table as the two curves cross. The demonstration camera
+  // pushes in for contact, briefly recoils, then settles for the payoff.
+  const orbit = ease(11.5, 18.6, t);
+  const yaw =
+    -0.19 + 0.29 * ease(0, 6, t) - 0.28 * ease(6, 11.5, t) + 0.61 * orbit - 0.42 * ease(18.6, 24, t);
+  const push =
+    bell((t - 4.15) / 0.64) +
+    bell((t - 6.82) / 0.36) - 0.68 * bell((t - 7.25) / 0.21) +
+    bell((t - 10.25) / 0.63) +
+    bell((t - 19.52) / 0.68) +
+    bell((t - 23.25) / 0.58);
+  const opening = 1 - ease(0, 2.5, t);
+  const impact = bell((t - 6.95) / 0.13);
+  const fieldY = p ? top + 545 : top + 338;
+  const radius = p ? w / 2 - 14 : 542;
+  return {
+    cx,
+    yaw,
+    focus,
+    cy: fieldY + wide * (p ? 89 : 124) - focus * (p ? 74 : 96) - 11 * opening,
+    radius: radius + wide * (p ? 8 : 10) - focus * (p ? 50 : 90) - 17 * opening,
+    tilt: (p ? 0.536 : 0.523) + wide * (0.33 + 0.062 * sin(PI * orbit)) - 0.106 * focus - 0.037 * opening,
+    baseY: bottom - (p ? 570 : 61) + impact * 8,
+    unit: (p ? 248 : 292) + focus * (p ? 37 : 63) + (p ? 12 : 22) * push - 19 * opening,
+    columnX: left + 14,
+    columnW: p ? w - 28 : 552,
+  };
+}
+
+// Re-enact each payoff at reading speed with the arena still moving behind it.
+function drawLesson(st, t, layout) {
+  const { cx, baseY, unit } = layout,
+    batch = examples,
+    tilt = 0.137;
+  const fight = t >= 5.65 && t < 8.65,
+    share = (t >= 8.65 && t < 17.6) || t >= 21.9;
+  const start = t < 5.65 ? 2.65 : t < 8.65 ? 5.65 : t < 17.6 ? 8.65 : t < 21.9 ? 18 : 21.9;
+  const u = (t - start) * (start === 21.9 ? 1.35 : 1);
+  const curtain = 1 - ease(11.81, 12.5, t) + ease(17.72, 18.28, t);
+  if (curtain <= 0.001) return;
+  const inOut = t < 5.35 || start === 18 ? 1 : ease(0, 0.25, u);
+  const actorScale = (0.87 + 0.13 * inOut) * curtain;
+  const advance = ease(0.26, 1.26, u);
+  const clash = fight ? bell((u - 1.26) / 0.1) : 0;
+  const recoil = fight ? ease(1.26, 1.72, u) : 0;
+  const fed = ease(1.6, 2.1, u);
+  const scores = [];
+  const mouths = [];
+  batch.reset();
+  for (let i = 0; i < 2; i++) {
+    const side = i * 2 - 1,
+      dove = share || (!fight && i === 0),
+      eats = share || (!fight && !dove);
+    // Compression widens the base. Allow the two contact points to move out with it.
+    const center = fight ? 0.484 + 0.052 * clash : share ? 0.746 : dove ? 0.986 : 0.635;
+    const dist =
+      lerp(0.968 + 0.03 * sin(2.25 * t + i), center, advance) +
+      recoil * 0.53 +
+      (fight ? 0 : fed * (share ? 0.148 : dove ? 0.085 : 0.263));
+    const munch = eats ? bell((u - (share ? 1.67 : 1.38)) / 0.115) + (share ? 0 : bell((u - 1.64) / 0.115)) : 0;
+    const hop = fight ? 0.175 * arc(clamp((u - 1.27) / 0.53)) : eats ? 0.092 * arc(clamp((u - 1.71) / 0.53)) : 0;
+    const roll = side * (0.035 * sin(3 * t + i) + 0.074 * advance - 0.2 * bell((u - 1.49) / 0.15) * (fight ? 1 : 0));
+    const m = {
+      x: side * dist,
+      z: 0,
+      size: 1,
+      lift: hop,
+      squash: 1 + 0.025 * sin(t * 4 + i * 3) - 0.22 * clash - 0.085 * munch - 0.074 * recoil,
+      yaw: -side * (0.12 + 0.18 * ease(0.4, 2.65, t) + 0.23 * advance - 0.4 * max(recoil, fed) + 0.06 * sin(t * 2.1 + i)),
+      seed: i ? 1.84 : 0.51,
+      roll,
+      dove,
+      eat: munch,
+      blink: max(clash, 0.72 * munch),
+      sad: fight ? ease(1.15, 1.32, u) : !eats ? ease(1.12, 1.5, u) : 0,
+    };
+    mouths.push(blob(batch, m, t, 0, true));
+    const alpha = ease(1.61, 1.83, u) * (1 - ease(2.53, 2.85, u));
+    if (alpha > 0 && start < 21) {
+      const gain = fight ? "−2" : share ? "+1" : dove ? "0" : "+2";
+      scores.push({ m, alpha, gain });
+    }
+  }
+  for (let i = 0; i < 2; i++) {
+    const side = i * 2 - 1;
+    const delay = fight ? 1.16 : share ? 1.03 : 0.77 + i * 0.26;
+    const fly = clamp((u - delay) / 0.62);
+    const target = mouths[share ? i : 1];
+    const r = 0.112 * (1 - ease(0.8, 1, fly)) * inOut;
+    const endX = fight ? side * 1.47 : target.x;
+    const endY = fight ? 0.1 : target.y;
+    // Lift clear of the two heads before spreading the pellets sideways.
+    const depth = fight ? lerp(0.49, 0.13, ease(0, 0.14, fly)) : lerp(0.49, target.z + r, fly) + 0.1 * arc(fly);
+    pellet(
+      batch,
+      lerp(side * 0.163, endX, fight ? ease(0.145, 0.84, fly) : fly),
+      lerp(0.27 + 0.025 * sin(4 * t + i), endY, fly) + arc(fly) * (fight ? 1.65 : 0.066),
+      depth,
+      r,
+      tilt,
+      0,
+      bounce[i],
+    );
+    const scatter = clamp((u - (fight ? 1.26 : share ? 1.64 : 1.35 + i * 0.26)) / 0.61);
+    if (scatter > 0 && scatter < 1) {
+      // Keep crumbs below the eyes. A clash throws a much wider fan of sparks.
+      for (let k = 0; k < (fight ? 8 : 5); k++) {
+        const a = k * 2.4 + i * 1.32;
+        const size = (fight ? 0.023 : 0.013) * (1 + (k % 3) * 0.25) * (1 - scatter);
+        const dx = fight ? cos(a) * 0.98 : (k - 2) * 0.14 + 0.04 * cos(a);
+        const dy = fight ? sin(a) * 0.78 + 0.64 : 0.24 + 0.15 * sin(a);
+        put(
+          batch.crumbs,
+          null,
+          (fight ? 0 : endX) + dx * scatter,
+          (fight ? 1.13 : endY) + scatter * (dy - 0.79 * scatter),
+          0.56 + 0.06 * cos(k),
+          size * 0.7,
+          size * 1.8,
+          size,
+          0,
+          0,
+          a + 4 * scatter,
+        );
+      }
+    }
+  }
+  batch.upload();
+  const ctx = st.ctx;
+  ctx.save();
+  ctx.globalAlpha = ease(0.1, 0.39, curtain);
+  compose(st, lesson, cx, baseY, unit * actorScale, tilt, 0);
+  ctx.restore();
+  for (const { m, alpha, gain } of scores) {
+    const x = cx + unit * m.x,
+      y = baseY - unit * (1.28 * m.squash + m.lift) - 55 - 18 * alpha;
+    label(st, gain, x, y, st.isPortrait ? 71 : 80, 145, fight ? coral : lemon, {
+      role: "payoff",
+      alpha,
+      strokeColor: "#1B1C1E",
+      strokeWidth: 5,
+      shadowBlur: 12,
+    });
+  }
+}
+
+function background(st, layout) {
+  const { ctx, W, H } = st,
+    { cx, cy, radius, baseY } = layout;
+  const bg = ctx.createRadialGradient(cx, cy, 0, cx, cy, max(W, H) * 0.83);
+  bg.addColorStop(0, "#2c3034");
+  bg.addColorStop(0.54, "#1e2023");
+  bg.addColorStop(1, "#18191b");
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+  ctx.save();
+  ctx.translate(cx, baseY);
+  ctx.scale(radius, 0.21 * radius);
+  const floorLight = ctx.createRadialGradient(0, 0, 0.06, 0, 0, 1.29);
+  floorLight.addColorStop(0, "#bbb09938");
+  floorLight.addColorStop(1, "#aaa18c00");
+  ctx.fillStyle = floorLight;
+  ctx.fillRect(-1.3, -1.3, 2.6, 2.6);
+  ctx.restore();
+}
+function headline(st, t, layout) {
+  const { columnX, columnW } = layout,
+    x = columnX + columnW * 0.5;
+  const i = beats.findLastIndex((b) => t >= b[0]);
+  const [start, a, b] = beats[i];
+  const p = st.isPortrait;
+  function row(text, offset, size, ink, delay) {
+    const enter = i ? ease(delay, delay + 0.24, t - start) : 1;
+    const y = st.safe.top + offset + 10 * (1 - enter);
+    const opts = { role: "headline", alpha: 0.78 + 0.22 * enter, letterSpacing: 0.4, strokeColor: "#121315" };
+    label(st, text, x, y, size, columnW, ink, { ...opts, strokeWidth: 4, shadowBlur: 5 });
+    // A fine inner keyline keeps the slab serifs light at display sizes.
+    label(st, text, x, y, size, columnW, "transparent", { ...opts, strokeWidth: size * 0.017, decorative: true });
+  }
+  row(a, p ? 52 : 72, p ? 74 : 60, cream, 0);
+  row(b, p ? 158 : 181, p ? 114 : 96, lemon, 0.055);
+}
+function line(ctx, x0, y0, x1, y1, color, width) {
+  ctx.beginPath();
+  ctx.moveTo(x0, y0);
+  ctx.lineTo(x1, y1);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = width;
+  ctx.stroke();
+}
+function dot(ctx, x, y, r, color) {
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, TAU);
+  ctx.fillStyle = color;
+  ctx.fill();
+}
+function telemetry(st, t, g, layout) {
+  const { ctx, safe, isPortrait: p } = st,
+    { columnX: l, columnW: w } = layout;
+  const mid = l + w / 2,
+    y1 = safe.bottom - (p ? 74 : 78),
+    y0 = y1 - (p ? 222 : 313);
+  const x0 = l + (p ? 74 : 56),
+    x1 = l + w - 22;
+  const timeY = y0 - (p ? 169 : 201);
+  const count = Math.round(dovesAt(g));
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  const title = g === 1 ? "Day 1" : "Generation " + Math.round(g);
+  const { width } = label(st, title, mid, timeY, p ? 53 : 43, w - 124, cream, { role: "generation" });
+  const rule = ctx.createLinearGradient(l, 0, l + w, 0);
+  rule.addColorStop(0, "#f6f3eb0a");
+  rule.addColorStop(0.35, "#f6f3eb80");
+  rule.addColorStop(0.65, "#f6f3eb80");
+  rule.addColorStop(1, "#f6f3eb0a");
+  for (const side of [-1, 1]) {
+    line(ctx, mid + side * (width / 2 + 24), timeY, mid + side * (w / 2 - 3), timeY, rule, 2);
+  }
+  const keyY = y0 - (p ? 82 : 97);
+  for (const [i, name, value, tint] of [
+    [0, "Doves", count, blue],
+    [1, "Hawks", N - count, coral],
+  ]) {
+    const x = mid + (i - 0.5) * w * 0.522;
+    const keyW = w * (p ? 0.37 : 0.45);
+    const nameX = x - keyW / 2 + (p ? 67 : 51);
+    const numberX = x + keyW / 2;
+    line(ctx, x - keyW / 2, keyY, nameX - 18, keyY, tint, 4);
+    dot(ctx, (x - keyW / 2 + nameX - 18) / 2, keyY, 7, tint);
+    label(st, name, nameX, keyY, p ? 46 : 35, keyW * 0.5, tint, { role: "strategy", align: "left" });
+    label(st, value, numberX, keyY, p ? 55 : 46, keyW * 0.29, cream, { role: "count", align: "right" });
+  }
+  // Ease the axis outward without ever moving the playhead backwards.
+  const horizon = 10 + (G - 10) * ((g - 1) / (G - 1)) ** 1.12;
+  const X = (n) => lerp(x0, x1, (n - 1) / (horizon - 1)),
+    Y = (n) => lerp(y1, y0, n / N);
+  const head = X(g), halfway = Y(N / 2);
+  const tick = { family: sans, role: "axis" };
+  for (const v of [0, N / 2, N]) {
+    const y = Y(v);
+    label(st, v, x0 - 17, y, p ? 32 : 26, 51, "#CBCBC8", { ...tick, align: "right" });
+    if (v === N / 2) ctx.setLineDash([6, 8]);
+    line(ctx, x0, y, x1, y, v === 0 ? "#eeeeec80" : "#eeeeec35", 1.8);
+    ctx.setLineDash([]);
+  }
+  line(ctx, x0, y0, x0, y1, "#eeeeec80", 1.8);
+  line(ctx, x1, y0, x1, y0 + 14, "#eeeeec56", 2);
+  line(ctx, x1 - 14, y0, x1, y0, "#eeeeec56", 2);
+  const spacing = horizon < 20 ? 5 : 10;
+  for (let k = 0; k <= horizon + 0.001; k += spacing) {
+    const val = k || 1,
+      x = X(val);
+    line(ctx, x, y1, x, y1 + 9, "#eeeeec90", 2);
+    label(st, val, x, y1 + (p ? 43 : 40), p ? 32 : 26, 65, "#D2D1CE", tick);
+  }
+  line(ctx, head, y0, head, y1, "#FFFFFF3D", 1.8);
+  for (const [isDove, tint] of [
+    [false, coral],
+    [true, blue],
+  ]) {
+    const y = (n) => Y(isDove ? dovesAt(n) : N - dovesAt(n));
+    ctx.beginPath();
+    ctx.moveTo(x0, y(1));
+    for (let i = 1; i < g; i += 0.125) ctx.lineTo(X(i), y(i));
+    ctx.lineTo(head, y(g));
+    ctx.strokeStyle = tint;
+    ctx.lineWidth = p ? 7 : 5.5;
+    ctx.stroke();
+    ctx.lineTo(head, halfway);
+    ctx.lineTo(x0, halfway);
+    ctx.closePath();
+    const wash = ctx.createLinearGradient(0, y0, 0, y1);
+    wash.addColorStop(0, tint + "38");
+    wash.addColorStop(0.5, tint + "03");
+    wash.addColorStop(1, tint + "38");
+    ctx.fillStyle = wash;
+    ctx.fill();
+    const tip = y(g);
+    dot(ctx, head, tip, 15 + 1.5 * sin(t * 5), tint + "35");
+    dot(ctx, head, tip, 9, tint);
+    dot(ctx, head, tip, 3.7, "#fffdf0");
+  }
+  // Mark the first tied census, even as that point moves with the scale.
+  if (tie && g >= tie) {
+    const pulse = ease(tie, tie + 5, g);
+    ctx.beginPath();
+    ctx.arc(X(tie), halfway, 10 + 20 * pulse, 0, TAU);
+    ctx.strokeStyle = "rgba(244,236,102," + (1 - pulse) + ")";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    dot(ctx, X(tie), halfway, 6, "#202124");
+    dot(ctx, X(tie), halfway, 3.8, lemon);
+  }
+  ctx.restore();
+}
+stage.onResize((w, h) => renderer.setSize(w, h, false));
+renderer.setSize(stage.W, stage.H, false);
+stage.start((t, st) => {
+  const layout = framing(st, t),
+    g = generation(t);
+  background(st, layout);
+  drawField(st, t, g, layout);
+  drawLesson(st, t, layout);
+  headline(st, t, layout);
+  telemetry(st, t, g, layout);
+});
+</script>
+</body>
+</html>

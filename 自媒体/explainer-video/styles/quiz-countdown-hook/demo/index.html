@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The metronome test</title>
+</head>
+<body>
+<script type="module">
+import { ExplainerStage } from "/core/runtime/stage.js";
+import { smoothstep, TAU } from "/core/runtime/motion.js";
+import { THREE, createPhysicalWorld, PhysicalMaterials, drawMonumentType, drawPhysicalCaption } from "/core/runtime/physical-world.js";
+
+const acts = [
+  ["Find the gold", "Three sealed cubes", "One cube holds a gold sphere."],
+  ["One clue", "Count the neighbours", "The winning cube has a neighbour on each side."],
+  ["Five beats", "Make your choice", "Pick a letter before the fifth beat ends."],
+  ["Cube B", "The middle position", "Only B has both A and C beside it."],
+];
+const chapters = acts.map(([title], i) => ({ title, start: 5 * i, end: 5 * (i + 1) }));
+const captions = chapters.map(({ start, end }, i) => ({ start, end, text: acts[i][2] }));
+const events = [10, 11, 12, 13, 14].map(t => ({ t, sfx: "shutter" }));
+events.push({ t: 15.65, sfx: "whoosh" }, { t: 17.1, sfx: "chime" });
+const st = new ExplainerStage({
+  id: "quiz-countdown-hook", title: "The metronome test", bg: "#FBF9F5", duration: 20,
+  chapters, captions, events,
+});
+st.meta.bgm = "cyber_grid";
+st.meta.narration = captions.map(cue => cue.text).join(" ");
+// The physical-world compositor reads logical width and height on every aspect change.
+Object.defineProperties(st, { width: { get: () => st.W }, height: { get: () => st.H } });
+const world = createPhysicalWorld("gallery-daylight", { shadowSpan: 7 });
+const { scene, camera } = world;
+
+function part(geometry, material, x, y, z, parent = scene) {
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.position.set(x, y, z);
+  mesh.castShadow = mesh.receiveShadow = true;
+  parent.add(mesh);
+  return mesh;
+}
+
+const brass = PhysicalMaterials.brushedMetal("#B38947", 0.87, 0.30);
+const bright = PhysicalMaterials.brushedMetal("#F1C56B");
+const enamel = PhysicalMaterials.matteCeramic("#24477C");
+const ceramic = PhysicalMaterials.matteCeramic("#F6F0E4");
+const plinths = ["#1E293B", "#2563EB", "#D97706"].map(color => PhysicalMaterials.stone(color));
+const ensemble = new THREE.Group();
+ensemble.scale.setScalar(1.5);
+scene.add(ensemble);
+const gold = PhysicalMaterials.brushedMetal("#FFBC38");
+gold.emissive.set("#F9A126");
+
+function block(w, h, d, mat, x, y, z, parent) {
+  return part(new THREE.BoxGeometry(w, h, d), mat, x, y, z, parent);
+}
+function turned(profile, mat, x, y, z, parent) {
+  const points = profile.map(([r, h]) => new THREE.Vector2(r, h));
+  return part(new THREE.LatheGeometry(points, 64), mat, x, y, z, parent);
+}
+const vessels = [];
+for (const [index, letter] of ["A", "B", "C"].entries()) {
+  const station = new THREE.Group();
+  ensemble.add(station);
+  const height = [1.34, 1.74, 1.08][index];
+  turned([[0.01,0],[0.78,0],[0.84,0.06],[0.84,0.15],[0.78,0.19],
+    [0.78,height-0.10],[0.83,height-0.065],[0.83,height],[0.01,height]],
+    plinths[index], 0, 0, 0, station);
+  const piston = part(new THREE.CylinderGeometry(0.39,0.39,1,48), brass, 0, height, 0, station);
+  const box = new THREE.Group();
+  station.add(box);
+  block(1.32, 0.12, 1.32, ceramic, 0, 0.06, 0, box);
+  block(1.32, 1.02, 0.12, ceramic, 0, 0.63, 0.60, box);
+  block(1.32, 1.02, 0.12, ceramic, 0, 0.63, -0.60, box);
+  for (const side of [-1,1]) block(0.12, 1.02, 1.08, ceramic, side * 0.60, 0.63, 0, box);
+  const hinge = new THREE.Group();
+  hinge.position.set(0, 1.15, -0.60);
+  box.add(hinge);
+  block(1.35, 0.13, 1.35, ceramic, 0, 0.068, 0.60, hinge);
+  block(1.28, 0.024, 1.28, brass, 0, 0, 0.60, hinge);
+  const pin = part(new THREE.CylinderGeometry(0.073, 0.073, 1.19, 24), brass, 0, 0, 0, hinge);
+  pin.rotation.z = Math.PI / 2;
+
+  // Transfer lettering fired onto the porcelain front.
+  const decal = document.createElement("canvas");
+  decal.width = decal.height = 192;
+  const g = decal.getContext("2d");
+  g.font = "bold 152px Georgia";
+  g.textAlign = "center"; g.textBaseline = "middle";
+  g.fillStyle = "#233E6B"; g.fillText(letter, 96, 105);
+  const map = new THREE.CanvasTexture(decal);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const transfer = new THREE.MeshStandardMaterial({ map, transparent: true, depthWrite: false });
+  const label = part(new THREE.PlaneGeometry(0.78, 0.78), transfer, 0, 0.59, 0.665, box);
+  label.castShadow = false;
+  vessels.push({ station, height, box, piston, hinge });
+}
+const middle = vessels[1];
+const prize = part(new THREE.SphereGeometry(0.42, 64, 40), gold, 0, 0.58, 0, middle.box);
+const glow = new THREE.PointLight(0xffb83b, 0, 3);
+prize.add(glow);
+
+const clock = new THREE.Group();
+ensemble.add(clock);
+function housing(w0, w1, depth0, depth1, h, mat, y) {
+  const geom = new THREE.BoxGeometry(1, 1, 1);
+  const pos = geom.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const top = pos.getY(i) > 0;
+    pos.setXYZ(i, pos.getX(i) * (top ? w1 : w0), (pos.getY(i) + 0.5) * h,
+      pos.getZ(i) * (top ? depth1 : depth0));
+  }
+  geom.computeVertexNormals();
+  return part(geom, mat, 0, y, 0, clock);
+}
+block(1.02, 0.11, 0.86, enamel, 0, 0.065, 0, clock);
+housing(1.01, 0.25, 0.82, 0.31, 1.93, brass, 0.12);
+const face = housing(0.78, 0.15, 0.01, 0.01, 1.63, enamel, 0.23);
+face.rotation.x = -0.132;
+face.position.z = 0.409;
+for (let i = 0; i < 10; i++) {
+  const y = 0.51 + i * 0.14;
+  const z = 0.425 - (y - 0.23) * 0.132;
+  block(i % 3 === 0 ? 0.22 : 0.115, 0.018, 0.014, bright, 0, y, z, clock);
+}
+const pendulum = new THREE.Group();
+pendulum.position.set(0, 0.39, 0.465);
+clock.add(pendulum);
+block(0.057, 1.65, 0.045, bright, 0, 0.76, 0, pendulum);
+block(0.24, 0.23, 0.13, brass, 0, 1.10, 0.045, pendulum);
+const axle = part(new THREE.CylinderGeometry(0.085, 0.085, 0.12, 32), bright, 0, 0, 0.04, pendulum);
+axle.rotation.x = Math.PI / 2;
+
+st.start(t => {
+  const lift = smoothstep(15, 16.0, t);
+  const open = smoothstep(15.65, 17.2, t);
+  const emerge = smoothstep(16.55, 18.0, t);
+  for (const [i, v] of vessels.entries()) {
+    v.station.position.set((i - 1) * (st.isPortrait ? 1.82 : 2.19) + 0.62, 0, i === 1 ? -0.74 : 0);
+    const rise = v === middle ? 0.50 * lift : 0;
+    v.piston.scale.y = Math.max(0.001, rise);
+    v.piston.position.y = v.height + rise / 2;
+    v.box.position.y = v.height + rise;
+  }
+  middle.hinge.rotation.x = -2.33 * open;
+  prize.position.y = 0.58 + 1.15 * emerge;
+  gold.emissiveIntensity = 0.22 * emerge;
+  glow.intensity = 2 * emerge;
+  clock.position.set(st.isPortrait ? -1.60 : -2.32, 0, st.isPortrait ? 1.91 : 1.47);
+  clock.rotation.y = 0.13;
+  pendulum.rotation.z = 0.52 * Math.cos(Math.PI * t) * (1 - smoothstep(15, 16, t));
+  camera.fov = st.isPortrait ? 46 : 38 + 7 * lift;
+  camera.position.set(st.isPortrait ? 3.1 : 3.2, st.isPortrait ? 9.0 : 6.3, st.isPortrait ? 21.2 : 10.9);
+  camera.lookAt(0.13, 2.08 + 0.85 * lift, 0.48);
+  camera.updateProjectionMatrix();
+  world.renderToStage(st);
+  const [text, subtext, captionText] = acts[Math.min(3, Math.floor(t / 5))];
+  drawMonumentType(st, {
+    text, subtext, x: st.safe.left + 8, y: st.safe.top + 4,
+    size: st.isPortrait ? 98 : 86, subSize: st.isPortrait ? 35 : 30,
+    maxWidth: st.safe.w - 16, color: "#14161C", alpha: 1,
+  });
+  drawPhysicalCaption(st, captionText, world.preset);
+});
+</script>
+</body>
+</html>

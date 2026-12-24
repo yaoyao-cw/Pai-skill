@@ -1,0 +1,42 @@
+{
+  "id": "prompt-to-profit-loop",
+  "station": "03-ai-tech",
+  "stationTitleEn": "AI Workflows & Tech Reviews",
+  "stationTitleZh": "AI 工作流与科技横评",
+  "order": 34,
+  "titleEn": "Multi-Channel Content Flywheel",
+  "titleZh": "多平台内容分发飞轮",
+  "taglineEn": "Watch one research idea take five shapes and feed the next edition.",
+  "taglineZh": "一条深度选题变成五种内容，读者反馈回流到下一期。",
+  "palette": [
+    "#FBF9F5",
+    "#EAE5DC",
+    "#D4AF37",
+    "#2563EB",
+    "#14161C"
+  ],
+  "bgm": "editorial_pulse",
+  "bestForEn": [
+    "Content repurposing",
+    "Newsletter launches",
+    "Creator distribution strategy"
+  ],
+  "bestForZh": [
+    "长内容复用",
+    "通讯产品发布",
+    "创作者分发策略"
+  ],
+  "demoTitleEn": "Five Editions · The life of one idea",
+  "demoTitleZh": "五种版本 · 一个选题的生命周期",
+  "duration": 20,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Nested gimbal bearings",
+    "Brushed brass and cobalt enamel",
+    "Veined marble plinth",
+    "Analytical rotor acceleration"
+  ]
+}

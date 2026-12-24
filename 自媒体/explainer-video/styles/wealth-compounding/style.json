@@ -1,0 +1,67 @@
+{
+  "id": "wealth-compounding",
+  "station": "05-finance-maps",
+  "stationTitleEn": "Business, Money & Global Maps",
+  "stationTitleZh": "商业拆解、财富逻辑与全球地图",
+  "order": 56,
+  "titleEn": "Editorial Finance & Compounding",
+  "titleZh": "极简商业与复利图解",
+  "taglineEn": "A torn banknote opens onto a working brass vault. Follow one deposit from a split paycheck to four decades of growth.",
+  "taglineZh": "透过撕开的钞票看黄铜金库运转，跟随一笔本金，见证四十年的复利增长。",
+  "palette": [
+    "#395E3D",
+    "#051B14",
+    "#FFFDF7",
+    "#F6C15A",
+    "#86BBA0"
+  ],
+  "bgm": "docu_drone",
+  "bestForEn": [
+    "Personal finance & wealth-building explainers",
+    "Dividend reinvestment, FIRE & asset allocation",
+    "Fintech, private wealth & family office storytelling"
+  ],
+  "bestForZh": [
+    "个人财富管理与复利思维深度科普",
+    "资产配置、现金流管道与财务自由拆解",
+    "财富管理机构、ETF 与长线投资方法论"
+  ],
+  "demoTitleEn": "How to Actually Build Wealth",
+  "demoTitleZh": "财富究竟是怎样积累起来的",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Torn paper masks and engraved banknote detail",
+    "Hand-drawn condensed vector lettering",
+    "Proportional Sankey ribbons",
+    "Three.js brass flywheel and milled coin stacks",
+    "Annual interest crossover plot"
+  ],
+  "fps": 30,
+  "benchmarkChannel": {
+    "name": "How Money Works",
+    "handle": "@HowMoneyWorks",
+    "url": "https://www.youtube.com/@HowMoneyWorks",
+    "subscribers": 1770000,
+    "subscribersDisplay": "1.77M",
+    "referenceVideo": "https://www.youtube.com/watch?v=_INmFnlp-hU",
+    "referenceTitle": "The Hidden Brilliance of Stealth Wealth - How Money Works"
+  },
+  "darkHorses": [
+    {
+      "name": "How Money Works Uncut",
+      "handle": "@HowMoneyWorksUncut",
+      "subscribers": 122000,
+      "subscriber_source": "yt-dlp channel_follower_count",
+      "recent_hit_title": "Broken Incentives",
+      "recent_hit_url": "https://www.youtube.com/watch?v=FzqcXVPtNZs",
+      "views": 256763,
+      "why_code_can_replicate": "Same faceless finance-animation grammar as the main HMW channel at mid-tier scale—Sankey/flywheel scenes replace stock B-roll.",
+      "faceless": true,
+      "checked_at": "2026-12-12T13:20:00+08:00"
+    }
+  ]
+}

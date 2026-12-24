@@ -1,0 +1,791 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The Landing at George Yard</title>
+  <script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from "three";
+import { ExplainerStage } from "/core/runtime/stage.js";
+import { createRng, lerp, noise2D, smoothstep, TAU, withAlpha } from "/core/runtime/motion.js";
+
+const cuts = [0, 4.5, 9, 14, 19.5, 24];
+const stage = new ExplainerStage({
+  id: "lemmino-noir-dossier", title: "The Landing at George Yard", bg: "#101010",
+  fps: 30, duration: 24,
+  chapters: ["Martha Tabram", "George Yard", "The building", "The landing", "The inquest"]
+    .map((title, i) => ({ title, start: cuts[i], end: cuts[i + 1] })),
+  events: [
+    { t: 0.4, sfx: "paper_flip", gain: 0.46 }, { t: 6.6, sfx: "marker", gain: 0.46 },
+    { t: 9, sfx: "sub_drop", gain: 0.42 }, { t: 14.3, sfx: "data_tick", gain: 0.5 },
+    { t: 16.85, sfx: "data_tick", gain: 0.5 }, { t: 19.5, sfx: "shutter", gain: 0.33 }
+  ]
+});
+stage.meta.bgm = "docu_drone";
+stage.meta.narration = "On August seventh, eighteen eighty-eight, Martha Tabram was found in Whitechapel. Two men remembered seeing her in George Yard Buildings. Both described the same first-floor landing. Crow passed at three thirty. Reeves came down at four forty-five. Seventy-five minutes apart. What had Crow seen? Even he couldn't say whether she was alive.";
+
+const ink = "#101010", paper = "#EAE9E5", red = "#D83D43", cyan = "#98B7BA", amber = "#C7AD79";
+const mono = '"Courier New", monospace', serif = 'Georgia, "Times New Roman", serif';
+const sans = '"Helvetica Neue", Arial, sans-serif';
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const { ctx } = stage;
+function label(s, x, y, size, maxWidth, opts = {}) {
+  stage.drawText(s, x, y, { family: mono, weight: 400, color: paper, baseline: "middle",
+    size, maxWidth, ...opts });
+}
+function sheet(w, h = w) {
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  return c;
+}
+function path(points, stroke, width, fill) {
+  ctx.beginPath();
+  for (const [x,y] of points) ctx.lineTo(x,y);
+  if (fill) { ctx.closePath(); ctx.fillStyle = fill; ctx.fill(); }
+  if (stroke) { ctx.lineWidth = width; ctx.strokeStyle = stroke; ctx.stroke(); }
+}
+
+// The only photographic source is the engraving inside the supplied first still.
+// Sample just the print inside its red edge. All mounts, type and scenery are drawn here.
+const source = new Image();
+source.src = "data:image/jpeg;base64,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";
+await source.decode();
+
+// The thumbnail's chroma subsampling bleeds the red mount into the print.
+// Recover the ink plate once, before magnifying it or adding paper fibres.
+const print = sheet(136,168);
+{
+  const g = print.getContext("2d");
+  g.drawImage(source,173,96,136,168,0,0,136,168);
+  const image = g.getImageData(0,0,136,168), data = image.data;
+  const luma = Float32Array.from({length:136*168},(_,j)=>
+    .299*data[j*4]+.587*data[j*4+1]+.114*data[j*4+2]);
+  for(let i=0;i<luma.length;i++){
+    const l = luma[i], detail = i<136 || i>=136*167 || i%136===0 || i%136===135
+      ? 0 : l-(luma[i-1]+luma[i+1]+luma[i-136]+luma[i+136])*.25;
+    data[i*4]=data[i*4+1]=data[i*4+2]=Math.min(230,l*1.095-12+detail*.29);
+  }
+  g.putImageData(image,0,0);
+}
+
+function grainTile() {
+  const tile = sheet(384), g = tile.getContext("2d"), rng = createRng(1888);
+  const data = g.createImageData(tile.width, tile.height);
+  for (let i=0; i<data.data.length; i+=4) {
+    const v = rng() > .5 ? 255 : 0;
+    data.data.set([v,v,v,Math.floor(33*rng()**2)],i);
+  }
+  g.putImageData(data,0,0);
+  return ctx.createPattern(tile,"repeat");
+}
+const grain = grainTile();
+function distress(t, strength) {
+  ctx.save();
+  const f = Math.floor(t*30);
+  ctx.translate(-((f*83)%384),-((f*131)%384));
+  ctx.fillStyle = grain;
+  ctx.globalAlpha = strength;
+  ctx.fillRect(0,0,stage.W+384,stage.H+384);
+  ctx.restore();
+}
+function vignette(amount) {
+  ctx.save();
+  ctx.scale(stage.W,stage.H);
+  const g = ctx.createRadialGradient(.5,.49,.19,.5,.49,.72);
+  g.addColorStop(0,"#0000");
+  g.addColorStop(.62,withAlpha("#000000",amount*.38));
+  g.addColorStop(1,withAlpha("#000000",amount));
+  ctx.fillStyle = g;
+  ctx.fillRect(0,0,1,1);
+  ctx.restore();
+}
+
+// A slightly irregular deckle is fixed to the paper, independent of the film grain.
+function portrait(x,y,h,plaque,locator=false) {
+  const w = h * (locator ? .757 : .816), edge = h*(plaque ? .018 : .022);
+  const corners = [[-w/2,-h/2],[w/2,-h/2],[w/2,h/2],[-w/2,h/2]];
+  const rim = [];
+  for (let k=0; k<4; k++) {
+    const [ax,ay] = corners[k], [bx,by] = corners[(k+1)%4];
+    for (let j=0; j<180; j++) {
+      const chip = noise2D(j*.46,k,11)*1.7 + noise2D(j*.065,k,23)*2;
+      rim.push([lerp(ax,bx,j/180)+(k%2?chip:0),lerp(ay,by,j/180)+(k%2?0:chip)]);
+    }
+  }
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.shadowColor = locator ? "#fff9" : plaque ? "#000b" : "#b3233730";
+  ctx.shadowBlur = locator ? 39 : 17;
+  path(rim,null,0,plaque ? "#F1F0EC" : "#EC3740");
+  ctx.shadowBlur = 0;
+  ctx.beginPath();
+  ctx.rect(-w/2+edge,-h/2+edge,w-2*edge,h-2*edge);
+  ctx.clip();
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(print,-w/2+edge,-h/2+edge,w-2*edge,locator?(w-2*edge)*print.height/print.width:h-2*edge);
+  ctx.save();
+  ctx.globalAlpha *= .71;
+  ctx.fillStyle = grain;
+  ctx.fillRect(-w/2,-h/2,w,h);
+  ctx.restore();
+  if (locator) {
+    const wash=ctx.createLinearGradient(0,h*.18,0,h*.49);
+    wash.addColorStop(0,"#09090900");
+    wash.addColorStop(.72,"#090909f8");
+    wash.addColorStop(1,"#090909");
+    ctx.fillStyle=wash;
+    ctx.fillRect(-w/2,h*.17,w,h*.34);
+    label("WHITECHAPEL",0,h*.369,h*.043,w*.87,
+      {family:sans,weight:600,align:"center",letterSpacing:4});
+  }
+  ctx.restore();
+  if (plaque) {
+    const bw = w*.703, bh = h*(locator ? .112 : .078);
+    ctx.fillStyle = "#0a0a0a";
+    ctx.strokeStyle = paper;
+    ctx.lineWidth = h*.008;
+    ctx.fillRect(x-bw/2,y+h/2-bh/2,bw,bh);
+    ctx.strokeRect(x-bw/2,y+h/2-bh/2,bw,bh);
+    label(locator?"George Yard":"MARTHA TABRAM",x,y+h/2,h*(locator ? .052 : .033),bw-34,
+      {family:locator?mono:serif,align:"center",letterSpacing:locator?1:4});
+  }
+}
+
+function archive(st,u,p,last) {
+  const {W,H,safe,isPortrait:P} = st;
+  ctx.fillStyle = ink;
+  ctx.fillRect(0,0,W,H);
+  const move = last ? smoothstep(.24,1.16,u) : smoothstep(.38,1.71,u);
+  const left = P ? W/2 : W*.254;
+  const top = P ? safe.top+safe.h*.333 : H*.5;
+  const h = P ? 834 : 702;
+  const x = P ? W/2 : W*.451;
+  const y = P ? top+h*.5+259 : H*.5;
+  const align = P ? "center" : "left";
+  const width = P ? safe.w*.94 : safe.right-x-61;
+  // Briefly keep both sightings out of focus behind the centred print.
+  if (last && u<.67) {
+    ctx.save();
+    ctx.filter = "blur(5px)";
+    for (const side of [-1,1]) {
+      const tx = P?W/2:W*(.5+side*.32), ty=P?H*(side<0?.19:.77):H*.52;
+      const opts={align:"center",alpha:.44*(1-smoothstep(.04,.67,u))};
+      label(side<0?"03:30":"04:45",tx,ty-30,34,292,opts);
+      label(side<0?"Alfred Crow":"John Reeves",tx,ty+18,27,292,{...opts,family:serif,style:"italic"});
+    }
+    ctx.restore();
+  }
+  st.useCamera({zoom:1+.032*p},()=>{
+    portrait(lerp(W/2,left,move),lerp(P?H*.46:H*.5,top,move),h,last);
+    if (!last) {
+      const show = at=>smoothstep(at,at+.42,u);
+      label("7 August 1888",x,y-147,P?36:28,width,
+        {alpha:show(1.39),color:"#C4C4C1",align});
+      label("MARTHA TABRAM",x,y-83,P?67:54,width,
+        {family:sans,weight:300,letterSpacing:8,alpha:show(1.33),align});
+      label("George Yard Buildings",x,y+33,P?43:35,width,
+        {alpha:show(1.55),align});
+      label("Whitechapel, London",x,y+92,P?38:32,width,
+        {alpha:show(1.76),color:"#C0C0BC",align});
+      label("First-floor landing",x,y+157,P?38:32,width,
+        {alpha:show(2.32),family:serif,style:"italic",color:"#CFCECA",align});
+    } else {
+      const lines = ["“He did not then know", "whether the person was", "alive or dead.”"];
+      const gap = P ? 78 : 68;
+      lines.forEach((s,i)=>{
+        const a = smoothstep(.96+i*.34,1.39+i*.34,u);
+        // Red ink follows the spoken clause, settling on the uncertainty.
+        const emphasis = smoothstep(1.19+i*.58,1.54+i*.58,u) *
+          (i===2 ? 1 : 1-smoothstep(1.92+i*.58,2.4+i*.58,u));
+        const color = `rgb(${192+46*emphasis},${191-80*emphasis},${189-83*emphasis})`;
+        label(s,x,y+(i-1)*gap-44,P?55:43,width,{align,color,alpha:a});
+      });
+      label("The Times, 10 August 1888",P?x:x+width*.42,y+gap+51,P?35:27,width,
+        {align:"center",family:serif,style:"italic",color:"#C3C2BF",alpha:smoothstep(2.04,2.57,u)});
+    }
+  });
+  vignette(.105);
+}
+
+// Oblique survey. Blocks share crooked lot lines but keep separate party walls.
+// The 18 by 9 footprint is reused in the plaster cutaway.
+const camera = new THREE.PerspectiveCamera(30,16/9,.2,450);
+function rig(st,focus,yaw,elevation,distance) {
+  const r = Math.cos(elevation)*distance;
+  camera.aspect = st.W/st.H;
+  camera.position.set(r*Math.sin(yaw),Math.sin(elevation)*distance,r*Math.cos(yaw)).add(focus);
+  camera.lookAt(focus);
+  camera.updateProjectionMatrix();
+  camera.updateMatrixWorld();
+}
+function project(x,y,z) {
+  const a = V(x,y,z).project(camera);
+  return [(1+a.x)*stage.W/2,(1-a.y)*stage.H/2];
+}
+const lots = [];
+function streetPlan() {
+  const rng = createRng("Spitalfields");
+  for (const [near,far,split,slope] of [
+    [-108,-79,-5,.16],[-75,-54,-21,.11],[-49,-21,17,-.06],
+    [-17,5,0,0],[12,36,-48,.035],[40,65,-48,.065],[71,107,-48,.16]
+  ]) {
+    for (const sign of [-1,1]) {
+      let x = split + sign*(near===-17 ? 11 : near>5 ? 3.6 : 2);
+      while (Math.abs(x)<125) {
+        const w = 3.2+rng()*6.8, d = far-near, gap = rng()<.16 ? 3 : .14;
+        const a = Math.min(x,x+sign*w), b = a+w;
+        const lane = Math.sin(a*.08)*1.3;
+        const parcel = (l,r,t,bt,h) => {
+          const front = i=>i*slope+lane;
+          lots.push({ corners:[[l,t+front(l)],[r,t+front(r)],[r,bt+front(r)],[l,bt+front(l)]],
+            h, tone:Math.floor(37+rng()*24) });
+        };
+        const depth = d*(.23+rng()*.22);
+        parcel(a,b,near,near+depth,.35+rng()*1.5);
+        parcel(a,b,far-d*(.24+rng()*.24),far,.4+rng()*1.4);
+        if (rng()<.73) parcel(a,a+w*.39,near+depth+.1,far-d*.49,.25+rng()*.6);
+        x += sign*(w+gap);
+      }
+    }
+  }
+}
+streetPlan();
+
+// Low-frequency variations in the aerial print travel with the streets.
+// Expose the cleaner drafting layer as the camera racks focus onto the lot.
+const emulsion = sheet(512);
+{
+  const g=emulsion.getContext("2d"), data=g.createImageData(512,512);
+  for (let y=0;y<512;y++) for (let x=0;x<512;x++) {
+    const n=noise2D(x/32,y/29,46)*51+noise2D(x/7,y/6,38)*81+noise2D(x/2,y/2,12)*109;
+    const k=4*(512*y+x);
+    data.data[k]=data.data[k+1]=data.data[k+2]=112+n;
+    data.data[k+3]=255;
+  }
+  g.putImageData(data,0,0);
+}
+
+// A half-resolution diffusion plate keeps the optical blur independent of
+// the full-resolution lettering. Overscan the edges before filtering.
+const diffusion = sheet(1);
+function defocus(frame,W,H,blur) {
+  if(diffusion.width!==W/2+64 || diffusion.height!==H/2+64) {
+    diffusion.width=W/2+64;
+    diffusion.height=H/2+64;
+  }
+  const g=diffusion.getContext("2d");
+  g.clearRect(0,0,diffusion.width,diffusion.height);
+  g.filter="blur("+blur*.5+"px)";
+  g.drawImage(frame,32,32,W/2,H/2);
+  g.filter="none";
+  ctx.drawImage(diffusion,32,32,W/2,H/2,0,0,W,H);
+}
+
+function survey(st,u,p) {
+  const {W,H,isPortrait:P} = st;
+  const resolve = smoothstep(1.63,3.27,u);
+  const advance = p*.3+.7*smoothstep(1.2,4.23,u);
+  rig(st,V(lerp(P?-13:-25,0,advance),0,lerp(4.6,2.4,advance)),
+    lerp(-.43,-.22,p),lerp(1.14,.88,p),(P?1.75:1)*lerp(139,60,advance));
+  const gray=(value)=>`rgb(${value},${value},${value})`;
+  const toneAt=(value)=>gray(lerp(value,value*.43,resolve));
+  ctx.fillStyle = toneAt(148);
+  ctx.fillRect(0,0,W,H);
+  const pt = ([x,z],h=0)=>project(x,h,z);
+  for (const z of [5.32,5.58,11,11.25]) path([pt([-100,z]),pt([100,z])],toneAt(72),2);
+  const visible = lots.filter(({corners})=>{
+    const [x,y] = pt(corners[0]);
+    return x>-500 && x<st.W+500 && y>-580 && y<st.H+540;
+  });
+  visible.sort((a,b)=>pt(a.corners[0])[1]-pt(b.corners[0])[1]);
+  for (const {corners,h} of visible) {
+    const shade=corners.map(([x,z])=>pt([x+1.52*h,z-.87*h]));
+    path(shade,null,0,"#1315179e");
+  }
+  function block(c,h,tone,focus) {
+    const base=c.map(v=>pt(v)), roof=c.map(v=>pt(v,h));
+    const edge = focus ? "#F8948F" : withAlpha("#cbcecb",.26+.29*resolve);
+    for(const i of [3,2]) {
+      const j=(i+1)%4;
+      path([base[i],base[j],roof[j],roof[i]],focus?red:toneAt(49),1,focus?"#75292B":toneAt(i===3?68:37));
+    }
+    const slate=(tone-37)*4+58;
+    path(roof,edge,focus?2.8:1.25,focus?"#B4262C":toneAt(slate));
+    const along=(a,b,f)=>[lerp(a[0],b[0],f),lerp(a[1],b[1],f)];
+    const mid1=along(roof[0],roof[3],.5), mid2=along(roof[1],roof[2],.5);
+    if (focus) {
+      // A shallow street elevation grows out of the footprint. The middle bay
+      // and its three landings align with the section in the next shot.
+      for (let i=0;i<4;i++) {
+        const a=h*(i+.13)/4,b=h*(i+.8)/4;
+        for(const x of [-7.6,-5.35,-3.1,0,3.1,5.35,7.6]){
+          const d=x===0?1.78:.58;
+          path([pt([x-d,4.5],a),pt([x+d,4.5],a),pt([x+d,4.5],b),pt([x-d,4.5],b)],
+            withAlpha("#FF9388",.61*lift),1,withAlpha("#26080F",.71*lift));
+        }
+      }
+      // Keep the circulation core in register with the red bay in the following cut.
+      const line = (a,b,color="#FFD3C6",w=1.7)=>path([pt(a,h),pt(b,h)],color,w);
+      const core = [[-2,-2],[2,-2],[2,4.5],[-2,4.5]].map(v=>pt(v,h));
+      path(core,"#FFE8DE",2,"#E14A49");
+      for (const s of [-1,1]) {
+        for (const x of [2,5.5]) {
+          line([s*x,-4.5],[s*x,.94]);
+          line([s*x,2.48],[s*x,4.5]);
+        }
+        for (const x of [2,5.5]) line([s*x,0],[s*(x+2.48),0]);
+        for(let k=0;k<10;k++) line([.1*s,2.3-k*.3],[1.78*s,2.3-k*.3],"#FFD3C6",1);
+      }
+      line([-2,2.4],[2,2.4]);
+      for (const z of [-4.5,4.5]) for(let i=-3;i<=3;i++) {
+        if(i===0 && z>0)continue;
+        line([2.44*i-.57,z],[2.44*i+.57,z],"#FFFAF5",4);
+      }
+      return;
+    }
+    const ridgeL=along(mid1,mid2,.13), ridgeR=along(mid1,mid2,.87);
+    ridgeL[1]-=8; ridgeR[1]-=8;
+    path([roof[0],roof[1],ridgeR,ridgeL],edge,1,toneAt(slate*.52));
+    path([roof[2],roof[3],ridgeL,ridgeR],edge,1,toneAt(slate+49));
+    path([roof[3],roof[0],ridgeL],edge,1,toneAt(slate+8));
+    path([ridgeL,ridgeR],edge,1.6);
+    // Chimney stacks and dormers break up the rows of roofs.
+    for (const f of [.21,.74]) {
+      const a=along(ridgeL,ridgeR,f);
+      path([a,[a[0]+11,a[1]-2]],"#10121799",5);
+      path([a,[a[0],a[1]-6]],toneAt(212),5);
+    }
+  }
+  for (const lot of visible) block(lot.corners,lot.h,lot.tone,false);
+  if (resolve<1) {
+    const [x,y]=pt([0,0]), [x1,y1]=pt([1,0]), [x2,y2]=pt([0,1]);
+    ctx.save();
+    ctx.transform(x1-x,y1-y,x2-x,y2-y,x,y);
+    ctx.globalAlpha=.39*(1-resolve);
+    ctx.drawImage(emulsion,-138,-138,276,276);
+    ctx.restore();
+  }
+  const corners = [[-9,-4.5],[9,-4.5],[9,4.5],[-9,4.5]];
+  const lift = smoothstep(2.56,4.06,u);
+  ctx.save();
+  ctx.shadowBlur=lerp(45,14,resolve);
+  ctx.shadowColor=withAlpha(red,.89-.4*lift);
+  block(corners,1+3.7*lift,0,true);
+  ctx.restore();
+  // Two sighting arcs sit on the paper plane. Their centre is the stair bay.
+  const origin=pt([0,4.5]);
+  ctx.setLineDash([9,9]);
+  for(const r of [14,24]) {
+    path(Array.from({length:161},(_,i)=>pt([r*Math.cos(i*TAU/160),4.5+r*Math.sin(i*TAU/160)])),
+      withAlpha(cyan,.59*resolve),1.35);
+  }
+  ctx.setLineDash([]);
+  const route = [pt([-48,67]),pt([-48,8.35]),pt([0,8.35]),origin];
+  const length = route.slice(1).reduce((sum,[x,y],i)=>sum+Math.hypot(x-route[i][0],y-route[i][1]),0);
+  ctx.save();
+  ctx.setLineDash([length,length]);
+  ctx.lineDashOffset=length*(1-smoothstep(-.79,2.1,u));
+  ctx.shadowColor="#edb833";
+  ctx.shadowBlur=lerp(30,4,resolve);
+  path(route,amber,lerp(25,4,resolve));
+  ctx.setLineDash([]);
+  ctx.fillStyle = "#FFEBBF";
+  ctx.beginPath();
+  ctx.arc(...origin,6*smoothstep(2,2.32,u),0,TAU);
+  ctx.fill();
+  ctx.restore();
+  defocus(st.canvas,W,H,lerp(20,1.15,resolve));
+  vignette(.79);
+  if (resolve>0) {
+    const [lx,ly]=pt([0,8.4]), [rx,ry]=pt([1,8.4]);
+    ctx.save();
+    ctx.translate(lx,ly);
+    ctx.rotate(Math.atan2(ry-ly,rx-lx));
+    label("GEORGE YARD",24,0,P?31:30,st.safe.w*.28,
+      {family:serif,letterSpacing:4,alpha:smoothstep(.57,.89,resolve),shadowBlur:7});
+    ctx.restore();
+  }
+  if (u<2.38) {
+    ctx.save();
+    const leave=smoothstep(1.69,2.38,u);
+    ctx.globalAlpha=1-leave;
+    portrait(W/2,H*.49,(P?755:623)*(1+.032*p+.062*leave),true,true);
+    ctx.restore();
+  }
+}
+
+// Plaster maquette. Each storey is a separate rigid assembly, so lifting a floor
+// also lifts its joinery, glazing, stair stringers and shadows.
+const scene = new THREE.Scene();
+const renderer = new THREE.WebGLRenderer({antialias:true,alpha:false});
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = .98;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+scene.background = new THREE.Color("#C9CDD0");
+scene.fog = new THREE.FogExp2("#C9CDD0",.003);
+const sky = new THREE.HemisphereLight(0xe7f1ff,0xa1a29b,.54);
+const key = new THREE.DirectionalLight(0xfffbf3,3.74);
+key.position.set(-23,26,10);
+key.castShadow = true;
+key.shadow.mapSize.set(2048,2048);
+Object.assign(key.shadow.camera,{left:-21,right:21,bottom:-20,top:22,near:.3,far:85});
+key.shadow.camera.updateProjectionMatrix();
+key.shadow.bias = -.00018;
+key.shadow.normalBias = .014;
+const bounce = new THREE.DirectionalLight(0xe6f7ff,.18);
+bounce.position.set(8,6,-12);
+const spill = new THREE.PointLight(0xff071c,18,8.7,1.65);
+spill.position.set(.62,4.57,4.12);
+scene.add(sky,key,bounce,spill);
+
+const plaster = "#C9CDD0", trim = "#E3E4E1", lead = "#646A70", glass = "#313B42";
+const unit = new THREE.BoxGeometry(), crown = new THREE.IcosahedronGeometry(1,0);
+const clay = new THREE.MeshStandardMaterial({roughness:.94,flatShading:true});
+const stairPaint = clay.clone();
+const vermilion = new THREE.Color("#F13841");
+function assembly(build,material=clay) {
+  const group = new THREE.Group(), batches = new Map();
+  function box(x,y,z,w,h,d,c,rx=0,ry=0,rz=0,geo=unit) {
+    if (!batches.has(geo)) batches.set(geo,[]);
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(rx,ry,rz));
+    batches.get(geo).push([new THREE.Matrix4().compose(V(x,y,z),q,V(w,h,d)),new THREE.Color(c)]);
+  }
+  build(box);
+  for (const [geometry,parts] of batches) {
+    const mesh = new THREE.InstancedMesh(geometry,material,parts.length);
+    parts.forEach(([matrix,color],i)=>{ mesh.setMatrixAt(i,matrix); mesh.setColorAt(i,color); });
+    mesh.castShadow = mesh.receiveShadow = true;
+    group.add(mesh);
+  }
+  scene.add(group);
+  return group;
+}
+
+const pitch = 3.2;
+function storey(level,section=false) {
+  return assembly(box=>{
+    // Perforated walls, with the glazing recessed behind true openings.
+    function windows(front,span,start,count,side=0) {
+      const w=span/count;
+      function part(x,y,z,a,b,c,col) {
+        if (side) box(side*(8.86+z),y,x,c,b,a,col);
+        else box(x,y,front*(4.36+z),a,b,c,col);
+      }
+      part(start+span/2,.44,0,span,.88,.27,plaster);
+      part(start+span/2,2.88,0,span,.64,.27,plaster);
+      part(start+span/2,.15,.145,span,.07,.085,"#a0a5a7");
+      part(start+span/2,3.09,.15,span,.092,.12,trim);
+      for(let i=0;i<count;i++) {
+        const x=start+w*(i+.5), post=(w-1.13)*.5;
+        for (const s of [-1,1]) {
+          part(x+s*(.565+post/2),1.72,0,post,1.68,.27,plaster);
+          part(x+s*.55,1.72,0,.08,1.68,.11,trim);
+        }
+        part(x,1.72,-.066,1.08,1.68,.04,(i+level)%4===1?"#566269":glass);
+        part(x,1.72,0,.046,1.68,.068,trim);
+        for (const y of [1.38,1.98]) part(x,y,.007,1.07,.047,.07,trim);
+        part(x,.87,.13,1.31,.095,.28,trim);
+        part(x,2.61,.13,1.34,.105,.16,trim);
+      }
+    }
+    windows(-1,section?10.9:17.44,-8.72,section?5:8);
+    for (const s of [-1,1]) {
+      if (section && s===1) {
+        box(1.02,-.108,-3.32,2.04,.216,2.36,"#B4B9BB");
+        // The removed wing leaves only a fine survey trace beneath the annotation.
+        for(const x of [2,5.5,8.86]) box(x,-.212,0,.03,.015,8.95,"#969D9F");
+        for(const z of [-4.45,0,4.45]) box(5.45,-.212,z,6.91,.015,.032,"#969D9F");
+        continue;
+      }
+      windows(1,6.64,s<0?-8.72:2.08,3);
+      windows(0,9,-4.5,4,s);
+      box(s*5.52,-.108,0,6.96,.216,9,"#B4B9BB");
+      box(s*1.02,-.108,-3.32,2.04,.216,2.36,"#B4B9BB");
+      // Cross walls with open doorways, fireplaces and flues.
+      for (const x of [2.04,5.5]) {
+        box(s*x,1.49,-1.3,.19,2.98,6.02,plaster);
+        box(s*x,1.49,3.7,.19,2.98,1.22,plaster);
+        box(s*x,2.6,2.4,.19,.76,1.4,plaster);
+        for(const z of [1.71,3.09]) box(s*x,1.11,z,.26,2.22,.09,trim);
+        box(s*x,.083,-1.3,.27,.166,5.96,"#888f92");
+      }
+      for(const x of [3.76,7.14]) {
+        box(s*(x-.59),1.49,-.1,2.2,2.98,.17,plaster);
+        box(s*(x+1.54),1.49,-.1,.32,2.98,.17,plaster);
+        box(s*(x+.97),2.6,-.1,1,.76,.17,plaster);
+      }
+      box(s*5.5,1.49,-3.76,1.05,2.98,.9,"#AAAFB2");
+      // Recessed hearths, lintels and sill reveals remain legible from above.
+      for(const offset of [-1,1]) {
+        box(s*(5.5+offset*.54),.48,-3.71,.08,.94,.7,glass);
+        box(s*(5.5+offset*.6),1.02,-3.71,.19,.1,1.01,trim);
+        box(s*(5.5+offset*.78),.032,-3.71,.58,.064,1.03,lead);
+      }
+      for(const x of [3.76,7.14]) {
+        for(const z of [-.23,.03]) box(s*(x-.59),.078,z,2.2,.156,.072,"#899094");
+        box(s*(x+.46),1.1,.32,.055,2.2,.94,"#9aa0a5",0,-s*.29);
+      }
+      if(level===3) {
+        box(s*5.5,3.47,-3.76,1.05,.98,.9,plaster);
+        box(s*5.5,3.98,-3.76,1.22,.14,1.02,trim);
+        for(const dx of [-.29,0,.29]) box(s*5.5+dx,4.24,-3.76,.21,.44,.25,lead);
+      }
+    }
+  });
+}
+function flights(level,section=false) {
+  return assembly(box=>{
+    const accent = level===1 ? "#fff" : "#e9e9e9";
+    box(0,-.11,3.39,4,.22,2.22,accent);
+    box(0,1.5,-1.39,4,.2,1.36,accent);
+    // Two opposing flights of ten risers between landings.
+    for (const dir of [-1,1]) {
+      const x=dir*.94, y=dir===-1?0:1.6;
+      for(let k=0;k<10;k++) {
+        const z=.79+dir*(k-4.5)*.3;
+        const top=y+(k+1)*.16;
+        box(x,top-.091,z,1.68,.182,.302,accent);
+        box(x,top-.017,z-dir*.147,1.7,.034,.04,"#fff");
+        box(dir*.15,top+.425,z,.043,.85,.045,"#939393");
+      }
+      box(dir*.15,y+1.73,.79,.083,.085,3.48,"#999",-dir*Math.atan2(1.6,3));
+      box(x,y+.64,.79,1.65,.14,3.4,"#aaa",-dir*Math.atan2(1.6,3));
+    }
+    const postHeight = section && level===1 ? .94 : 2.98;
+    for (const x of [-1.9,1.9]) box(x,postHeight/2,4.34,.2,postHeight,.25,accent);
+    if(section) {
+      if (level===0) for (const x of [-1.9,1.9]) box(x,2.34,-1.95,.17,4.68,.19,accent);
+      if (level===0) box(0,3.18,4.37,4.04,.096,.28,"#fff");
+    }
+    if(level>0) {
+      for(let k=-10;k<=10;k++) box(k*.18,.46,4.37,.045,.92,.045,"#aaa");
+      box(0,.94,4.37,3.8,.09,.1,accent);
+    }
+    if (!section) {
+      box(0,2.86,4.36,3.88,.26,.24,accent);
+      box(0,2.96,4.51,4.05,.055,.08,"#fff");
+      box(0,1.49,-2.1,4,2.98,.125,"#bbb");
+      for (const side of [-1,1]) {
+        box(side*1.889,1.49,-.25,.13,2.98,3.74,accent);
+        box(side*1.889,2.64,2.92,.13,.68,2.65,accent);
+        box(side*1.889,1.15,3.83,.13,2.3,.93,accent);
+        box(side*1.889,-.105,1.19,.2,.21,6.55,"#ccc");
+      }
+    }
+  },stairPaint);
+}
+const floors = Array.from({length:4},(_,i)=>storey(i));
+const stairs = Array.from({length:3},(_,i)=>flights(i));
+const sectionBase = storey(0,true);
+const sectionCore = [flights(0,true),flights(1,true)];
+sectionCore[1].position.y = pitch;
+const cap = assembly(box=>{
+  box(0,-.11,3.39,4,.22,2.22,"#ddd");
+  box(0,1.5,-2.1,4,3,.125,"#bbb");
+  for (const x of [-1.9,1.9]) {
+    box(x,1.49,4.34,.2,2.98,.25,"#eee");
+    box(x,1.49,-.25,.14,2.98,3.74,"#eee");
+    box(x,2.65,2.98,.14,.67,2.77,"#eee");
+    box(x,1.15,3.83,.14,2.3,.93,"#eee");
+    box(x,-.105,1.19,.2,.21,6.55,"#ccc");
+  }
+  for(let k=-10;k<=10;k++) box(k*.18,.46,4.37,.045,.92,.045,"#999");
+  box(0,.94,4.37,3.8,.09,.1,"#ddd");
+  box(0,2.53,4.36,3.88,.93,.24,"#eee");
+  box(0,3.11,1.16,4.09,.24,6.75,"#fff");
+},stairPaint);
+
+// The isolated stair stack sits inside a low section of the same footprint.
+// Wall returns mark the doorways, leaving an unobstructed view to each level.
+const footings = assembly(box=>{
+  box(0,-.121,0,18,.192,9.01,"#bfc4c6");
+  for(const s of [-1,1]){
+    box(s*5.5,.44,-4.39,7,.88,.22,plaster);
+    box(s*8.89,.44,0,.22,.88,9,plaster);
+    box(s*5.5,.23,4.39,7,.46,.22,plaster);
+    for(const x of [2.12,5.5]){
+      box(s*x,.35,-1.36,.18,.7,6.05,plaster);
+      box(s*x,.35,3.78,.18,.7,1.38,plaster);
+      for(const z of [1.72,3.09]) box(s*x,.61,z,.21,1.22,.12,trim);
+    }
+    for(const x of [3.46,6.84]) {
+      box(s*x,.35,-.1,2.6,.7,.17,plaster);
+      box(s*x,.06,-.23,2.6,.12,.1,lead);
+    }
+    box(s*5.5,.73,-3.76,1.05,1.46,.9,"#a6abae");
+    box(s*5.5,1.49,-3.76,1.18,.09,1,trim);
+  }
+});
+
+assembly(box=>{
+  const rng = createRng("George Yard");
+  box(0,-.54,0,220,.36,220,"#C9CDD0");
+  box(0,-.29,0,22,.14,12.4,plaster);
+  for(const z of [6.2,6.55,10.9,11.25,-6.4,-6.65]) box(0,-.35,z,100,.025,.055,"#909599");
+  for(const x of [-11.3,11.3]) box(x,-.35,0,.05,.03,12.5,lead);
+  for (let x=-34;x<=34;x+=2) box(x,-.214,5.35,.018,.016,1.7,"#979EA1");
+  for (const x of [-30,29]) {
+    for(const z of [-12,-2,7]) {
+      const h = 2+rng()*5;
+      box(x,h/2-.34,z,10,h,8,"#ABAFB2");
+      box(x,h-.35,z,10.3,.19,8.3,plaster);
+    }
+  }
+  for(let i=-3;i<=3;i++) {
+    const h = 3+4*rng();
+    box(i*8,h/2-.34,-36,7.8,h,9,"#ABAFB2");
+    box(i*8,h-.34,-36,8,.18,9.2,plaster);
+  }
+  // Small groups of leaves catch the raking key separately from the canopy.
+  for (const [x,z] of [[-14,5.5],[-15.2,2.5],[-15,-1],[-16,-4],[-16.5,-8],[15,-9],[17,-5],[-8,12.9],[-4.6,13.4],[-1.4,13.7]]) {
+    box(x,1.2,z,.26,3,.27,"#565449");
+    const height=3.1+rng()*.84;
+    for(let k=0;k<33;k++) {
+      const a=TAU*rng(), b=Math.acos(2*rng()-1), r=1.63*Math.cbrt(rng());
+      const px=x+r*Math.cos(a)*Math.sin(b),py=height+r*Math.cos(b),pz=z+r*Math.sin(a)*Math.sin(b);
+      box(px,py,pz,.78,.85,.8,"#233820",a,b,0,crown);
+      for(let j=0;j<10;j++){
+        const t=rng()*TAU,v=Math.acos(rng()*2-1),d=.28+rng()*.26;
+        const color=["#1D3923","#335526","#536C28","#3B5D23","#19341D"][Math.floor(rng()*5)];
+        box(px+.7*Math.cos(t)*Math.sin(v),py+.7*Math.cos(v),pz+.7*Math.sin(t)*Math.sin(v),
+          d,d*.82,d*.9,color,t,v,a,crown);
+      }
+    }
+  }
+});
+
+// The sharp centre follows the model. Keep all landings in focus in elevation.
+function focusPrint(W,H,cx,cy,tower,detail) {
+  const frame=renderer.domElement;
+  ctx.drawImage(frame,0,0);
+  ctx.save();
+  ctx.translate(cx,cy);
+  const rx=tower ? H*.41 : detail ? H*.71 : W*.61;
+  const ry=tower ? H*.77 : H*.58;
+  ctx.scale(rx,ry);
+  const mask=ctx.createRadialGradient(0,0,.25,0,0,1);
+  mask.addColorStop(0,"#0000");
+  mask.addColorStop(.33,tower?"#0000":"#0002");
+  mask.addColorStop(.72,"#000b");
+  mask.addColorStop(1,"#000");
+  ctx.fillStyle=mask;
+  ctx.globalCompositeOperation="destination-out";
+  ctx.fillRect(-cx/rx,-cy/ry,W/rx,H/ry);
+  ctx.restore();
+  ctx.save();
+  ctx.globalCompositeOperation="destination-over";
+  defocus(frame,W,H,tower?12:15);
+  ctx.drawImage(frame,0,0);
+  ctx.restore();
+}
+function bloom(x,y,radius,strength) {
+  const light=ctx.createRadialGradient(x,y,0,x,y,radius);
+  light.addColorStop(0,withAlpha("#ff1220",strength));
+  light.addColorStop(.35,withAlpha("#fc152c",strength*.66));
+  light.addColorStop(1,"#eb243100");
+  ctx.fillStyle=light;
+  ctx.fillRect(x-radius,y-radius,radius*2,radius*2);
+}
+function witness(st,u,tower) {
+  const {W,H,safe,isPortrait:P}=st;
+  const fade=tower ? smoothstep(.13,.54,u)*(1-smoothstep(2.56,2.85,u)) : smoothstep(2.85,3.15,u);
+  const side=tower?-1:1;
+  const [ax,ay]=project(side*1.89,3.18,4.46);
+  const x=P?W/2:tower?safe.left+502:safe.right-453;
+  const y=P?safe.top+117:tower?H*.4:H*.315;
+  const align=P?"center":tower?"right":"left";
+  ctx.save();
+  ctx.globalAlpha=fade;
+  const end=P?[x+side*191,y+76]:[x-side*31,y+62];
+  const margin=W*(tower ? .113 : .887);
+  const bend=P?[[margin,ay-65],[margin,end[1]+64]]:[[end[0],ay-70]];
+  path([[ax,ay],...bend,end],"#542026",2.3);
+  ctx.fillStyle="#ffdaac";
+  ctx.strokeStyle="#991e28";
+  ctx.beginPath();
+  ctx.arc(ax,ay,7,0,TAU);
+  ctx.fill();
+  ctx.stroke();
+  ctx.translate(P?x:x+side*110,y+33);
+  ctx.scale(1.65,1);
+  const wash=ctx.createRadialGradient(0,0,20,0,0,175);
+  wash.addColorStop(0,"#dce0e3f5");
+  wash.addColorStop(.44,"#dce0e3b8");
+  wash.addColorStop(1,"#dce0e300");
+  ctx.fillStyle=wash;
+  ctx.fillRect(-175,-175,350,350);
+  ctx.restore();
+  const style={align,color:"#161618",alpha:fade,shadowBlur:6,shadowColor:"#ffffffb5"};
+  label(tower?"03:30":"04:45",x,y,P?75:58,381,{...style,letterSpacing:3});
+  label(tower?"Alfred Crow":"John Reeves",x,y+(P?78:63),P?46:35,381,
+    {...style,family:serif,style:"italic"});
+}
+
+function building(st,u,p,close) {
+  const {W,H,isPortrait:P}=st;
+  const tower=close && u<2.85, detail=close && !tower;
+  const lift=close ? 0 : smoothstep(.04,1.97,u)*(1-smoothstep(2.1,4.68,u));
+  const reveal=close ? 1 : smoothstep(1.87,3.54,u);
+  stairPaint.color.set(plaster).lerp(vermilion,reveal);
+  sectionBase.visible=detail;
+  sectionCore.forEach(part=>{part.visible=detail;});
+  footings.visible=tower;
+  floors.forEach((floor,i)=>{
+    floor.visible=!close;
+    floor.position.y=i*(pitch+1.24*lift);
+    const core=stairs[i] || cap;
+    core.position.y=floor.position.y;
+    core.visible=!detail;
+  });
+  if (tower) {
+    // Establish all four levels and descend toward the first landing.
+    const drift=u/2.85;
+    rig(st,V(P?0:-1.94,P?7.51:6.46,1.16),lerp(-.27,-.09,drift),lerp(.55,.37,drift),
+      P?lerp(45,42,drift):lerp(35.6,32.7,drift));
+  } else if (detail) {
+    // The second witness motivates a cut through the upper storeys.
+    const push=(u-2.85)/2.65;
+    rig(st,V(P?-.18:2.16,P?4.1:3.7,P?1.24:1.72),lerp(-.43,-.22,push),lerp(.78,.95,push),
+      P?lerp(36,33,push):lerp(27,23.7,push));
+  } else {
+    const arc=.68*p+.32*smoothstep(0,1,p);
+    rig(st,V(P?0:-1.34*(1-arc),5.56+.54*arc+2.13*lift,0),lerp(.97,.32,arc),lerp(.715,.416,arc),
+      P?lerp(90,84,arc):lerp(54,42,arc)+4.18*lift);
+  }
+  scene.fog.density=P ? .00165 : .00285;
+  spill.intensity=reveal*(detail?18:tower?31:15);
+  if(renderer.domElement.width!==W || renderer.domElement.height!==H) renderer.setSize(W,H,false);
+  renderer.render(scene,camera);
+  const [cx,cy]=project(0,detail?3.47:tower?6.34:6.4+1.86*lift,detail?2.55:1.2);
+  focusPrint(W,H,cx,cy,tower,detail);
+  vignette(tower ? .73 : .85);
+  if (tower) {
+    const alpha=smoothstep(0,.56,u)*(1-smoothstep(2.39,2.82,u));
+    for(let i=3;i>=1;i--){
+      const [x,y]=project(2.72,i*pitch+.14,4.44);
+      const active=i===1;
+      bloom(x,y,P?135:106,alpha*(active ? .76 : .46));
+      label(String(i),x,y,P?46:36,65,
+        {family:serif,weight:700,style:"italic",align:"center",alpha:alpha*(active?1:.86),
+          color:"#fffaf1",shadowColor:"#86131a",shadowBlur:8});
+    }
+  }
+  if(close)witness(st,u,tower);
+}
+stage.start((t,st)=>{
+  const shot = Math.min(cuts.findLastIndex(start=>t>=start),cuts.length-2);
+  const u=t-cuts[shot], p=u/(cuts[shot+1]-cuts[shot]);
+  if(shot===0 || shot===4) archive(st,u,p,shot===4);
+  if(shot===1) survey(st,u,p);
+  if(shot===2 || shot===3) building(st,u,p,shot===3);
+  distress(t,shot===0 || shot===4 ? .19 : .34);
+});
+</script>
+</body>
+</html>

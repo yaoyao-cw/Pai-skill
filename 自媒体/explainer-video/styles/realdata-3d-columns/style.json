@@ -1,0 +1,55 @@
+{
+  "id": "realdata-3d-columns",
+  "station": "05-finance-maps",
+  "stationTitleEn": "Business, Money & Global Maps",
+  "stationTitleZh": "商业拆解、财富逻辑与全球地图",
+  "order": 80,
+  "titleEn": "3D Monument Scale Comparison",
+  "titleZh": "三维地标高度排队对比",
+  "taglineEn": "Travel along a waterfront line of statues, then read their heights on flag-topped towers above the clouds.",
+  "taglineZh": "沿水岸掠过一排巨像，再升至云端，在飘扬的国旗旁读出每座雕像的高度。",
+  "palette": [
+    "#DDF9FA",
+    "#899FB2",
+    "#384F77",
+    "#10151D",
+    "#FFFFFF",
+    "#F9D525",
+    "#DD8D32",
+    "#68A997"
+  ],
+  "bgm": "editorial_pulse",
+  "bestForEn": [
+    "Monument heights",
+    "International rankings",
+    "Comparisons of scale"
+  ],
+  "bestForZh": [
+    "地标高度比较",
+    "各国数据排名",
+    "数量级对比"
+  ],
+  "demoTitleEn": "World’s Tallest Statues",
+  "demoTitleZh": "世界巨像高度大比拼",
+  "duration": 24,
+  "fps": 30,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js",
+    "Procedural sculpture",
+    "Perspective tracking shots",
+    "Projected metric placards"
+  ],
+  "benchmarkChannel": {
+    "name": "Real Data Comparison",
+    "handle": "@RealDatacomparison",
+    "url": "https://www.youtube.com/@RealDatacomparison",
+    "subscribers": 529000,
+    "subscribersDisplay": "529K",
+    "referenceVideo": "https://www.youtube.com/watch?v=YEPJDkZRdJU",
+    "referenceTitle": "◄ Tallest statue size comparison ► 3d animation"
+  }
+}

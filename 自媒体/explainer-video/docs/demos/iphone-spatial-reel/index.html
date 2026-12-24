@@ -1,0 +1,764 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>02 · 3D Smartphone App Showreel — explainer-video</title>
+</head>
+<body>
+<script type="module">
+  import { ExplainerStage } from "../../runtime/stage.js";
+  import { TAU, clamp, lerp, spring, springStagger, Easing, withAlpha, formatNumber } from "../../runtime/motion.js";
+  import { resolveScene, drawCutTransition, drawStyledCaptions, drawCinemaAtmosphere } from "../../runtime/cinema.js";
+  import { drawCard } from "../../runtime/primitives.js";
+  import { createThreeStage, build3DPhone, THREE } from "../../runtime/three-helpers.js";
+
+  const DURATION = 20;
+  const SCENES = [
+    { id: "rise", start: 0.0, end: 5.0 },
+    { id: "island", start: 5.0, end: 10.0 },
+    { id: "tilt", start: 10.0, end: 15.0 },
+    { id: "lockup", start: 15.0, end: 20.0 },
+  ];
+
+  const CAPTIONS = [
+    { start: 0.4, end: 4.7, text: "Ditch flat screen captures—stage your mobile app in warm 3D light." },
+    { start: 5.2, end: 9.7, text: "Expand the Dynamic Island with live 60fps voice waves and swipeable cards." },
+    { start: 10.2, end: 14.7, text: "Orbit the titanium frame while spatial metrics validate real growth." },
+    { start: 15.2, end: 19.6, text: "One pure-code scene ships crisp 16:9 launches and 9:16 Reels." },
+  ];
+
+  const EVENTS = [
+    { t: 0.25, sfx: "whoosh" },
+    { t: 1.2, sfx: "pop" },
+    { t: 5.0, sfx: "shutter" },
+    { t: 5.6, sfx: "ping" },
+    { t: 7.4, sfx: "click" },
+    { t: 10.0, sfx: "shutter" },
+    { t: 10.7, sfx: "pop" },
+    { t: 15.0, sfx: "shutter" },
+    { t: 15.8, sfx: "chime" },
+  ];
+
+  const stage = new ExplainerStage({
+    id: "iphone-spatial-reel",
+    title: "Launch Mobile Apps in Warm 3D Studio Space",
+    duration: DURATION,
+    fps: 30,
+    bg: "#F5EFE6",
+    captions: CAPTIONS,
+    events: EVENTS,
+  });
+  stage.meta.narration = CAPTIONS.map((c) => c.text).join(" ");
+  stage.meta.bgm = "bento_warm";
+
+  const three = createThreeStage(stage, {
+    alpha: true,
+    fov: 35,
+    exposure: 1.26,
+    skyLight: 0xfffbeb,
+    groundLight: 0xd6cfc2,
+    hemiIntensity: 1.38,
+    keyColor: 0xffffff,
+    keyIntensity: 2.65,
+    keyPos: [5.5, 9.5, 8.5],
+    rimColor: 0x2563eb,
+    rimIntensity: 3.1,
+    rimPos: [-6, 4.5, -4],
+    fillColor: 0xec4899,
+    fillIntensity: 1.85,
+    fillPos: [6, -2, 5],
+  });
+
+  // 2x Retina supersampled screen CanvasTexture (1080x2240) for razor-sharp angled WebGL rendering
+  const phone = build3DPhone({ bodyColor: 0xd9d6d2, backColor: 0xe7e5e4, screenW: 1080, screenH: 2240 });
+  three.scene.add(phone.group);
+
+  // Enhance chassis PBR specular finish + anisotropic screen texture filtering
+  const bodyMesh = phone.group.children[0];
+  if (bodyMesh && bodyMesh.material) {
+    bodyMesh.material.metalness = 0.92;
+    bodyMesh.material.roughness = 0.14;
+    bodyMesh.material.envMapIntensity = 1.45;
+  }
+  const displayMesh = phone.group.children[2];
+  if (displayMesh && displayMesh.material && displayMesh.material.map) {
+    const tex = displayMesh.material.map;
+    tex.anisotropy = Math.min(8, three.renderer.capabilities.getMaxAnisotropy());
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.magFilter = THREE.LinearFilter;
+    tex.generateMipmaps = true;
+  }
+
+  // Subtle specular titanium chamfer rim & tactile side buttons for Apple-grade edge highlights
+  const rimMat = new THREE.MeshStandardMaterial({
+    color: 0xfafaf9,
+    metalness: 0.96,
+    roughness: 0.08,
+    emissive: 0xffffff,
+    emissiveIntensity: 0.08,
+  });
+  const pw = 2.15;
+  const ph = 4.45;
+  const pd = 0.22;
+  const rimT = 0.022;
+  const topRim = new THREE.Mesh(new THREE.BoxGeometry(pw - 0.04, rimT, 0.012), rimMat);
+  topRim.position.set(0, ph * 0.5 - 0.03, pd * 0.5 + 0.003);
+  const botRim = topRim.clone();
+  botRim.position.set(0, -ph * 0.5 + 0.03, pd * 0.5 + 0.003);
+  const leftRim = new THREE.Mesh(new THREE.BoxGeometry(rimT, ph - 0.04, 0.012), rimMat);
+  leftRim.position.set(-pw * 0.5 + 0.03, 0, pd * 0.5 + 0.003);
+  const rightRim = leftRim.clone();
+  rightRim.position.set(pw * 0.5 - 0.03, 0, pd * 0.5 + 0.003);
+  phone.group.add(topRim, botRim, leftRim, rightRim);
+
+  const btnMat = new THREE.MeshStandardMaterial({ color: 0xe7e5e4, metalness: 0.94, roughness: 0.12 });
+  const pwrBtn = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.46, 0.055), btnMat);
+  pwrBtn.position.set(pw * 0.5 + 0.012, 0.72, 0);
+  const volUp = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.32, 0.055), btnMat);
+  volUp.position.set(-pw * 0.5 - 0.012, 0.92, 0);
+  const volDn = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.32, 0.055), btnMat);
+  volDn.position.set(-pw * 0.5 - 0.012, 0.48, 0);
+  phone.group.add(pwrBtn, volUp, volDn);
+
+  // Soft studio contact shadow disc beneath floating phone
+  const shadowCanvas = document.createElement("canvas");
+  shadowCanvas.width = 256;
+  shadowCanvas.height = 256;
+  const sctx = shadowCanvas.getContext("2d");
+  const sgrad = sctx.createRadialGradient(128, 128, 12, 128, 128, 120);
+  sgrad.addColorStop(0, "rgba(17, 24, 39, 0.28)");
+  sgrad.addColorStop(0.55, "rgba(17, 24, 39, 0.09)");
+  sgrad.addColorStop(1, "rgba(17, 24, 39, 0)");
+  sctx.fillStyle = sgrad;
+  sctx.fillRect(0, 0, 256, 256);
+  const shadowMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(4.4, 2.5),
+    new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(shadowCanvas), transparent: true, depthWrite: false })
+  );
+  shadowMesh.rotation.x = -Math.PI * 0.5;
+  shadowMesh.position.set(0, -2.55, 0);
+  three.scene.add(shadowMesh);
+
+  const studioRing = new THREE.Mesh(
+    new THREE.TorusGeometry(2.62, 0.016, 16, 112),
+    new THREE.MeshBasicMaterial({ color: 0x2563eb, transparent: true, opacity: 0.20 })
+  );
+  studioRing.position.set(0, 0, -0.95);
+  three.scene.add(studioRing);
+
+  function drawMobileAppScreen(rawG, rawW, rawH, t, act, localT) {
+    const sw = 540;
+    const sh = 1120;
+    rawG.clearRect(0, 0, rawW, rawH);
+    rawG.save();
+    rawG.scale(rawW / sw, rawH / sh);
+
+    // Crisp off-white spatial iOS canvas with subtle inner rim
+    const bg = rawG.createLinearGradient(0, 0, 0, sh);
+    bg.addColorStop(0, "#FFFFFF");
+    bg.addColorStop(0.48, "#F8FAFC");
+    bg.addColorStop(1, "#EEF2F7");
+    rawG.fillStyle = bg;
+    rawG.beginPath();
+    rawG.roundRect(6, 6, sw - 12, sh - 12, 54);
+    rawG.fill();
+
+    rawG.strokeStyle = "rgba(15, 23, 42, 0.08)";
+    rawG.lineWidth = 2;
+    rawG.stroke();
+
+    // Status bar: Time + Signal + Battery
+    rawG.fillStyle = "#0F172A";
+    rawG.font = '800 21px Inter, -apple-system, "SF Pro Display", sans-serif';
+    rawG.fillText("9:41", 44, 56);
+
+    // Crisp cellular bars + battery icon
+    for (let b = 0; b < 4; b++) {
+      const bh = 6 + b * 3;
+      rawG.fillStyle = "#0F172A";
+      rawG.beginPath();
+      rawG.roundRect(sw - 124 + b * 6.5, 52 - bh, 4.2, bh, 1.5);
+      rawG.fill();
+    }
+    rawG.strokeStyle = "rgba(15, 23, 42, 0.55)";
+    rawG.lineWidth = 2;
+    rawG.beginPath();
+    rawG.roundRect(sw - 88, 39, 34, 16, 5);
+    rawG.stroke();
+    rawG.fillStyle = "#10B981";
+    rawG.beginPath();
+    rawG.roundRect(sw - 85, 42, 26, 10, 3);
+    rawG.fill();
+    rawG.fillStyle = "rgba(15, 23, 42, 0.45)";
+    rawG.fillRect(sw - 52, 44, 2.5, 6);
+
+    // Expanding Dynamic Island with specular hairline border
+    const expandTarget = act === 1 ? spring(localT * 1.65, { stiffness: 180, damping: 16 }) : act >= 2 ? 0.36 : 0;
+    const islW = lerp(164, 476, clamp(expandTarget, 0, 1.03));
+    const islH = lerp(42, 140, clamp(expandTarget, 0, 1.03));
+    const islX = sw * 0.5 - islW * 0.5;
+    const islY = 24;
+
+    rawG.fillStyle = "#070B14";
+    rawG.beginPath();
+    rawG.roundRect(islX, islY, islW, islH, islH * 0.46);
+    rawG.fill();
+    rawG.strokeStyle = "rgba(255, 255, 255, 0.16)";
+    rawG.lineWidth = 1.6;
+    rawG.stroke();
+
+    if (expandTarget > 0.2) {
+      rawG.save();
+      rawG.globalAlpha = clamp((expandTarget - 0.18) * 1.7, 0, 1);
+      const orbG = rawG.createRadialGradient(islX + 46, islY + islH * 0.5, 2, islX + 46, islY + islH * 0.5, 25);
+      orbG.addColorStop(0, "#F472B6");
+      orbG.addColorStop(0.55, "#EC4899");
+      orbG.addColorStop(1, "#2563EB");
+      rawG.fillStyle = orbG;
+      rawG.beginPath();
+      rawG.arc(islX + 46, islY + islH * 0.5, 22, 0, TAU);
+      rawG.fill();
+
+      if (expandTarget > 0.58) {
+        rawG.fillStyle = "#FFFFFF";
+        rawG.font = '800 20px Inter, -apple-system, sans-serif';
+        rawG.fillText("Nova AI · Rebalancing Vault", islX + 82, islY + 50);
+
+        rawG.fillStyle = "#94A3B8";
+        rawG.font = '600 15px Inter, -apple-system, sans-serif';
+        rawG.fillText("LIVE VOICE  ·  12ms neural synth", islX + 82, islY + 75);
+
+        for (let b = 0; b < 23; b++) {
+          const bh = 8 + (0.5 + 0.5 * Math.sin(t * 9.5 + b * 0.62)) * 28;
+          rawG.fillStyle = b % 2 === 0 ? "#EC4899" : "#38BDF8";
+          rawG.beginPath();
+          rawG.roundRect(islX + 82 + b * 15.4, islY + 108 - bh * 0.5, 9, bh, 4.5);
+          rawG.fill();
+        }
+      }
+      rawG.restore();
+    }
+
+    // Obsidian Telemetry Hero Card
+    const bodyTop = islY + islH + 26;
+    const heroH = 426;
+    const cardGrad = rawG.createLinearGradient(30, bodyTop, 30, bodyTop + heroH);
+    cardGrad.addColorStop(0, "#0F172A");
+    cardGrad.addColorStop(1, "#090D18");
+    rawG.fillStyle = cardGrad;
+    rawG.beginPath();
+    rawG.roundRect(28, bodyTop, sw - 56, heroH, 36);
+    rawG.fill();
+    rawG.strokeStyle = "rgba(255, 255, 255, 0.10)";
+    rawG.lineWidth = 1.8;
+    rawG.stroke();
+
+    const ringCx = sw * 0.5;
+    const ringCy = bodyTop + 186;
+    const ringR = 116;
+    const sweepP = clamp((t - 0.3) / 5.8, 0.18, 1);
+
+    rawG.lineWidth = 22;
+    rawG.lineCap = "round";
+    rawG.strokeStyle = "rgba(255,255,255,0.08)";
+    rawG.beginPath();
+    rawG.arc(ringCx, ringCy, ringR, 0, TAU);
+    rawG.stroke();
+
+    const segs = [
+      { frac: 0.52, col: "#3B82F6" },
+      { frac: 0.28, col: "#EC4899" },
+      { frac: 0.20, col: "#10B981" },
+    ];
+    let angCursor = -Math.PI * 0.5;
+    let rem = sweepP * TAU * 0.88;
+    for (const sg of segs) {
+      const span = Math.min(rem, sg.frac * TAU * 0.88);
+      if (span > 0.02) {
+        rawG.strokeStyle = sg.col;
+        rawG.beginPath();
+        rawG.arc(ringCx, ringCy, ringR, angCursor, angCursor + span - 0.045);
+        rawG.stroke();
+      }
+      angCursor += sg.frac * TAU * 0.88;
+      rem -= span;
+    }
+
+    const revVal = Math.round(lerp(28400, 148920, Easing.easeOutCubic(sweepP)));
+    rawG.textAlign = "center";
+    rawG.fillStyle = "#94A3B8";
+    rawG.font = '700 15px Inter, -apple-system, sans-serif';
+    rawG.fillText("NET AUTOPILOT YIELD", ringCx, ringCy - 28);
+
+    rawG.fillStyle = "#FFFFFF";
+    rawG.font = '900 46px Inter, -apple-system, sans-serif';
+    rawG.fillText(`$${formatNumber(revVal)}`, ringCx, ringCy + 22);
+
+    // Emerald growth pill inside ring
+    rawG.fillStyle = "rgba(16, 185, 129, 0.18)";
+    rawG.beginPath();
+    rawG.roundRect(ringCx - 88, ringCy + 38, 176, 30, 15);
+    rawG.fill();
+    rawG.fillStyle = "#34D399";
+    rawG.font = '800 16px Inter, -apple-system, sans-serif';
+    rawG.fillText("▲ +38.4% Q4", ringCx, ringCy + 59);
+
+    // Mini allocation legend row inside hero card
+    const legItems = [
+      { label: "52% T-BILLS", col: "#3B82F6" },
+      { label: "28% FX ROUTE", col: "#EC4899" },
+      { label: "20% OFFSET", col: "#10B981" },
+    ];
+    legItems.forEach((lg, li) => {
+      const lx = 64 + li * 154;
+      const ly = bodyTop + heroH - 36;
+      rawG.fillStyle = lg.col;
+      rawG.beginPath();
+      rawG.arc(lx, ly - 5, 5, 0, TAU);
+      rawG.fill();
+      rawG.textAlign = "left";
+      rawG.fillStyle = "#CBD5E1";
+      rawG.font = '700 14px Inter, -apple-system, sans-serif';
+      rawG.fillText(lg.label, lx + 11, ly);
+    });
+    rawG.textAlign = "left";
+
+    // Swipeable Cards Carousel (active swipe visible right at t=6.8s in Act 1!)
+    const swipeIdx = act >= 2
+      ? 1 + 0.96 * Easing.easeInOutCubic(clamp((t - 10.3) / 2.2, 0, 1))
+      : act === 1
+      ? Easing.easeInOutCubic(clamp((t - 5.55) / 2.1, 0, 1))
+      : 0;
+    const cardW = 396;
+    const cardH = 252;
+    const cardY = bodyTop + heroH + 24;
+    const deck = [
+      { tag: "TREASURY VAULT", title: "5.40% Instant APY", stat: "+$4,120 / mo", badge: "AUTO", accent: "#2563EB" },
+      { tag: "GLOBAL FX ROUTER", title: "0.00% Cross-Border", stat: "Settled in 80ms", badge: "LIVE", accent: "#EC4899" },
+      { tag: "TAX HARVESTER", title: "Automated Offset", stat: "$9,840 Saved", badge: "VERIFIED", accent: "#10B981" },
+    ];
+
+    rawG.save();
+    rawG.beginPath();
+    rawG.roundRect(18, cardY - 12, sw - 36, cardH + 28, 28);
+    rawG.clip();
+
+    deck.forEach((cd, idx) => {
+      const cx = 44 + (idx - swipeIdx) * (cardW + 20);
+      rawG.save();
+      rawG.shadowColor = "rgba(15, 23, 42, 0.10)";
+      rawG.shadowBlur = 18;
+      rawG.shadowOffsetY = 8;
+      rawG.fillStyle = "#FFFFFF";
+      rawG.beginPath();
+      rawG.roundRect(cx, cardY, cardW, cardH, 30);
+      rawG.fill();
+      rawG.restore();
+
+      rawG.strokeStyle = withAlpha(cd.accent, 0.34);
+      rawG.lineWidth = 2.5;
+      rawG.beginPath();
+      rawG.roundRect(cx, cardY, cardW, cardH, 30);
+      rawG.stroke();
+
+      // Category pill + right status tag
+      rawG.fillStyle = cd.accent;
+      rawG.beginPath();
+      rawG.roundRect(cx + 24, cardY + 24, 174, 32, 16);
+      rawG.fill();
+      rawG.fillStyle = "#FFFFFF";
+      rawG.font = '800 14px Inter, -apple-system, sans-serif';
+      rawG.fillText(cd.tag, cx + 40, cardY + 45);
+
+      rawG.fillStyle = withAlpha(cd.accent, 0.12);
+      rawG.beginPath();
+      rawG.roundRect(cx + cardW - 104, cardY + 24, 80, 32, 16);
+      rawG.fill();
+      rawG.fillStyle = cd.accent;
+      rawG.textAlign = "center";
+      rawG.font = '800 14px Inter, -apple-system, sans-serif';
+      rawG.fillText(cd.badge, cx + cardW - 64, cardY + 45);
+      rawG.textAlign = "left";
+
+      // Typography hierarchy
+      rawG.fillStyle = "#0F172A";
+      rawG.font = '900 32px Inter, -apple-system, sans-serif';
+      rawG.fillText(cd.title, cx + 24, cardY + 106);
+
+      rawG.fillStyle = "#475569";
+      rawG.font = '700 22px Inter, -apple-system, sans-serif';
+      rawG.fillText(cd.stat, cx + 24, cardY + 144);
+
+      // Smooth sparkline with soft gradient fill
+      const pts = [];
+      for (let k = 0; k <= 10; k++) {
+        pts.push({
+          x: cx + 24 + k * 34.8,
+          y: cardY + 216 - k * 3.8 - Math.sin(t * 4.2 + k * 0.85 + idx * 1.4) * 8.5,
+        });
+      }
+      const areaG = rawG.createLinearGradient(0, cardY + 165, 0, cardY + 236);
+      areaG.addColorStop(0, withAlpha(cd.accent, 0.22));
+      areaG.addColorStop(1, withAlpha(cd.accent, 0.0));
+      rawG.fillStyle = areaG;
+      rawG.beginPath();
+      rawG.moveTo(pts[0].x, cardY + 234);
+      pts.forEach((pt) => rawG.lineTo(pt.x, pt.y));
+      rawG.lineTo(pts[pts.length - 1].x, cardY + 234);
+      rawG.closePath();
+      rawG.fill();
+
+      rawG.strokeStyle = cd.accent;
+      rawG.lineWidth = 4.2;
+      rawG.lineCap = "round";
+      rawG.lineJoin = "round";
+      rawG.beginPath();
+      pts.forEach((pt, k) => (k === 0 ? rawG.moveTo(pt.x, pt.y) : rawG.lineTo(pt.x, pt.y)));
+      rawG.stroke();
+    });
+    rawG.restore();
+
+    // Subtle glass specular diagonal sheen across screen
+    const sheenShift = Math.sin(t * 0.9) * 40;
+    const glassG = rawG.createLinearGradient(sheenShift, 0, sw + sheenShift, sh * 0.65);
+    glassG.addColorStop(0, "rgba(255,255,255,0.12)");
+    glassG.addColorStop(0.32, "rgba(255,255,255,0.03)");
+    glassG.addColorStop(0.5, "rgba(255,255,255,0)");
+    rawG.fillStyle = glassG;
+    rawG.beginPath();
+    rawG.roundRect(6, 6, sw - 12, sh - 12, 54);
+    rawG.fill();
+
+    // Home indicator bar
+    rawG.fillStyle = "#0F172A";
+    rawG.beginPath();
+    rawG.roundRect(sw * 0.5 - 72, sh - 30, 144, 7, 4);
+    rawG.fill();
+
+    rawG.restore();
+  }
+
+  const METRIC_ORBIT = [
+    { label: "REVENUE VELOCITY", val: "+38.4%", sub: "Live ring telemetry", accent: "#10B981" },
+    { label: "DYNAMIC ISLAND", val: "12 ms", sub: "Real-time voice wave", accent: "#EC4899" },
+    { label: "SCREEN TEXTURE", val: "2× RETINA", sub: "Crisp HTML5 canvas", accent: "#2563EB" },
+    { label: "PRODUCTION COST", val: "$0 API", sub: "100% deterministic code", accent: "#111827" },
+  ];
+
+  // Crisp architectural elbow connector anchored strictly to outer titanium phone edge
+  function drawEdgeConnector(ctx, edgePt, elbowPt, targetPt, color, alpha) {
+    if (alpha <= 0.02) return;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2.0;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.beginPath();
+    ctx.moveTo(edgePt.x, edgePt.y);
+    ctx.lineTo(elbowPt.x, elbowPt.y);
+    ctx.lineTo(targetPt.x, targetPt.y);
+    ctx.stroke();
+
+    // Outer halo + solid anchor dot at titanium bezel edge
+    ctx.fillStyle = withAlpha(color, 0.24);
+    ctx.beginPath();
+    ctx.arc(edgePt.x, edgePt.y, 9, 0, TAU);
+    ctx.fill();
+
+    ctx.fillStyle = "#FFFFFF";
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(edgePt.x, edgePt.y, 4.5, 0, TAU);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  stage.start((t) => {
+    const { ctx, W, H, isPortrait, safe } = stage;
+    const { index: act, localT, progress: p } = resolveScene(t, SCENES);
+
+    // Warm light studio cyclorama on wrapper
+    stage.wrapper.style.background = act === 2
+      ? "radial-gradient(circle at 50% 42%, #FFFDF9 0%, #F5EFE6 52%, #E2D6C3 100%)"
+      : "radial-gradient(circle at 50% 34%, #FCF9F2 0%, #F5EFE6 56%, #E6DCCB 100%)";
+
+    phone.updateScreen((g, sw, sh) => drawMobileAppScreen(g, sw, sh, t, act, localT));
+
+    if (act === 0) {
+      const rise = spring(localT * 1.15, { stiffness: 120, damping: 15 });
+      const spin = Easing.easeOutQuart(clamp(localT / 3.4, 0, 1));
+      if (isPortrait) {
+        phone.group.position.set(0, lerp(-3.2, -0.18, clamp(rise, 0, 1.04)), 0);
+        phone.group.rotation.set(lerp(0.28, -0.05, spin), lerp(-Math.PI * 1.25, 0.24, spin), lerp(-0.12, 0.02, spin));
+        three.camera.position.set(0, 0.05, 13.0);
+        three.camera.lookAt(0, 0.05, 0);
+      } else {
+        phone.group.position.set(0, lerp(-3.15, -0.88, clamp(rise, 0, 1.04)), 0);
+        phone.group.rotation.set(lerp(0.28, -0.06, spin), lerp(-Math.PI * 1.25, 0.26, spin), lerp(-0.12, 0.03, spin));
+        three.camera.position.set(0, 0.22, 8.45);
+        three.camera.lookAt(0, -0.24, 0);
+      }
+      studioRing.scale.setScalar(lerp(0.7, 1.05, spin));
+    } else if (act === 1) {
+      const zoomIn = Easing.easeOutCubic(clamp(localT / 1.0, 0, 1));
+      if (isPortrait) {
+        // Frame entire 3D phone cleanly in center (y ≈ 360..1355), leaving spacious upper & lower studio safe bands!
+        phone.group.position.set(0, 0.24, 0);
+        phone.group.rotation.set(-0.04, lerp(0.18, -0.16, p), 0.015 * Math.sin(t * 1.8));
+        three.camera.position.set(lerp(0.18, -0.18, p), -0.14, lerp(14.2, 13.6, zoomIn));
+        three.camera.lookAt(0, -0.14, 0);
+      } else {
+        // Frame phone cleanly centered on 16:9 (x ≈ 725..1195), leaving wide 620px left & right studio margins!
+        phone.group.position.set(0, -0.16, 0);
+        phone.group.rotation.set(-0.05, lerp(0.20, -0.18, p), 0.016 * Math.sin(t * 1.8));
+        three.camera.position.set(lerp(0.24, -0.24, p), lerp(0.18, 0.08, zoomIn), lerp(8.35, 7.65, zoomIn));
+        three.camera.lookAt(0, -0.06, 0);
+      }
+      studioRing.scale.setScalar(1.08);
+    } else if (act === 2) {
+      if (isPortrait) {
+        phone.group.position.set(0, -0.44, 0);
+        phone.group.rotation.set(-0.16, lerp(0.38, -0.36, Easing.easeInOutCubic(p)), -0.09 * Math.cos(p * Math.PI));
+        three.camera.position.set(0, 0.02, 14.3);
+        three.camera.lookAt(0, 0.02, 0);
+      } else {
+        phone.group.position.set(0, -0.12, 0);
+        phone.group.rotation.set(-0.20, lerp(0.42, -0.38, Easing.easeInOutCubic(p)), -0.12 * Math.cos(p * Math.PI));
+        three.camera.position.set(0, 0.22, 8.15);
+        three.camera.lookAt(0, -0.08, 0);
+      }
+      studioRing.rotation.y = Math.sin(t * 0.8) * 0.35;
+    } else {
+      const settle = Easing.easeOutCubic(clamp(localT / 1.2, 0, 1));
+      if (isPortrait) {
+        phone.group.position.set(0, -0.42 + Math.sin(t * 1.6) * 0.03, 0);
+        phone.group.rotation.set(-0.05, -0.24 + Math.sin(localT * 0.9) * 0.06, 0.02);
+        three.camera.position.set(0, 0.02, 14.2);
+        three.camera.lookAt(0, 0.02, 0);
+      } else {
+        phone.group.position.set(lerp(0, 1.78, settle), -0.10 + Math.sin(t * 1.6) * 0.04, 0);
+        phone.group.rotation.set(-0.06, -0.28 + Math.sin(localT * 0.9) * 0.06, 0.03);
+        three.camera.position.set(0, 0.12, 8.05);
+        three.camera.lookAt(0, -0.06, 0);
+      }
+    }
+
+    shadowMesh.position.set(phone.group.position.x, phone.group.position.y - 2.38, 0);
+    studioRing.position.set(phone.group.position.x, phone.group.position.y + 0.12, -0.95);
+    three.lights.rim.position.x = -6 * Math.cos(t * 0.65);
+    three.render();
+    phone.group.updateMatrixWorld(true);
+
+    if (act === 0) {
+      const enter = spring(localT * 1.4, { stiffness: 170, damping: 17 });
+      const chipY = isPortrait ? safe.top + 4 : safe.top - 4;
+      stage.drawChip("WARM STUDIO PBR · 2× RETINA LIVE UI", W * 0.5, chipY, {
+        align: "center", bg: "rgba(37, 99, 235, 0.10)", border: "rgba(37, 99, 235, 0.35)",
+        color: "#2563EB", dotColor: "#EC4899", size: isPortrait ? 19 : 18, alpha: clamp(localT * 2.4, 0, 1),
+      });
+      stage.drawText("Mobile App Reels, Framed in 3D.", W * 0.5, chipY + (isPortrait ? 102 : 96) + 20 * (1 - enter), {
+        size: isPortrait ? 54 : 66, weight: 900, letterSpacing: -2, color: "#111827",
+        align: "center", maxWidth: safe.w - 28, alpha: clamp(localT * 2, 0, 1), role: "headline",
+      });
+    } else if (act === 1) {
+      const aAlpha = clamp((localT - 0.25) * 2.5, 0, 1);
+      const bAlpha = clamp((localT - 0.85) * 2.5, 0, 1);
+
+      if (isPortrait) {
+        // 9:16 Upper Safe Band (above top titanium bezel) + Lower Safe Band (below bottom bezel & above captions)
+        const topEdge = three.project(new THREE.Vector3(0.0, 2.23, 0.11).applyMatrix4(phone.group.matrixWorld));
+        const leftLowerEdge = three.project(new THREE.Vector3(-1.08, -0.95, 0.11).applyMatrix4(phone.group.matrixWorld));
+
+        const chipAY = safe.top + 10;
+        const boxA = stage.drawChip("DYNAMIC ISLAND · LIVE VOICE WAVE", W * 0.5, chipAY, {
+          align: "center", bg: "#111827", border: "#EC4899", color: "#F8FAFC",
+          dotColor: "#EC4899", size: 19, weight: 800, alpha: aAlpha,
+        });
+        stage.drawText("12ms Neural Synth · 60fps Audio Bars", W * 0.5, boxA.y + boxA.height + 26, {
+          size: 17, weight: 700, color: "#334155", align: "center", maxWidth: safe.w - 40, alpha: aAlpha,
+        });
+        drawEdgeConnector(
+          ctx,
+          topEdge,
+          { x: W * 0.5, y: boxA.y + boxA.height + 48 },
+          { x: W * 0.5, y: boxA.y + boxA.height + 34 },
+          "#EC4899",
+          aAlpha
+        );
+
+        // Lower safe band cleanly below phone bottom (~1355) and well above 0.78*H caption zone (1497)
+        const chipBY = 1408;
+        const boxB = stage.drawChip("SPRING SWIPE CARDS · 60FPS CANVAS", W * 0.5, chipBY, {
+          align: "center", bg: "#FFFFFF", border: "#2563EB", color: "#111827",
+          dotColor: "#10B981", size: 19, weight: 800, alpha: bAlpha,
+        });
+        const marginRailX = Math.min(boxB.x - 24, leftLowerEdge.x - 42);
+        ctx.save();
+        ctx.globalAlpha = bAlpha;
+        ctx.strokeStyle = "#2563EB";
+        ctx.lineWidth = 2.0;
+        ctx.lineJoin = "round";
+        ctx.beginPath();
+        ctx.moveTo(leftLowerEdge.x, leftLowerEdge.y);
+        ctx.lineTo(marginRailX, leftLowerEdge.y);
+        ctx.lineTo(marginRailX, boxB.y + boxB.height * 0.5);
+        ctx.lineTo(boxB.x, boxB.y + boxB.height * 0.5);
+        ctx.stroke();
+        ctx.fillStyle = withAlpha("#2563EB", 0.24);
+        ctx.beginPath();
+        ctx.arc(leftLowerEdge.x, leftLowerEdge.y, 9, 0, TAU);
+        ctx.fill();
+        ctx.fillStyle = "#FFFFFF";
+        ctx.beginPath();
+        ctx.arc(leftLowerEdge.x, leftLowerEdge.y, 4.5, 0, TAU);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      } else {
+        // 16:9 Wide Left & Right Studio Margins — zero callouts touch the 3D iPhone bezel or screen!
+        const rightIslandEdge = three.project(new THREE.Vector3(1.09, 1.66, 0.11).applyMatrix4(phone.group.matrixWorld));
+        const leftCardsEdge = three.project(new THREE.Vector3(-1.09, -0.82, 0.11).applyMatrix4(phone.group.matrixWorld));
+        const rightRingEdge = three.project(new THREE.Vector3(1.09, 0.35, 0.11).applyMatrix4(phone.group.matrixWorld));
+
+        // 1. Right Upper Studio Margin: Dynamic Island Callout Card
+        const cardW = 446;
+        const cardH = 124;
+        const rx = safe.right - cardW - 16;
+        const ry = 148;
+        drawCard(ctx, rx, ry, cardW, cardH, {
+          radius: 20, fill: "rgba(17, 24, 39, 0.94)", stroke: "#EC4899", strokeWidth: 1.8,
+          shadowBlur: 24, shadowColor: "rgba(17, 24, 39, 0.16)", alpha: aAlpha,
+        });
+        stage.drawText("DYNAMIC ISLAND", rx + 24, ry + 40, {
+          size: 16, weight: 800, letterSpacing: 1.0, color: "#F472B6", maxWidth: cardW - 48, alpha: aAlpha,
+        });
+        stage.drawText("Live 60fps Voice Wave", rx + 24, ry + 78, {
+          size: 27, weight: 900, letterSpacing: -0.6, color: "#FFFFFF", maxWidth: cardW - 48, alpha: aAlpha,
+        });
+        stage.drawText("12ms neural synth · spring morph", rx + 24, ry + 106, {
+          size: 16, weight: 600, color: "#94A3B8", maxWidth: cardW - 48, alpha: aAlpha,
+        });
+        drawEdgeConnector(
+          ctx,
+          rightIslandEdge,
+          { x: rightIslandEdge.x + 48, y: rightIslandEdge.y },
+          { x: rx, y: ry + cardH * 0.5 },
+          "#EC4899",
+          aAlpha
+        );
+
+        // 2. Left Lower-Mid Studio Margin: Spring Swipe Cards Callout Card (cleanly above y=864 caption zone)
+        const lx = safe.left + 16;
+        const ly = 566;
+        drawCard(ctx, lx, ly, cardW, cardH, {
+          radius: 20, fill: "rgba(255, 255, 255, 0.94)", stroke: "#2563EB", strokeWidth: 1.8,
+          shadowBlur: 24, shadowColor: "rgba(17, 24, 39, 0.12)", alpha: bAlpha,
+        });
+        stage.drawText("SPRING SWIPE CARDS", lx + 24, ly + 40, {
+          size: 16, weight: 800, letterSpacing: 1.0, color: "#2563EB", maxWidth: cardW - 48, alpha: bAlpha,
+        });
+        stage.drawText("Physics Carousel Deck", lx + 24, ly + 78, {
+          size: 27, weight: 900, letterSpacing: -0.6, color: "#0F172A", maxWidth: cardW - 48, alpha: bAlpha,
+        });
+        stage.drawText("2× Retina HTML5 CanvasTexture", lx + 24, ly + 106, {
+          size: 16, weight: 600, color: "#475569", maxWidth: cardW - 48, alpha: bAlpha,
+        });
+        drawEdgeConnector(
+          ctx,
+          leftCardsEdge,
+          { x: leftCardsEdge.x - 48, y: leftCardsEdge.y },
+          { x: lx + cardW, y: ly + cardH * 0.5 },
+          "#2563EB",
+          bAlpha
+        );
+
+        // 3. Right Lower-Mid Studio Pill: Telemetry Ring Highlight
+        const cAlpha = clamp((localT - 1.35) * 2.4, 0, 1);
+        const pillC = stage.drawChip("AUTOPILOT RING · +38.4% YIELD", rx + cardW * 0.5, 446, {
+          align: "center", bg: "rgba(255,255,255,0.92)", border: "#10B981", color: "#0F172A",
+          dotColor: "#10B981", size: 17, weight: 800, alpha: cAlpha,
+        });
+        drawEdgeConnector(
+          ctx,
+          rightRingEdge,
+          { x: rightRingEdge.x + 42, y: rightRingEdge.y },
+          { x: pillC.x, y: pillC.y + pillC.height * 0.5 },
+          "#10B981",
+          cAlpha
+        );
+      }
+    } else if (act === 2) {
+      METRIC_ORBIT.forEach((m, idx) => {
+        const pop = springStagger(localT, idx, 0.14, 0.13, { stiffness: 185, damping: 17 });
+        if (pop <= 0.02) return;
+        const alpha = clamp(pop, 0, 1);
+        const cw = isPortrait ? (safe.w - 20) * 0.5 : 376;
+        const ch = isPortrait ? 132 : 186;
+        const cx = isPortrait ? safe.left + (idx % 2) * (cw + 20) : idx < 2 ? safe.left + 12 : safe.right - cw - 12;
+        const cy = isPortrait
+          ? safe.top + 6 + Math.floor(idx / 2) * (ch + 14) + 16 * (1 - pop)
+          : 204 + (idx % 2) * 224 + 20 * (1 - pop);
+
+        drawCard(ctx, cx, cy, cw, ch, {
+          radius: 22, fill: "rgba(255, 255, 255, 0.90)", stroke: withAlpha(m.accent, 0.38),
+          shadowBlur: 24, shadowColor: "rgba(17, 24, 39, 0.10)", accentTop: m.accent, alpha,
+        });
+        stage.drawText(m.label, cx + 22, cy + (isPortrait ? 34 : 42), {
+          size: 15, weight: 800, letterSpacing: 0.8, color: m.accent, maxWidth: cw - 44, alpha,
+        });
+        stage.drawText(m.val, cx + 22, cy + (isPortrait ? 84 : 106), {
+          size: isPortrait ? 36 : 44, weight: 900, letterSpacing: -1.2, color: "#111827", maxWidth: cw - 44, alpha,
+        });
+        stage.drawText(m.sub, cx + 22, cy + (isPortrait ? 116 : 152), {
+          size: isPortrait ? 16 : 18, weight: 600, color: "#475569", maxWidth: cw - 44, alpha,
+        });
+      });
+    } else {
+      const reveal = Easing.easeOutCubic(clamp(localT / 0.8, 0, 1));
+      if (isPortrait) {
+        const y0 = safe.top + 6;
+        stage.drawChip("SHIP APP REELS FROM CODE", W * 0.5, y0, {
+          align: "center", bg: "#111827", border: "#2563EB", color: "#F5EFE6", dotColor: "#10B981", size: 18, alpha: reveal,
+        });
+        stage.drawText("Warm Studio 3D.", W * 0.5, y0 + 98, {
+          size: 58, weight: 900, letterSpacing: -2, color: "#111827", align: "center", maxWidth: safe.w - 20, alpha: reveal, role: "headline",
+        });
+        stage.drawText("Zero Mockup Templates.", W * 0.5, y0 + 170, {
+          size: 44, weight: 800, letterSpacing: -1.4, color: "#2563EB", align: "center", maxWidth: safe.w - 20, alpha: reveal,
+        });
+        stage.drawChip("16:9 Keynote · 9:16 Reels · MIT Open Source", W * 0.5, y0 + 216, {
+          align: "center", bg: "rgba(255,255,255,0.88)", border: "rgba(17,24,39,0.18)", color: "#111827", size: 18, alpha: reveal,
+        });
+      } else {
+        const lx = safe.left + 24;
+        stage.drawChip("APPLE-GRADE MOBILE SHOWREEL", lx, 236, {
+          align: "left", bg: "#111827", border: "#2563EB", color: "#F5EFE6", dotColor: "#10B981", size: 19, alpha: reveal,
+        });
+        stage.drawText("Warm Studio 3D.", lx, 368, {
+          size: 76, weight: 900, letterSpacing: -2.4, color: "#111827", maxWidth: 880, alpha: reveal, role: "headline",
+        });
+        stage.drawText("Live 60fps App UI.", lx, 462, {
+          size: 68, weight: 900, letterSpacing: -2.0, color: "#2563EB", maxWidth: 880, alpha: reveal,
+        });
+        stage.drawText("Dynamic Island voice waves, spring cards & dual-aspect export.", lx, 544, {
+          size: 26, weight: 600, color: "#334155", maxWidth: 860, alpha: reveal,
+        });
+        ["Three.js Titanium", "2× Retina Screen", "MIT Licensed"].forEach((tg, i) => {
+          stage.drawChip(tg, lx + i * 262, 602, {
+            align: "left", bg: "rgba(255,255,255,0.90)", border: "rgba(17,24,39,0.16)", color: "#111827",
+            dotColor: i === 0 ? "#2563EB" : i === 1 ? "#EC4899" : "#10B981", size: 18, alpha: reveal,
+          });
+        });
+      }
+    }
+
+    drawCinemaAtmosphere(stage, t, { vignette: 0.12, lightLeak: act === 3 ? 0.16 : 0.06 });
+    drawStyledCaptions(stage, t, CAPTIONS, "swiss_brutal", { bg: "#111827", accent: "#2563EB", color: "#F5EFE6" });
+    drawCutTransition(stage, t, [5.0, 10.0, 15.0], "shutter", { color: "#2563EB", secondary: "#111827", window: 0.2 });
+  });
+</script>
+</body>
+</html>
