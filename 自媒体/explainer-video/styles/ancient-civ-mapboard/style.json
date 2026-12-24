@@ -1,0 +1,52 @@
+{
+  "id": "ancient-civ-mapboard",
+  "station": "05-finance-maps",
+  "stationTitleEn": "Business, Money & Global Maps",
+  "stationTitleZh": "商业拆解、财富逻辑与全球地图",
+  "order": 75,
+  "titleEn": "Ancient Civilization Mapboard",
+  "titleZh": "上古文明地图板",
+  "taglineEn": "Ink portraits give way to a parchment atlas of sea crossings, coastal cities and painted pottery.",
+  "taglineZh": "从羽冠人物群像推入羊皮纸地图，沿海路、古城与彩陶纹样追寻文明的足迹。",
+  "palette": [
+    "#FCF8EE",
+    "#211711",
+    "#E61710",
+    "#E4BD78",
+    "#87B9BB",
+    "#203D62"
+  ],
+  "bgm": "docu_drone",
+  "demoTitleEn": "Who Were the Philistines?",
+  "demoTitleZh": "非利士人是谁？",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Canvas 2D ink portraits",
+    "Three.js Bézier routes",
+    "Seeded parchment grain",
+    "Two-scale coastal cartography"
+  ],
+  "bestForEn": [
+    "Ancient history explainers",
+    "Migration and settlement maps",
+    "Archaeological finds in context"
+  ],
+  "bestForZh": [
+    "古代文明史解说",
+    "族群迁徙与聚落地图",
+    "考古发现与地域文化"
+  ],
+  "benchmarkChannel": {
+    "name": "Epimetheus",
+    "handle": "@EpimetheusHistory",
+    "url": "https://www.youtube.com/@EpimetheusHistory",
+    "subscribers": 718000,
+    "subscribersDisplay": "718K",
+    "referenceVideo": "https://www.youtube.com/watch?v=S3eLWgy2jus",
+    "referenceTitle": "Who were the Philistines? (History of the Philistines explained)"
+  }
+}

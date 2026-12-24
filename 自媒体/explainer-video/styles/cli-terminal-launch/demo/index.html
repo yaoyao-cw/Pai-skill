@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Command instrument</title>
+</head>
+<body>
+<script type="module">
+import { ExplainerStage } from "/core/runtime/stage.js";
+import { THREE, createPhysicalWorld, PhysicalMaterials, drawMonumentType, drawPhysicalCaption } from "/core/runtime/physical-world.js";
+import { lerp, smoothstep, clamp, TAU } from "/core/runtime/motion.js";
+import { bindRepoPayload } from '/core/runtime/repo-payload.js';
+
+const acts = [
+  ["Power on", "The console wakes at the first keystroke."],
+  ["Key in", "The install command appears on the display."],
+  ["Return", "Press return to submit the command."],
+  ["Ready", "The command stays on screen for reference."],
+];
+const chapters = acts.map(([title], i) => ({ title, start: i * 5, end: (i + 1) * 5 }));
+const captions = acts.map(([, text], i) => ({ text, start: i * 5 + 0.2, end: (i + 1) * 5 - 0.15 }));
+const st = new ExplainerStage({
+  id: "cli-terminal-launch", title: "Command instrument", duration: 20, chapters, captions,
+  events: [{ t: 0.6, sfx: "ping" }, { t: 5, sfx: "type_tick" }, { t: 11, sfx: "shutter" }, { t: 15, sfx: "chime" }]
+});
+st.meta.narration = captions.map(cue => cue.text).join(" ");
+st.meta.bgm = "cyber_grid";
+const world = createPhysicalWorld("sunlit-concrete", { shadowSpan: 8 });
+const { scene, camera } = world;
+
+function mesh(geometry, material, parent = scene) {
+  const part = new THREE.Mesh(geometry, material);
+  part.castShadow = part.receiveShadow = true;
+  parent.add(part);
+  return part;
+}
+
+// Mill the outside edges of a solid blank. Its local XY face points toward +Z.
+function billet(w, h, d, bevel) {
+  const x = w / 2 - bevel, y = h / 2 - bevel;
+  const profile = new THREE.Shape();
+  profile.moveTo(-x, -y);
+  profile.lineTo(x, -y);
+  profile.lineTo(x, y);
+  profile.lineTo(-x, y);
+  profile.closePath();
+  const depth = d - 2 * bevel;
+  return new THREE.ExtrudeGeometry(profile, {
+    depth, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel,
+    bevelSegments: 3, steps: 1,
+  }).translate(0, 0, -depth / 2);
+}
+
+// bindRepoPayload returns the live getter and handles both URL and message inputs.
+const getRepoPayload = bindRepoPayload(st, {
+  owner: "kaomei", name: "explainer-video", fullName: "doorlessai/explainer-video",
+  installCmd: "npm i -g explainer-video", language: "TypeScript", license: "MIT",
+}, repo => {
+  const lines = repo.isCustom ? repo.captions : acts.map(([, text]) => text);
+  captions.forEach((cue, i) => { cue.text = lines[i]; });
+  st.meta.title = repo.isCustom ? repo.fullName : "Command instrument";
+  st.meta.narration = lines.join(" ");
+  if (st.renderCallback) st.seekTo(st.currentTime);
+});
+const aluminum = PhysicalMaterials.brushedMetal("#ADB2B0", 0.82, 0.31);
+const graphite = PhysicalMaterials.brushedMetal("#262A28", 0.60, 0.33);
+const orange = PhysicalMaterials.matteCeramic("#E95316");
+const ivory = PhysicalMaterials.matteCeramic("#DBD6C6");
+const body = new THREE.Group();
+body.position.y = 1.46;
+body.rotation.x = -0.97;
+scene.add(body);
+function part(w, h, d, bevel, material, x, y, z) {
+  const piece = mesh(billet(w, h, d, bevel), material, body);
+  piece.position.set(x, y, z);
+  return piece;
+}
+// The wedge base rests flat on the desk and supports the tilted instrument.
+const baseProfile = new THREE.Shape();
+baseProfile.moveTo(-1.89,0.05); baseProfile.lineTo(1.92,0.05);
+baseProfile.lineTo(1.92,2.27); baseProfile.lineTo(-1.89,0.16); baseProfile.closePath();
+const wedge = mesh(new THREE.ExtrudeGeometry(baseProfile, { depth: 6.7, bevelEnabled: false }), graphite);
+wedge.rotation.y = Math.PI / 2;
+wedge.position.x = -3.35;
+part(7.2, 4.45, 0.54, 0.12, aluminum, 0, 0, 0);
+
+// Mill the OLED opening into a separate faceplate; the glass sits below its lip.
+const plate = new THREE.Shape();
+plate.moveTo(-3.48,-2.10); plate.lineTo(3.48,-2.10); plate.lineTo(3.48,2.10); plate.lineTo(-3.48,2.10); plate.closePath();
+const windowPath = new THREE.Path();
+windowPath.moveTo(-3.04,0.06); windowPath.lineTo(-3.04,1.71);
+windowPath.lineTo(2.39,1.71); windowPath.lineTo(2.39,0.06); windowPath.closePath();
+plate.holes.push(windowPath);
+const fascia = mesh(new THREE.ExtrudeGeometry(plate, {
+  depth: 0.10, bevelEnabled: true, bevelThickness: 0.025, bevelSize: 0.025, bevelSegments: 2,
+}), aluminum, body);
+fascia.position.z = 0.275;
+part(5.52, 1.76, 0.052, 0.018, graphite, -0.325, 0.885, 0.297);
+const oled = document.createElement("canvas");
+oled.width = 1536; oled.height = 468;
+const g = oled.getContext("2d");
+const texture = new THREE.CanvasTexture(oled);
+texture.colorSpace = THREE.SRGBColorSpace;
+texture.anisotropy = world.renderer.capabilities.getMaxAnisotropy();
+const glass = mesh(new THREE.PlaneGeometry(5.39, 1.61), new THREE.MeshBasicMaterial({
+  map: texture, toneMapped: false,
+}), body);
+glass.position.set(-0.325, 0.885, 0.331);
+glass.castShadow = false;
+
+// A narrow transducer grille, countersunk fasteners and a lathe-turned encoder.
+for (let i = 0; i < 12; i++) part(0.49, 0.046, 0.035, 0.014, graphite, 2.88, 1.61-i*0.13, 0.386);
+for (const x of [-3.27, 3.27]) for (const y of [-1.88, 1.90]) {
+  const screw = mesh(new THREE.CylinderGeometry(0.064, 0.064, 0.018, 20), graphite, body);
+  screw.rotation.x = Math.PI / 2; screw.position.set(x,y,0.403);
+  const slot = part(0.073, 0.012, 0.007, 0.002, aluminum, x,y,0.414);
+  slot.rotation.z = 0.62;
+}
+const dial = mesh(new THREE.CylinderGeometry(0.56, 0.60, 0.32, 80), graphite, body);
+dial.rotation.x = Math.PI / 2; dial.position.set(2.55,-1.06,0.57);
+for (let i = 0; i < 40; i++) {
+  const a = i * TAU / 40;
+  const flute = part(0.036, 0.045, 0.22, 0.009, aluminum, 2.55+0.574*Math.cos(a), -1.06+0.574*Math.sin(a),0.56);
+  flute.rotation.z = a;
+}
+const pointer = part(0.048, 0.27, 0.025, 0.01, ivory, 2.55,-0.82,0.736);
+const keys = [];
+for (let row = 0; row < 2; row++) for (let col = 0; col < 6; col++) {
+  const x = -2.76 + col * 0.77, y = -0.60 - row * 0.74;
+  part(0.71, 0.64, 0.085, 0.032, graphite, x,y,0.41);
+  const key = part(0.62, 0.54, 0.28, 0.095, col < 4 ? orange : ivory, x,y,0.55);
+  keys.push(key);
+}
+const lastKey = keys[11];
+const legend = new THREE.Shape();
+legend.moveTo(-0.16, 0); legend.lineTo(-0.04, 0.10); legend.lineTo(-0.04, 0.035);
+legend.lineTo(0.10, 0.035); legend.lineTo(0.10, 0.15); legend.lineTo(0.15, 0.15);
+legend.lineTo(0.15, -0.02); legend.lineTo(-0.04, -0.02); legend.lineTo(-0.04, -0.085);
+legend.closePath();
+const returnGlyph = mesh(new THREE.ShapeGeometry(legend), graphite, lastKey);
+returnGlyph.position.z = 0.141;
+returnGlyph.castShadow = false;
+let lastDisplay = "";
+function paintScreen(repo, typed, cursor) {
+  const signature = JSON.stringify([repo.fullName, repo.installCmd, typed, cursor]);
+  if (signature === lastDisplay) return;
+  lastDisplay = signature;
+  g.fillStyle = "#101C1A"; g.fillRect(0,0,oled.width,oled.height);
+  g.fillStyle = "#9ECDB8"; g.font = '500 53px Menlo, monospace';
+  g.fillText(repo.fullName, 65, 83, 1400);
+  const cmd = repo.installCmd;
+  // Wrap the complete command first so existing letters hold still while typing.
+  const cols = cmd.length > 40 ? 28 : 25;
+  const lines = [];
+  for (let start = 0; start < cmd.length;) {
+    let end = Math.min(cmd.length, start + cols);
+    if (end < cmd.length) {
+      const space = cmd.lastIndexOf(" ", end - 1);
+      if (space > start) end = space + 1;
+    }
+    lines.push([start, end]);
+    start = end;
+  }
+  g.font = '600 ' + (cmd.length > 40 ? 78 : 94) + 'px Menlo, monospace';
+  g.fillStyle = "#E7FFE8";
+  for (const [i,[start,end]] of lines.entries()) {
+    if (typed < start) break;
+    const text = cmd.slice(start, Math.min(typed,end));
+    const y = 216 + i * 100;
+    g.fillText(text, 65, y);
+    if (cursor && (typed < end || i === lines.length-1)) g.fillRect(70+g.measureText(text).width,y+9,41,7);
+  }
+  texture.needsUpdate = true;
+}
+function arrange(t, portrait) {
+  const REPO = getRepoPayload();
+  const progress = clamp((t - 1.25) / 8.5);
+  const keystroke = progress * REPO.installCmd.length;
+  const typed = Math.floor(keystroke);
+  paintScreen(REPO, typed, t < 11 && Math.floor(t * 2) % 2 === 0);
+  keys.forEach((key, i) => {
+    const strike = t > 1.25 && progress < 1 && i === (typed * 7) % 11
+      ? Math.sin(Math.PI * (keystroke % 1)) : 0;
+    key.position.z = 0.55 - 0.10 * strike;
+  });
+  lastKey.position.z -= 0.11 * Math.sin(Math.PI * clamp((t-10.7)/0.6));
+  const a = -0.35 + 0.70 * smoothstep(0.4,1.3,t);
+  pointer.rotation.z = -a;
+  pointer.position.set(2.55 + 0.24*Math.sin(a), -1.06 + 0.24*Math.cos(a), 0.736);
+  const move = smoothstep(0.2, 6, t);
+  camera.position.set(lerp(portrait ? 3.6 : 4.6, 1.4, move), portrait ? 11 : 9.6, 10.4);
+  camera.lookAt(0, portrait ? 1.9 : 1.22, 0);
+  camera.fov = portrait ? 70 : 35;
+}
+
+st.start(t => {
+  // The physical compositors use logical width/height, including after a live aspect switch.
+  st.width = st.W;
+  st.height = st.H;
+  arrange(t, st.isPortrait);
+  camera.updateProjectionMatrix();
+  world.renderToStage(st);
+  const act = Math.min(3, Math.floor(t / 5));
+  const REPO = getRepoPayload();
+  drawMonumentType(st, {
+    text: act === 0 ? REPO.name : acts[act][0], x: st.safe.left, y: st.safe.top + (st.isPortrait ? 50 : 6),
+    size: st.isPortrait ? 106 : 94, maxWidth: st.safe.w, alpha: 1,
+    color: "#14161C",
+  });
+  const cue = captions[act];
+  if (t >= cue.start && t < cue.end) drawPhysicalCaption(st, cue.text, world.preset);
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,42 @@
+{
+  "id": "before-after-ux-slider",
+  "order": 8,
+  "station": "01-product-launch",
+  "stationTitleEn": "Product & App Showcases",
+  "stationTitleZh": "产品揭幕与独立开发",
+  "titleEn": "Before & After Split Wipe",
+  "titleZh": "改版前后滑动对比",
+  "taglineEn": "One checkout stays in register as a laser handle strips away competing controls.",
+  "taglineZh": "让同一笔订单始终对齐，用激光滑杆擦除争抢注意力的控件。",
+  "palette": [
+    "#FBF9F5",
+    "#EAE5DC",
+    "#2563EB",
+    "#94A3B8",
+    "#14161C"
+  ],
+  "bgm": "editorial_pulse",
+  "bestForEn": [
+    "Checkout redesign launches",
+    "UX case studies",
+    "Conversion experiment recaps"
+  ],
+  "bestForZh": [
+    "结账页改版发布",
+    "用户体验案例",
+    "转化实验复盘"
+  ],
+  "demoTitleEn": "The last click",
+  "demoTitleZh": "最后一次点击",
+  "tech": [
+    "Optical glass transmission",
+    "Brushed brass end fittings",
+    "Position-driven block alignment",
+    "Daylight contact shadows"
+  ],
+  "duration": 20,
+  "supports": [
+    "16:9",
+    "9:16"
+  ]
+}

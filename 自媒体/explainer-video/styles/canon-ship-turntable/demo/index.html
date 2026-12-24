@@ -1,0 +1,936 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Why Does the Magpie Have Such Long Legs?</title>
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import * as T from "three";
+import { ExplainerStage } from "/core/runtime/stage.js";
+import { createPhysicalWorld } from "/core/runtime/physical-world.js";
+import { TAU, clamp, lerp, smoothstep as ease, noise2D, createRng } from "/core/runtime/motion.js";
+
+const chapters = [
+  { start: 0, end: 5.6, title: "Why the long legs?" },
+  { start: 5.6, end: 10, title: "Look underneath." },
+  { start: 10, end: 15.6, title: "Will it fit?" },
+  { start: 15.6, end: 20.4, title: "Down a little…" },
+  { start: 20.4, end: 24, title: "Who needs a crane?" }
+];
+const captions = [
+  [0, 2.8, "Meet the Magpie."],
+  [2.8, 5.45, "Why put a cargo tug on stilts?"],
+  [5.72, 7.88, "See that latch under the belly?"],
+  [7.88, 9.85, "That’s the entire cargo bay."],
+  [10.12, 12.65, "The legs give it three metres of clearance."],
+  [12.65, 15.45, "The pod stands 2.6 metres tall."],
+  [15.72, 18.08, "Slide the pod between the feet."],
+  [18.08, 20.28, "The tug kneels forty centimetres…"],
+  [20.48, 24, "and takes the whole box with it."]
+].map(([start, end, text]) => ({ start, end, text }));
+const events = [
+  [0, "sub_drop", .48], [5.37, "whoosh", .55], [6.18, "click", .48],
+  [9.77, "whoosh", .58], [10.52, "data_tick", .5], [12.56, "data_tick", .6],
+  [15.37, "whoosh", .62], [17.96, "click", .5], [19.73, "stamp", .7],
+  [20.16, "riser", .46], [21.4, "chime", .34]
+].map(([t, sfx, gain]) => ({ t, sfx, gain }));
+const st = new ExplainerStage({
+  id: "canon-ship-turntable", title: "Why Does the Magpie Have Such Long Legs?",
+  duration: 24, fps: 30, chapters, captions, events, bg: "#101722"
+});
+st.meta.bgm = "editorial_pulse";
+st.meta.narration = captions.map(c => c.text).join(" ");
+const noCaptions = new URLSearchParams(location.search).get("nocap") === "1";
+const ctx = st.ctx;
+const { scene, renderer, camera, sun, rim, hemi } = createPhysicalWorld("noir-maquette", {
+  floor: false, fogDensity: 0, shadowSpan: 12, exposure: 1.08
+});
+const ortho = new T.OrthographicCamera(-1, 1, 1, -1, .1, 120);
+const V = (x,y,z) => new T.Vector3(x,y,z);
+const sides = [-1,1];
+const pi = Math.PI;
+sun.position.set(-9, 13, 8);
+sun.color.set(0xfff3df);
+sun.intensity = 3.45;
+sun.shadow.normalBias = .012;
+sun.shadow.bias = -.00014;
+rim.position.set(5, 4, -10);
+rim.color.set(0xabcfff);
+rim.intensity = 4.6;
+hemi.color.set(0xd8eaff);
+hemi.groundColor.set(0x9dabb8);
+hemi.intensity = 1.05;
+scene.environmentIntensity = .82;
+const bounce = new T.DirectionalLight(0xff4924, 1.85);
+bounce.position.set(5, -1.7, -4);
+scene.add(bounce);
+
+function sheet(w,h,paint) {
+  const c = document.createElement("canvas");
+  c.width = w; c.height = h;
+  paint(c.getContext("2d"),w,h);
+  return c;
+}
+function texture(c) {
+  const map = new T.CanvasTexture(c);
+  map.colorSpace = T.SRGBColorSpace;
+  map.wrapS = map.wrapT = T.RepeatWrapping;
+  map.anisotropy = 4;
+  return map;
+}
+// A repeating sheet of unequal alloy panels. The seams also catch light as shallow relief.
+const skin = texture(sheet(1024,1024,(g,w,h) => {
+  const rng = createRng(141);
+  g.fillStyle = "#646b72";
+  g.fillRect(0,0,w,h);
+  for (const [y,dy] of [[0,290],[290,165],[455,380],[835,189]]) {
+    let x = 0;
+    while (x < w) {
+      let dx = Math.floor(170 + 320*rng());
+      if (x+dx > w-120) dx = w-x;
+      const l = 87+rng()*11;
+      g.fillStyle = 'hsl(210,3%,'+l+'%)';
+      g.fillRect(x+1,y+1,dx-3,dy-3);
+      g.fillStyle = "#fff";
+      g.fillRect(x+2,y+2,dx-5,3);
+      for (const a of [x+11,x+dx-11]) for (const b of [y+11,y+dy-11]) {
+        g.fillStyle = "#797a79";
+        g.fillRect(a,b,4,4);
+      }
+      if (rng()>.55) {
+        g.strokeStyle = "#92928d"; g.lineWidth = 2;
+        g.strokeRect(x+25,y+24,dx*.36,dy*.35);
+        g.fillStyle = "#737577";
+        for (let i=0;i<5;i++) g.fillRect(x+33+i*6,y+dy-40,3,14);
+      }
+      x += dx;
+    }
+  }
+  for (let i=0; i<32000; i++) {
+    g.fillStyle = i%3 ? "rgba(45,48,54,.11)" : "rgba(255,255,255,.42)";
+    g.fillRect(rng()*w,rng()*h,1+rng()*2,1+rng()**6*21);
+  }
+}));
+function metal(color, roughness=.45, metalness=.53, paint=false) {
+  return new T.MeshStandardMaterial({ color, roughness, metalness,
+    ...(paint ? { map:skin, bumpMap:skin, bumpScale:.009 } : {}) });
+}
+const paint = color => metal(color,.38,.43,true);
+const ivory = paint(0xe5e4d8), grey = paint(0xaab0b2), olive = paint(0x7b837b);
+const vermilion = paint(0xf34823), ochre = paint(0xffab36);
+const iron = metal(0x505c68), black = metal(0x171e28,.65,.33);
+const steel = metal(0xaab6bb,.28,.81), chrome = metal(0xe2e7ee,.18,.86);
+const glass = metal(0x152e41,.11,.71);
+glass.emissive.set(0x091e2c);
+glass.envMapIntensity=1.4;
+const lit = color => new T.MeshBasicMaterial({color, toneMapped:false});
+const ice = lit(0xe1fbff), red = lit(0xff3c16), amber = lit(0xffca5c);
+function group(parent,x=0,y=0,z=0) {
+  const o = new T.Group();
+  o.position.set(x,y,z); parent.add(o);
+  return o;
+}
+function mesh(parent,geo,mat,x=0,y=0,z=0) {
+  const o = new T.Mesh(geo,mat);
+  o.position.set(x,y,z);
+  o.castShadow = o.receiveShadow = !mat.isMeshBasicMaterial;
+  parent.add(o);
+  return o;
+}
+const cube = new T.BoxGeometry();
+function box(parent,mat,x,y,z,a,b,c) {
+  const o = mesh(parent,cube,mat,x,y,z);
+  o.scale.set(a,b,c);
+  return o;
+}
+const cylinders = new Map();
+function barrel(parent,mat,x,y,z,r,len,axis="x",taper=1) {
+  // Keep the panel scale constant on short cuffs as well as long nacelles.
+  const segments=r<.12?12:r<.5?28:64;
+  const key=[segments,taper,mat.map?r:0,mat.map?len:0].join("/");
+  if (!cylinders.has(key)) {
+    const geo=new T.CylinderGeometry(taper,1,1,segments);
+    if(mat.map) {
+      const uv=geo.attributes.uv;
+      for(let i=0;i<uv.count;i++)
+        uv.setXY(i,uv.getX(i)*Math.max(1,Math.round(TAU*r/3.6)),.12+uv.getY(i)*len/3.6);
+    }
+    cylinders.set(key,geo);
+  }
+  const o = mesh(parent,cylinders.get(key),mat,x,y,z);
+  o.scale.set(r,len,r);
+  if (axis==="x") o.rotation.z = -pi/2;
+  if (axis==="z") o.rotation.x = pi/2;
+  return o;
+}
+// Turn a radial cross-section about the local X axis. The return edge forms a real recess.
+function shell(parent,mat,profile) {
+  const path=profile.map(([x,r])=>new T.Vector2(r,x));
+  const o=mesh(parent,new T.LatheGeometry(path,64),mat);
+  o.rotation.z=-pi/2;
+  return o;
+}
+function link(parent,mat,a,b,r) {
+  const mid = a.clone().lerp(b,.5);
+  const o = barrel(parent,mat,mid.x,mid.y,mid.z,r,a.distanceTo(b),"y");
+  o.quaternion.setFromUnitVectors(V(0,1,0),b.clone().sub(a).normalize());
+  return o;
+}
+// Cross sections run nose to stern as [x, centre height, half-height, half-beam, lateral offset].
+function loft(parent,mat,sections) {
+  const rings = sections.map(([x,y,h,w,z=0]) =>
+    [[1,-.68],[1,.68],[.5,1],[-.55,1],[-1,.7],[-1,-.7],[-.55,-1],[.5,-1]]
+      .map(([a,b])=>V(x,y+a*h,z+b*w)));
+  const pos=[], uv=[];
+  function tri(a,b,c) {
+    const n=b.clone().sub(a).cross(c.clone().sub(a));
+    const end=Math.abs(n.x)>Math.max(Math.abs(n.y),Math.abs(n.z));
+    for (const p of [a,b,c]) {
+      pos.push(p.x,p.y,p.z);
+      uv.push((end?p.z:p.x)/4, (end || Math.abs(n.z)>Math.abs(n.y) ? p.y:p.z)/4);
+    }
+  }
+  for (let j=0;j<8;j++) {
+    const k=(j+1)%8;
+    for (let i=1;i<rings.length;i++) {
+      const a=rings[i-1], b=rings[i];
+      tri(a[j],a[k],b[k]); tri(a[j],b[k],b[j]);
+    }
+    if (j>0 && j<7) {
+      const a=rings[0], b=rings.at(-1);
+      tri(a[0],a[k],a[j]); tri(b[0],b[j],b[k]);
+    }
+  }
+  const geo=new T.BufferGeometry();
+  geo.setAttribute("position",new T.Float32BufferAttribute(pos,3));
+  geo.setAttribute("uv",new T.Float32BufferAttribute(uv,2));
+  geo.computeVertexNormals();
+  return mesh(parent,geo,mat);
+}
+
+const ship = group(scene), hull = group(ship), pod = group(scene);
+const beacons = [];
+function beacon(parent,x,y,z,mat,size) {
+  const light=mesh(parent,new T.SphereGeometry(size,10,8),mat,x,y,z);
+  beacons.push(light);
+}
+// Blunt ferry bow, recessed belt, raised flight deck and overlapping cheek plates.
+loft(hull,iron,[[-6.95,4.02,.22,.98],[-5.45,4.12,.88,1.56],[-3.3,4.2,1,1.7],
+  [3.8,4.21,.97,1.6],[6.44,4.4,.53,1.18]]);
+loft(hull,ivory,[[-7,4.18,.18,1.04],[-6.55,4.37,.35,1.35],[-4.6,4.69,.51,1.71],
+  [-2.48,4.7,.62,1.84],[3.9,4.77,.59,1.69],[6.55,4.65,.37,1.25]]);
+loft(hull,grey,[[-6.84,3.83,.09,1],[-5.43,3.65,.36,1.53],[-3,3.6,.39,1.7],
+  [3.32,3.6,.39,1.64],[5.9,3.88,.18,1.3]]);
+loft(hull,glass,[[-6.35,4.68,.08,1.28],[-5.17,5.19,.63,1.37],[-3.53,5.32,.67,1.45],
+  [-2.52,5.16,.26,1.45]]);
+loft(hull,grey,[[-5.3,5.8,.06,1.07],[-4.84,5.92,.16,1.27],[-3.3,5.99,.2,1.45],
+  [-1.64,5.36,.13,1.49]]);
+loft(hull,olive,[[-3.58,5.43,.58,1.5],[-2.5,5.43,.52,1.6],[-.5,5.27,.32,1.51],[4.3,5.3,.2,1.2]]);
+for (const z of [-.86,0,.86]) link(hull,grey,V(-6.39,4.7,z),V(-5.21,5.88,z),.046);
+for (const s of sides) {
+  link(hull,grey,V(-5.38,4.94,s*1.39),V(-4.95,5.92,s*1.26),.052);
+  link(hull,steel,V(-4.15,5.03,s*1.45),V(-4.15,5.95,s*1.37),.04);
+  loft(hull,ivory,[[-6.5,4.36,.31,.11,s*1.3],[-5.38,4.55,.47,.19,s*1.57],
+    [-4,4.61,.48,.16,s*1.71],[-3.3,4.6,.4,.12,s*1.78]]);
+  for (const x of [-5.63,-5.36,-5.09]) {
+    box(hull,black,x,4.48,s*(1.75+(x+5.38)*.15),.15,.24,.052).rotation.z=-.35;
+  }
+  box(hull,black,-6.98,4.18,s*.53,.09,.18,.63);
+  box(hull,ice,-7.031,4.19,s*.53,.015,.064,.47);
+  beacon(hull,-7.05,4.19,s*.65,ice,.045);
+  for (let i=0;i<7;i++) {
+    box(hull,iron,-2.44+i*.32,5.47,s*(1.61-i*.016),.17,.29,.05).rotation.z=.3;
+  }
+  box(hull,vermilion,-3.1,5.55,s*1.56,.25,.63,.055).rotation.z=.25;
+  // Deep coaming beneath the side windows and inset guide lights along the service belt.
+  link(hull,steel,V(-5.35,5.035,s*1.53),V(-3.54,5.16,s*1.63),.037);
+  link(hull,steel,V(-6.3,3.95,s*1.29),V(-4.48,3.93,s*1.68),.054);
+  for(let i=0;i<4;i++) box(hull,iron,-5.82+i*.23,3.91,s*(1.43+i*.045),.11,.21,.08).rotation.z=.28;
+  for (let i=0;i<3;i++) {
+    box(hull,iron,1.12+i*.81,5.55,s*.65,.72,.13,.77);
+    for(let j=0;j<5;j++) box(hull,steel,.86+i*.81+j*.13,5.635,s*.65,.04,.075,.68);
+  }
+}
+// Armoured aft bulkhead between the drives, with a recessed heat exchanger.
+loft(hull,grey,[[4.96,4.52,.76,1.55],[6.24,4.57,.59,1.48],[6.62,4.59,.44,1.29]]);
+box(hull,black,6.64,4.58,0,.09,.61,2.13);
+for(let j=-2;j<=2;j++) box(hull,steel,6.7,4.59+j*.107,0,.13,.041,1.9).rotation.z=-.28;
+for(const s of sides) {
+  box(hull,iron,6.57,4.56,s*1.12,.28,.58,.24);
+  box(hull,red,6.72,4.58,s*1.12,.026,.31,.09);
+  for(const z of [.56,.76]) link(hull,iron,V(3.2,3.5,s*z),V(6.05,4.04,s*z),.075);
+}
+barrel(hull,iron,-2.25,5.95,0,.43,.22,"y");
+barrel(hull,ivory,-2.25,6.09,0,.36,.15,"y",.8);
+beacon(hull,-2.25,6.21,0,red,.085);
+for(const x of [-1.55,-1.26]) link(hull,steel,V(x,5.55,0),V(x+.16,6.58+(x+1.55),0),.023);
+
+// Twin ducted drives. Separate intake stators, compressor cones and nested exhaust lips.
+const fans=[];
+const exhaust=lit(0xffffff);
+exhaust.map=texture(sheet(256,256,g=>{
+  const plume=g.createRadialGradient(128,128,0,128,128,128);
+  for(const [r,c] of [[0,"#ffffff"],[.38,"#f1ffff"],[.7,"#93d9ff"],[.88,"#5fa3d8"],[1,"#213b60"]])
+    plume.addColorStop(r,c);
+  g.fillStyle=plume; g.fillRect(0,0,256,256);
+}));
+const throat=metal(0x26394b,.32,.77);
+throat.emissive.set(0x4588b5);
+for (const s of sides) {
+  const drive=group(hull,0,4.64,s*2.86);
+  loft(drive,olive,[[-1.72,.07,.34,.55,-s*1.1],[-.44,.05,.62,1.27,-s*.9],
+    [3.93,.13,.61,1.36,-s*.75],[5.6,.21,.24,.88,-s*1.08]]);
+  barrel(drive,black,1.93,0,0,1.04,7.48);
+  shell(drive,steel,[[-1.78,.78],[-2.06,.82],[-2.2,.87],[-2.235,.919],
+    [-2.205,.966],[-2.13,1.01],[-1.83,1.088],[-1.73,1.095]]);
+  shell(drive,black,[[-1.75,.77],[-2.035,.8],[-2.07,.827]]);
+  for (const [x,r,len,mat,taper] of [
+    [-1.43,1.1,.63,ivory,1.05],[-.95,1.16,.29,vermilion],
+    [-.71,1.16,.12,ivory],[-.54,1.16,.14,vermilion],[.89,1.16,2.65,grey,.96],
+    [2.67,1.12,.83,ivory],[3.21,1.1,.16,steel],[3.94,1.12,1.2,olive,.94],
+    [4.81,1.05,.46,vermilion,.99],[5.27,1.05,.4,iron,.9],
+    [5.78,.95,.52,steel,.9],[6.15,.87,.24,black]
+  ]) barrel(drive,mat,x,0,0,r,len,"x",taper);
+  const fan = group(drive,-1.94,0,0);
+  fans.push(fan);
+  shell(drive,iron,[[6.23,.86],[6.35,.94],[6.85,1],[6.93,.97],[6.93,.87],[6.38,.63]]);
+  shell(drive,steel,[[6.86,1],[6.947,1.004],[6.99,.97],[6.99,.91],[6.942,.875]]);
+  shell(drive,throat,[[6.946,.886],[6.73,.763],[6.58,.73],[6.39,.62]]);
+  mesh(drive,new T.CircleGeometry(.674,64),exhaust,6.47,0,0).rotation.y=pi/2;
+  for (let i=0;i<24;i++) {
+    const a=i*TAU/24;
+    const y=Math.cos(a), z=Math.sin(a);
+    const blade=box(fan,steel,0,.5*y,.5*z,.067,.58,.096);
+    blade.rotation.x=a+.2; blade.rotation.y=.6;
+    box(drive,steel,5.81,.906*y,.906*z,.59,.066,.074).rotation.x=a;
+    box(drive,black,3.25,1.083*y,1.083*z,.32,.062,.18).rotation.x=a;
+    const petal=box(drive,i%3===0?steel:iron,6.602,.965*y,.965*z,.49,.061,.214);
+    petal.rotation.x=a; petal.rotation.z=.12;
+    const vane=box(drive,iron,6.77,.774*y,.774*z,.39,.048,.086);
+    vane.rotation.x=a; vane.rotation.z=.44;
+  }
+  barrel(drive,steel,-2.095,0,0,.12,.49,"x",2.45);
+  barrel(drive,black,-2.35,0,0,.092,.042);
+  beacon(drive,6.54,0,0,ice,.054);
+  for (const q of sides) {
+    link(drive,iron,V(-.55,.81*q,s*.8),V(3.01,.81*q,s*.8),.066);
+    link(drive,steel,V(.32,.71*q,s*.92),V(2.6,.71*q,s*.92),.039);
+    for (const x of [-.24,2.18,2.89])
+      box(drive,steel,x,.79*q,s*.81,.113,.155,.177).rotation.x=s*q*.76;
+  }
+  box(drive,ivory,1.13,0,s*1.13,2.41,.59,.105);
+  box(drive,iron,1.44,0,s*1.192,1.49,.4,.04);
+  for(let i=0;i<11;i++) box(drive,steel,.8+i*.13,0,s*1.23,.044,.34,.07).rotation.z=-.32;
+  beacon(drive,.18,.02,s*1.21,red,.069);
+  // Swept stabilisers and the same vermilion flash as the nacelle band.
+  const fin=group(drive,4.09,.55,0);
+  fin.rotation.z=-.49; fin.rotation.x=s*.22;
+  loft(fin,grey,[[-.83,.25,.46,.11],[-.49,1.19,1.35,.12],[.47,1.22,1.45,.1],[.9,.34,.53,.09]]);
+  box(fin,vermilion,0,2.29,0,1.13,.32,.249);
+  box(fin,ivory,0,2.54,0,1.01,.14,.229);
+  for(const face of sides) {
+    box(fin,iron,.284,1.45,face*.112,.027,1.48,.018);
+    for(const y of [1.05,1.81]) box(fin,steel,.284,y,face*.136,.108,.17,.046);
+  }
+  beacon(fin,.43,2.67,0,red,.061);
+}
+
+// Deck pads remain planted during compression. Each moving ram disappears inside its sleeve.
+const legs=[];
+for (const s of sides) for (const q of sides) {
+  const x=q*4.56, z=s*2.79;
+  const pad=group(ship,x,0,z);
+  const joint=V(q*3.81,3.59,s*2.21);
+  const ankle=V(x,.56,z);
+  const axis=joint.clone().sub(ankle).normalize();
+  box(hull,iron,q*3.81,3.74,s*1.88,1.19,.81,1.35);
+  barrel(hull,black,joint.x,joint.y,joint.z,.54,1.32,"z");
+  barrel(hull,iron,joint.x,joint.y,s*2.89,.475,.12,"z");
+  barrel(hull,steel,joint.x,joint.y,s*2.95,.34,.11,"z");
+  barrel(hull,iron,joint.x,joint.y,s*3.02,.25,.09,"z");
+  barrel(hull,black,joint.x,joint.y,s*3.075,.145,.03,"z");
+  for(let i=0;i<8;i++) {
+    const a=i*TAU/8;
+    barrel(hull,chrome,joint.x+.403*Math.cos(a),joint.y+.403*Math.sin(a),s*2.96,.033,.032,"z");
+  }
+  const sleeve=group(hull,joint.x,joint.y,joint.z);
+  const along=d=>axis.clone().multiplyScalar(-d);
+  link(sleeve,iron,along(.08),along(1.74),.43);
+  link(sleeve,ivory,along(.32),along(1.35),.49);
+  link(sleeve,vermilion,along(1.34),along(1.56),.48);
+  link(sleeve,steel,along(1.57),along(1.78),.46);
+  link(sleeve,black,along(1.77),along(1.84),.39);
+  link(sleeve,steel,along(.57),along(.64),.504);
+  const rail = V(q*.19,0,s*.45);
+  link(sleeve,iron,along(.47).add(rail),along(1.24).add(rail),.054);
+  for (const d of [.47,1.24]) {
+    const v=along(d).add(rail);
+    barrel(sleeve,steel,v.x,v.y,v.z,.09,.16,"z");
+  }
+  const pin=V(q*4.97,3.51,s*2.93);
+  // An outrigger ties the thin diagonal stay to the underside of the bow or drive.
+  link(hull,iron,joint,pin,.17);
+  barrel(hull,steel,pin.x,pin.y,pin.z,.19,.29,"z");
+  barrel(hull,black,pin.x,pin.y,pin.z+s*.16,.11,.054,"z");
+  const piston=link(ship,chrome,ankle,joint,.244);
+  const stay=link(ship,iron,ankle,pin,.092);
+  legs.push({piston,stay,ankle,joint,pin,q,s,sleeve,axis});
+  // A flexible sole, recessed damper and a rolled toe cap. All three meet at the edges.
+  for (const [y,h,w,len,mat] of [[.086,.086,.65,1.135,black],[.181,.039,.675,1.16,steel],
+    [.246,.067,.606,1.045,iron],[.405,.153,.68,1.16,ivory]]) {
+    loft(pad,mat,[[-len,y-.035,h*.46,w*.68],[-len*.9,y-.014,h*.83,w*.88],
+      [-len*.65,y,h,w],[.45*len,y,h,w],[.88*len,y,h*.85,w*.93],[len,y-.016,h*.55,w*.75]]);
+  }
+  loft(pad,grey,[[-.89,.521,.029,.51],[-.43,.65,.17,.535],[.24,.698,.18,.55],[.83,.526,.038,.49]]);
+  barrel(pad,iron,0,.67,0,.398,1.1,"z");
+  barrel(pad,steel,0,.67,s*.56,.293,.135,"z");
+  barrel(pad,black,0,.67,s*.635,.187,.038,"z");
+  barrel(pad,steel,0,.67,s*.667,.113,.041,"z");
+  for(let i=0;i<3;i++) {
+    barrel(pad,black,-.673+i*.219,.399,s*.681,.071,.022,"z").scale.x=.086;
+    box(pad,iron,.445+i*.156,.383,s*(.68-.013*i),.062,.108,.044).rotation.z=-.35;
+  }
+  box(pad,iron,-1.152,.367,s*.29,.043,.119,.31);
+  beacon(pad,-1.18,.369,s*.29,amber,.044);
+}
+box(hull,black,0,3.18,0,5.88,.25,2.84);
+const clamps=[], lockLight=lit(0xffbe3f);
+const latchSpot=V(-2.59,3.135,1.87);
+const workLight=new T.PointLight(0xff973c,1,3,2);
+workLight.position.set(-2.59,2.97,2.32);
+hull.add(workLight);
+for(const s of sides) {
+  box(hull,iron,0,3.21,s*1.43,5.97,.235,.2);
+  box(hull,steel,0,3.267,s*1.548,5.97,.047,.061);
+}
+for (const x of [-2.59,0,2.59]) {
+  box(hull,steel,x,3.09,0,.62,.18,3.26);
+  for (const s of sides) {
+    box(hull,iron,x,3.19,s*1.586,.584,.362,.32);
+    box(hull,ochre,x,3.165,s*1.74,.419,.322,.124);
+    barrel(hull,black,x,latchSpot.y,s*1.813,.123,.078,"z");
+    beacon(hull,x,latchSpot.y,s*latchSpot.z,lockLight,.078);
+    for(const q of sides) {
+      const jaw=group(hull,x+q*.246,3.133,s*1.815);
+      box(jaw,steel,0,-.192,0,.114,.424,.136);
+      box(jaw,iron,0,-.39,-s*.122,.115,.084,.328);
+      barrel(jaw,iron,0,0,0,.085,.2,"z");
+      clamps.push({jaw,s});
+    }
+  }
+}
+
+box(pod,ochre,0,1.3,0,5.94,2.52,3.05);
+for (const s of sides) {
+  for(const y of [.11,2.49]) box(pod,iron,0,y,s*1.53,6,.22,.19);
+  for(let i=-10;i<=10;i++) box(pod,ochre,i*.272,1.3,s*1.55,.125,2.2,.13);
+  for(const x of [-2.88,-1.39,1.39,2.88]) {
+    box(pod,iron,x,1.3,s*1.62,.17,2.56,.12);
+    for(const y of [.18,2.42]) box(pod,steel,x,y,s*1.65,.27,.26,.13);
+  }
+  for(const z of [-.72,.72]) {
+    box(pod,ochre,s*2.99,1.3,z,.07,2.16,1.38);
+    for(const d of [-.45,-.15,.15,.45]) box(pod,ochre,s*3.045,1.3,z+d,.058,2.14,.12);
+    barrel(pod,steel,s*3.09,1.3,z,.052,2.22,"y");
+    for(const y of [.47,1.24,2.09]) box(pod,iron,s*3.1,y,z,.141,.105,.262);
+  }
+  for(const y of [.127,2.473]) box(pod,iron,s*3.03,y,0,.142,.244,3.103);
+  box(pod,black,s*3.097,1.62,0,.074,.72,1.08);
+  for(const z of [-.31,0,.31]) box(pod,amber,s*3.14,1.62,z,.042,.474,.162).rotation.x=-s*.39;
+  box(pod,black,0,1.29,s*1.64,1.87,1.08,.08);
+  for(const x of [-.54,0,.54]) box(pod,amber,x,1.29,s*1.7,.29,.74,.045).rotation.z=-.39;
+}
+
+function pose(t,chart) {
+  const kneel=.4*ease(18.1,19.75,t);
+  const lift=4.8*ease(20.4,24.9,t);
+  hull.position.y=-kneel;
+  ship.position.y=lift;
+  pod.position.set(0,lift,chart?0:lerp(-7.8,0,ease(15.57,18,t)));
+  pod.visible = chart ? t>=12.5 : t>=15.6;
+  const lock=ease(19.48,19.89,t);
+  for(const {jaw,s} of clamps) jaw.rotation.x=-s*1.97*(1-lock);
+  lockLight.color.set(0xffba35).lerp(ice.color,ease(19.72,19.83,t));
+  workLight.color.set(0xff973c).lerp(ice.color,lock);
+  const flash=ease(19.68,19.78,t)*(1-ease(19.78,20.15,t));
+  workLight.intensity=chart ? .25 : .8+2.4*ease(5.6,6.15,t)*(1-ease(8.84,10,t))+3.1*flash;
+  const ignition=ease(20.16,21.44,t);
+  throat.emissiveIntensity=.15+ignition*1.75;
+  exhaust.color.set(0x5484a8).lerp(ice.color,ignition);
+  // A white work light from the loading side keeps the chart and aft doors legible.
+  sun.position.x=chart ? -6 : lerp(-9,8,ease(18.75,21.9,t));
+  sun.position.z=chart ? 15 : 8+4*ease(15.6,19.2,t);
+  bounce.intensity=chart ? .55 : 1.85-ignition*.52;
+  for(const {piston,stay,ankle,joint,pin,q,s,sleeve,axis} of legs) {
+    const up=joint.clone().sub(ankle);
+    up.y-=kneel;
+    sleeve.quaternion.setFromUnitVectors(axis,up.normalize());
+    for (const o of [piston,stay]) {
+      const a=ankle.clone(), b=(o===stay?pin:joint).clone();
+      b.y-=kneel;
+      if(o===piston) b.addScaledVector(up,-1.56);
+      if(o===stay) { a.x+=q*.19; a.z+=s*.19; }
+      o.position.copy(a).lerp(b,.5);
+      o.scale.y=a.distanceTo(b);
+      o.quaternion.setFromUnitVectors(V(0,1,0),b.sub(a).normalize());
+    }
+  }
+  for(const fan of fans) fan.rotation.x=2*t+5*Math.max(0,t-19)**2;
+  scene.updateMatrixWorld(true);
+}
+
+// Painted deck with a worn safety ring and recessed track lights. Let the far
+// edge dissolve into the valley instead of drawing a hard line across the sky.
+const deckMap=texture(sheet(2048,2048,(g,w,h)=>{
+  const rng=createRng(228);
+  g.translate(w/2,h/2);
+  for (let i=-8;i<8;i++) for(let j=-16;j<16;j++) {
+    const x=i*128, y=j*64, v=46+Math.floor(rng()*12);
+    g.fillStyle='rgb('+v+','+(v+7)+','+(v+13)+')';
+    g.fillRect(x,y,128,64);
+    g.strokeStyle="#252b30"; g.lineWidth=1.5; g.strokeRect(x,y,128,64);
+    g.fillStyle="#191f23"; g.fillRect(x+6,y+4,8,3);
+    g.fillStyle="#808083"; g.fillRect(x+6,y+7,8,1);
+  }
+  for (const [r,weight,c] of [[319,3,"#cfcbb5"],[347,12,"#cc732e"],[370,2,"#a9b1a7"]]) {
+    g.beginPath(); g.arc(0,0,r,0,TAU);
+    g.strokeStyle=c; g.lineWidth=weight; g.stroke();
+  }
+  for(let i=0;i<120;i++) {
+    g.rotate(TAU/120);
+    g.fillStyle=i%5?"#dbceab":"#f39432";
+    g.fillRect(-2,325,4,i%5?8:20);
+    if(i%5===0) {
+      g.fillStyle="#20252e"; g.fillRect(-19,374,38,11);
+      g.fillStyle="#fbf6df"; g.fillRect(-13,377,26,4);
+    }
+  }
+  for (const s of sides) {
+    g.fillStyle="#ded9bf"; g.fillRect(s*135,-296,3,592);
+    for(let i=-13;i<14;i++) g.fillRect(s*142,i*21,8,12);
+  }
+  for(let i=0;i<110000;i++) {
+    g.fillStyle=i%4?"rgba(25,28,33,.16)":"rgba(237,231,195,.13)";
+    g.fillRect(rng()*w-w/2,rng()*h-h/2,rng()**7*66+1,1.4);
+  }
+  const edge=g.createRadialGradient(0,0,435,0,0,998);
+  edge.addColorStop(0,"white"); edge.addColorStop(1,"transparent");
+  g.globalCompositeOperation="destination-in";
+  g.fillStyle=edge; g.fillRect(-1024,-1024,2048,2048);
+}));
+const deck=mesh(scene,new T.PlaneGeometry(52,52),new T.MeshStandardMaterial({
+  map:deckMap, roughness:.76, metalness:.26, transparent:true, depthWrite:false
+}));
+deck.rotation.x=-pi/2;
+deck.castShadow=false;
+const shade=texture(sheet(256,256,g=>{
+  const grad=g.createRadialGradient(128,128,10,128,128,128);
+  grad.addColorStop(0,"#040611"); grad.addColorStop(1,"transparent");
+  g.fillStyle=grad; g.fillRect(0,0,256,256);
+}));
+function shadow(x,z,w,d,opacity) {
+  const o=mesh(scene,new T.PlaneGeometry(w,d),new T.MeshBasicMaterial({
+    map:shade,transparent:true,opacity,depthWrite:false
+  }),x,.009,z);
+  o.rotation.x=-pi/2; o.renderOrder=2; o.material.toneMapped=false;
+  return o;
+}
+const dark=shadow(0,0,18,10,.82);
+const cargoShadow=shadow(0,0,10.2,6.2,1);
+const contacts=[];
+for(const q of sides) for(const s of sides) {
+  contacts.push(shadow(q*4.56,s*2.79,4.35,2.88,.96));
+  contacts.push(shadow(q*4.56,s*2.79,3.41,2.04,1));
+}
+
+// Layered matte painting, sampled once. The window trusses move faster than the ridges.
+const valley=sheet(2400,1500,(g,w,h)=>{
+  const sky=g.createLinearGradient(0,0,0,h);
+  for(const [v,c] of [[0,"#080c16"],[.23,"#29384a"],[.45,"#8191a4"],[.56,"#ffccaa"],[.78,"#536070"],[1,"#1d242c"]])
+    sky.addColorStop(v,c);
+  g.fillStyle=sky; g.fillRect(0,0,w,h);
+  const mist=g.createImageData(800,500);
+  for(let y=0;y<500;y++) for(let x=0;x<800;x++) {
+    let n=0;
+    for(let f=1;f<65;f*=2) n+=noise2D(x*f/120,y*f/45,910+f)/f**.72;
+    const i=4*(x+y*800);
+    const v= n>0 ? 255:38;
+    mist.data.set([v,v,v,Math.min(108,Math.abs(n)*67)],i);
+  }
+  const cloud=sheet(800,500,c=>c.putImageData(mist,0,0));
+  g.drawImage(cloud,0,0,w,h);
+});
+// Pre-filter distant contours once instead of blurring the ship or the text.
+const plates=[0,1,2,3].map(i=>{
+  const ridgeLayer=sheet(2400,1500,(g,w,h)=>{
+    g.beginPath(); g.moveTo(0,h);
+    for(let x=0;x<=w;x+=2) {
+      let y=h*(.55+i*.058)-Math.abs(x-w*.5)*.18;
+      for(let f=1;f<=128;f*=2) y+=107*noise2D(x*f/370,i,813+f)/f**.93;
+      g.lineTo(x,y);
+    }
+    g.lineTo(w,h); g.closePath();
+    const ridge=g.createLinearGradient(0,580+i*70,0,1040+i*70);
+    ridge.addColorStop(0,["#47596d","#32404f","#21333b","#121f28"][i]);
+    ridge.addColorStop(1,["#a4a6ad","#8e9598","#727d7b","#495657"][i]);
+    g.fillStyle=ridge; g.fill();
+  });
+  return sheet(1200,750,g=>{
+    g.filter="blur("+(3.6-i*.7)+"px)";
+    g.drawImage(ridgeLayer,0,0,1200,750);
+  });
+});
+function line(points,color,width=2) {
+  ctx.beginPath();
+  points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));
+  ctx.lineWidth=width; ctx.strokeStyle=color; ctx.stroke();
+}
+function flare(x,y,r,color,opacity) {
+  ctx.save();
+  ctx.globalCompositeOperation="screen";
+  ctx.globalAlpha=opacity;
+  const glow=ctx.createRadialGradient(x,y,0,x,y,r);
+  glow.addColorStop(0,color); glow.addColorStop(.22,color+"85"); glow.addColorStop(1,color+"00");
+  ctx.fillStyle=glow; ctx.fillRect(x-r,y-r,r*2,r*2);
+  ctx.restore();
+}
+function hangar(t,cam) {
+  const {W,H,isPortrait:p}=st;
+  const look=cam.getWorldDirection(V());
+  const delta=look.x;
+  const horizon=clamp(cam.projectionMatrix.elements[9]*.5+look.y*cam.projectionMatrix.elements[5]*.36,-.12,.15);
+  const span=Math.max(W*1.38,H*1.6);
+  const top=H*(horizon-.175);
+  ctx.drawImage(valley,(W-span)/2-delta*span*.038,top,span,H*1.34);
+  for(let i=0;i<plates.length;i++)
+    ctx.drawImage(plates[i],(W-span)/2-delta*span*(.051+i*.019),top-i*ship.position.y*1.6,span,H*1.34);
+  for (const s of sides) {
+    ctx.save();
+    ctx.translate(s===1?0:W,0); ctx.scale(s,1);
+    ctx.translate(delta*s*58,H*horizon*.42);
+    line([[-130,H*.73],[.062*W,H*.24],[.33*W,-120]],"#121823",p?176:246);
+    line([[-30,H*.73],[.098*W,H*.25],[.38*W,-120]],"#424954",15);
+    line([[-23,H*.73],[.102*W,H*.25],[.39*W,-120]],"#0d141e",7);
+    for(let i=0;i<7;i++) {
+      const x=W*(.078-i*.018), y=H*(.26+i*.068);
+      line([[x-126,y-16],[x,y]],"#252b33",19);
+      if (i%3===0) {
+        line([[x-47,y],[x,y+6]],"#ff6232",7);
+        flare(x,y,76,"#ff3d18",.7);
+      }
+    }
+    ctx.restore();
+  }
+  flare(W*(.27-delta*.12),H*(.5+horizon),H*.56,"#ff8054",.25);
+}
+
+const point=V();
+function pixel(cam,v) {
+  point.copy(v).project(cam);
+  return [(1+point.x)*st.W*.5,(1-point.y)*st.H*.5];
+}
+// Fit projected support points, preserving perspective even at the steep portrait angles.
+const samples=[];
+ship.traverse(o=>{
+  if(!o.isMesh) return;
+  const geo=o.geometry;
+  if(!geo.boundingBox) geo.computeBoundingBox();
+  const {min,max}=geo.boundingBox;
+  for (const x of [min.x,max.x]) for(const y of [min.y,max.y]) for(const z of [min.z,max.z])
+    samples.push([o,V(x,y,z)]);
+});
+const podCorners=[];
+for(const x of [-3.17,3.17]) for(const y of [0,2.6]) for(const z of [-1.73,1.73])
+  podCorners.push([pod,V(x,y,z)]);
+const loadedSamples=samples.concat(podCorners);
+function frame(t,act) {
+  const {W,H,isPortrait:p}=st;
+  if(act===2) {
+    // Push in on the empty bay, then give the second dimension room to arrive.
+    // Derive every line and the deckhand from this same moving metre.
+    const push=ease(10,12.75,t), settle=ease(12.68,15.65,t);
+    const scale=p ? 61+6*push-2.4*settle : 77+7*push-2*settle;
+    const base=p ? H*.571+20*push : H*.739+18*push;
+    ortho.left=-W/2/scale; ortho.right=-ortho.left;
+    ortho.top=base/scale; ortho.bottom=(base-H)/scale;
+    ortho.position.set(0,0,24); ortho.lookAt(0,0,0);
+    ortho.updateProjectionMatrix(); ortho.updateMatrixWorld();
+    return ortho;
+  }
+  const macro=act===1;
+  const aft=act===4;
+  const local=t-chapters[act].start, u=local/(chapters[act].end-chapters[act].start);
+  const travel=.55*u+.45*ease(0,1,u);
+  const angle=[
+    p ? lerp(-1.43,-.5,travel) : lerp(-1.17,-.07,travel),
+    lerp(-.32,p ? -.165 : .096,travel), 0,
+    p ? lerp(-1.16,-.46,travel) : lerp(-1.02,-.31,travel),
+    lerp(p? .81 : .47,1.48,travel)
+  ][act];
+  const elevation=[
+    lerp(p ? .35 : .228,-.048,travel),
+    lerp(-.046,-.202,travel),0,
+    lerp(p ? .345 : .238,-.052,ease(0,.86,u)),
+    lerp(.075,-.254,travel)
+  ][act];
+  const range=macro ? lerp(11.65,9.95,travel) : (p?18:22)-2.5*Math.sin(pi*u);
+  const target=macro?latchSpot:V(0,3.4+ship.position.y,0);
+  camera.position.set(Math.sin(angle)*range,range*elevation,Math.cos(angle)*range).add(target);
+  camera.lookAt(target);
+  camera.aspect=W/H;
+  camera.zoom=1;
+  camera.updateProjectionMatrix();
+  camera.updateMatrixWorld();
+  let left=Infinity, right=-Infinity, top=-Infinity, bottom=Infinity;
+  if (!macro) {
+    for(const [o,v] of (pod.visible ? loadedSamples : samples)) {
+      point.copy(v).applyMatrix4(o.matrixWorld).project(camera);
+      left=Math.min(left,point.x); right=Math.max(right,point.x);
+      top=Math.max(top,point.y); bottom=Math.min(bottom,point.y);
+    }
+  }
+  const fill = aft ? .927-.081*travel : .912+.024*Math.sin(pi*u);
+  const height=p ? .497 : aft ? .614 : .668;
+  const focusX=p ? .687+.041*travel : .543-.063*travel;
+  if(macro) {
+    // The latch is the optical target. Hold the near toe inside the left margin on phones.
+    const toe=V(-5.73,0,3.47).project(camera);
+    camera.zoom=p ? Math.min(.96,2*(focusX-.055)/-toe.x) : 1.105;
+  } else {
+    camera.zoom=Math.min(2*fill/(right-left),2*height/(top-bottom));
+  }
+  camera.updateProjectionMatrix();
+  const midY=macro ? (p ? .384-.014*travel : .326-.037*travel) :
+    (p ? .497 : .504) + (aft ? (p ? .112 : .056)*(.46-travel) : 0);
+  const e=camera.projectionMatrix.elements;
+  e[8]=macro ? 1-2*focusX : (left+right)*.5*camera.zoom;
+  e[9]=(macro?0:(top+bottom)*.5*camera.zoom)+2*midY-1;
+  camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+  return camera;
+}
+
+const orange="#ff643b", gold="#ffc256", white="#fff9ec";
+function type(text,x,y,size,opts={}) {
+  return st.drawText(text,x,y,{size,baseline:"middle",align:"center",weight:800,
+    family:'"Helvetica Neue", Arial, sans-serif',color:white,maxWidth:st.safe.w-16,
+    shadowBlur:12,shadowColor:"rgba(2,7,15,.9)",...opts});
+}
+function grid(cam,t) {
+  const {W,H}=st;
+  const [cx,base]=pixel(cam,V(0,0,0));
+  const m=base-pixel(cam,V(0,1,0))[1];
+  const wash=ctx.createRadialGradient(cx,base-3*m,0,cx,base-3*m,W*.82);
+  wash.addColorStop(0,"#465e74"); wash.addColorStop(1,"#0a111c");
+  ctx.fillStyle=wash; ctx.fillRect(0,0,W,H);
+  for(let i=-32;i<=32;i++) {
+    const c=i%5?"#aecfee26":"#c7e7ff4a";
+    line([[cx+i*m,0],[cx+i*m,H]],c,1.5);
+    line([[0,base+i*m],[W,base+i*m]],c,1.5);
+  }
+  line([[0,base],[W,base]],"#d7edf8",3);
+  // 1.8-m deckhand, boots on the same datum as the ship.
+  ctx.save();
+  ctx.translate(cx-(st.isPortrait?6.21:6.62)*m,base); ctx.scale(m,m);
+  ctx.fillStyle=white;
+  ctx.beginPath(); ctx.arc(0,-1.655,.145,0,TAU); ctx.fill();
+  ctx.beginPath();
+  for(const [x,y] of [[-.09,-1.55],[-.235,-1.42],[-.29,-.88],[-.2,-.86],[-.146,-1.19],
+    [-.17,-.79],[-.19,0],[-.055,0],[0,-.72],[.086,0],[.27,0],[.2,-.09],[.15,-.84],
+    [.142,-1.27],[.23,-.9],[.31,-.93],[.219,-1.42],[.09,-1.55]]) ctx.lineTo(x,y);
+  ctx.fill(); ctx.restore();
+}
+// Reveal the pod with a scan through the vacant bay, without rescaling the cargo.
+function revealPod(cam,t) {
+  const [cx,base]=pixel(cam,V(0,0,0));
+  const m=base-pixel(cam,V(0,1,0))[1];
+  const x=cx+lerp(-3.2,3.2,ease(12.5,13.25,t))*m;
+  const y=base-2.66*m;
+  ctx.beginPath();
+  ctx.rect(0,0,st.W,st.H);
+  ctx.rect(x,y,cx+3.2*m-x,base+1-y);
+  ctx.clip("evenodd");
+}
+function measure(cam,t) {
+  const {isPortrait:p}=st;
+  const [cx,base]=pixel(cam,V(0,0,0));
+  const m=base-pixel(cam,V(0,1,0))[1];
+  const show=ease(12.97,13.31,t);
+  const y=base-3*m;
+  const growth=ease(10.19,10.67,t);
+  line([[cx-3*m,y],[cx+lerp(-3,3,growth)*m,y]],orange,4);
+  if(t>=12.5 && t<13.25) {
+    const x=cx+lerp(-3.2,3.2,ease(12.5,13.25,t))*m;
+    line([[x,y],[x,base]],gold,4);
+    flare(x,y+.4*m,77,"#ffb342",.74);
+  }
+  function dimension(x,h,label,color,opacity,side) {
+    if (opacity<=0) return;
+    const a=cx+x*m, b=base-h*m;
+    ctx.save(); ctx.globalAlpha=opacity;
+    line([[a,b],[a,lerp(b,base,opacity)]],color,3);
+    for(const l of [lerp(b,base,opacity),b]) line([[a-8,l],[a+8,l]],color,4);
+    if(p) {
+      line([[a,base+8],[a,base+49],[cx+side*302,base+97]],color,3);
+      type(label,cx+side*302,base+146,60,{color,maxWidth:276});
+      type(side<0?"CLEARANCE":"POD HEIGHT",cx+side*302,base+205,26,{letterSpacing:2});
+    } else {
+      const end=cx+side*7.55*m;
+      ctx.setLineDash([9,8]);
+      line([[a+side*18,b],[end,b]],color,2);
+      ctx.setLineDash([]);
+      type(label,end+side*104,b+55,54,{color,maxWidth:202});
+      type(side<0?"CLEARANCE":"POD HEIGHT",end+side*104,b+107,22,{letterSpacing:2});
+    }
+    ctx.restore();
+  }
+  dimension(-3.27,3,"3.0 m","#ff8056",growth,-1);
+  dimension(3.27,2.6,"2.6 m",gold,show,1);
+  if(show>0) {
+    ctx.save(); ctx.globalAlpha=show;
+    const h=.4*m;
+    ctx.fillStyle="#121f30"; ctx.fillRect(cx-3*m,y+2,6*m,h-2);
+    ctx.beginPath(); ctx.rect(cx-3*m,y+2,6*m,h-2); ctx.clip();
+    for(let i=-15;i<=15;i++) {
+      const x=cx+(i*.27+((t-13)*.29 % .27))*m;
+      line([[x-h*.32,y+h],[x+h*.32,y]],"#ffbd6388",5);
+    }
+    if(!p) ctx.fillRect(cx-86,y,172,h);
+    ctx.restore();
+    line([[cx-3*m,y+h],[cx+3*m,y+h]],gold,3*show);
+    const label=ease(13.36,13.73,t);
+    if(p) {
+      type("40 cm",cx,base+146,60,{alpha:label});
+      type("GAP",cx,base+205,26,{letterSpacing:2,alpha:label});
+    } else type("40 cm gap",cx,y+h*.5,26,{alpha:label,shadowBlur:0});
+  }
+  type("1.8 m",cx-(p?6.21:6.62)*m,base+34,p?29:26);
+  type("1 square = 1 m",p?cx:cx+7.9*m,base+(p?303:35),p?33:26,{color:"#c7deeb",weight:500});
+}
+function latch(cam,t) {
+  const {W,H,isPortrait:p}=st;
+  const [x,y]=pixel(cam,latchSpot);
+  const a=ease(5.74,5.98,t)*(1-ease(9.4,9.76,t));
+  const endX=x+(p?-16:162), endY=y+H*(p ? .158 : .175);
+  const r=(p?35:24)+2*Math.sin(6*t);
+  const half=p?172:133;
+  const path=p ? [[x,y+r],[x,endY]] : [[x,y+r],[x,endY-78],[endX-half,endY]];
+  ctx.save(); ctx.globalAlpha=a;
+  ctx.lineJoin="round";
+  for(const [color,width] of [["#101722",8],[gold,4]]) {
+    line(path,color,width);
+    line([[endX-half,endY],[endX+half,endY]],color,width);
+    ctx.beginPath(); ctx.arc(x,y,r,0,TAU);
+    ctx.strokeStyle=color; ctx.lineWidth=width; ctx.stroke();
+  }
+  type("Cargo latch",endX,endY+(p?54:40),p?54:42,{strokeColor:"#101722",strokeWidth:8});
+  ctx.restore();
+}
+function vignette(macro) {
+  const {W,H,isPortrait:p}=st;
+  const curtain=ctx.createLinearGradient(0,0,0,H);
+  for(const [v,a] of [[0,.92],[.1,macro ? .8 : .63],[p ? .29 : .225,0],[.745,0],[.912,.81],[1,.97]])
+    curtain.addColorStop(v,"rgba(4,8,14,"+a+")");
+  ctx.fillStyle=curtain; ctx.fillRect(0,0,W,H);
+}
+function titles(act,t) {
+  const {W,H,isPortrait:p,safe}=st;
+  const ch=chapters[act];
+  const opacity=(act?ease(ch.start,ch.start+.23,t):1)*(act===4?1:1-ease(ch.end-.36,ch.end-.03,t));
+  ctx.save();
+  ctx.globalAlpha=opacity;
+  const y=safe.top+(p ? (act===1?74:96) : 48), x=safe.left+16;
+  const lines=p && act===0 ? ["Why the","long legs?"] :
+    p && act===4 ? ["Who needs","a crane?"] : [ch.title];
+  const size=p ? (act===1?83:99) : 74;
+  const start=x+62+22*(1-opacity);
+  for(const dx of [0,21]) line([[x+dx,y-size*.34],[x+dx-15,y+size*.34]],orange,12);
+  lines.forEach((s,i)=>type(s,start,y+i*size*.98,size,{
+    align:"left",weight:900,style:"italic",family:'"Arial Black", "Helvetica Neue", Arial, sans-serif',
+    maxWidth:safe.right-start-18,role:"title",letterSpacing:-2.1
+  }));
+  ctx.restore();
+  const cue=captions.find(c=>t>=c.start&&t<c.end);
+  if(!cue || noCaptions) return;
+  const alpha=ease(cue.start,cue.start+.12,t)*(1-ease(cue.end-.12,cue.end,t));
+  type(cue.text,W/2,safe.bottom-(p?56:40),p?46:43,{
+    weight:600,role:"caption",alpha,strokeColor:"#0c121c",strokeWidth:5,maxWidth:safe.w-28
+  });
+}
+// A close, backlit hangar girder occludes the cut, with a stepped silhouette at each flange.
+function wipe(t) {
+  const {W,H}=st;
+  for (const ch of chapters.slice(1,4)) {
+    const u=(t-ch.start)/.31;
+    if(Math.abs(u)>=1) continue;
+    ctx.save();
+    ctx.translate(W*(.5+u*1.46),H/2); ctx.transform(1,0,-.18,1,0,0);
+    ctx.fillStyle="#090d12"; ctx.fillRect(-W*.72,-H,W*1.44,2*H);
+    for(const s of sides) {
+      ctx.fillStyle="#232a31"; ctx.fillRect(s*W*.71-9,-H,18,H*2);
+      for(let k=-4;k<=4;k++) {
+        ctx.fillStyle="#11161b"; ctx.fillRect(s*W*.72-42,k*256,84,153);
+        ctx.fillStyle="#ab3922"; ctx.fillRect(s*W*.72-25,k*256+28,50,8);
+      }
+    }
+    ctx.restore();
+  }
+}
+
+const sight=new T.Raycaster();
+st.start(t=>{
+  const {W,H}=st;
+  const act=chapters.findLastIndex(ch=>t>=ch.start);
+  const chart=act===2;
+  pose(t,chart);
+  const cam=frame(t,act);
+  if(renderer.domElement.width!==W || renderer.domElement.height!==H) renderer.setSize(W,H,false);
+  deck.visible=dark.visible=!chart;
+  dark.material.opacity=.82-.61*ease(20.4,24,t);
+  for(const pad of contacts) {
+    pad.visible=!chart;
+    pad.material.opacity=.98*(1-ease(20.4,21.6,t));
+  }
+  cargoShadow.visible=pod.visible&&!chart;
+  cargoShadow.position.z=pod.position.z;
+  cargoShadow.material.opacity=1-ease(20.4,21.84,t);
+  if(chart) grid(cam,t); else hangar(t,cam);
+  renderer.render(scene,cam);
+  ctx.save();
+  if(!chart) {
+    ctx.shadowColor="rgba(255,65,28,.52)";
+    ctx.shadowBlur=st.isPortrait?32:27;
+    ctx.shadowOffsetX=8;
+    ctx.shadowOffsetY=-3;
+  } else if(t>=12.5 && t<13.25) revealPod(cam,t);
+  ctx.drawImage(renderer.domElement,0,0);
+  ctx.restore();
+  vignette(act===1);
+  if(chart) measure(cam,t);
+  else {
+    for(const lamp of beacons) {
+      const v=lamp.getWorldPosition(V());
+      if (v.clone().applyMatrix4(cam.matrixWorldInverse).z>=0) continue;
+      const [x,y]=pixel(cam,v);
+      if(x< -160||y< -160||x>W+160||y>H+160) continue;
+      // Only bloom visible lamps. A far-side beacon must not shine through the cockpit.
+      sight.set(cam.position,v.clone().sub(cam.position).normalize());
+      sight.far=cam.position.distanceTo(v)-lamp.geometry.parameters.radius-.015;
+      if(sight.intersectObject(ship,true).length ||
+         (pod.visible && sight.intersectObject(pod,true).length)) continue;
+      const hot=lamp.material===ice || (lamp.material===lockLight && t>19.79);
+      const jet=hot && act===4;
+      flare(x,y,jet ? (st.isPortrait?189:147) : hot?53:39,
+        hot?"#8ddfff":lamp.material===red?"#ff3216":"#ff8a24",
+        jet ? .36+.42*ease(20.4,21.7,t) : hot ? .62 : .51+.14*Math.sin(t*5));
+    }
+    if(act===1) latch(cam,t);
+  }
+  titles(act,t);
+  wipe(t);
+});
+</script>
+</body>
+</html>

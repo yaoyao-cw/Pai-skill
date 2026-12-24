@@ -1,0 +1,1050 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>How the Internet Crosses an Ocean</title>
+<script type="importmap">{"imports":{"three":"../../vendor/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import * as T from "three";
+import { ExplainerStage } from "../../runtime/stage.js";
+import { TAU, clamp, lerp, smoothstep, smootherstep, createRng, noise2D } from "../../runtime/motion.js";
+
+const beats = [
+  [0, "How it works"], [4, "Under the street"], [9, "Inside the cable"],
+  [14, "Across the Atlantic"], [19, "Back on land"]
+];
+const captions = [
+  [0.18, 3.87, "How does a video cross an ocean?"],
+  [4.08, 6.31, "It starts with a pulse of light."],
+  [6.36, 8.91, "A buried line takes it to the coast."],
+  [9.10, 11.45, "Steel wire protects the cable."],
+  [11.55, 13.91, "Glass fibers carry the light."],
+  [14.08, 16.42, "The cable runs along the seabed,"],
+  [16.48, 18.91, "all the way across the Atlantic."],
+  [19.08, 21.40, "On the far shore, a local network"],
+  [21.46, 23.94, "delivers the video to your screen."]
+].map(([start, end, text]) => ({ start, end, text }));
+const events = [
+  [0.15, "chime", .42], [1.4, "data_tick", .39], [2.7, "data_tick", .39],
+  [3.85, "whoosh", .52], [4.65, "riser", .28], [5.94, "click", .55],
+  [6.4, "data_tick", .55], [7.65, "data_tick", .46], [8.86, "whoosh", .48],
+  [9.65, "click", .45], [10.25, "click", .46], [11.55, "chime", .38],
+  [12.6, "data_tick", .4], [13.86, "whoosh", .46], [14.52, "radar_ping", .4],
+  [16.35, "data_tick", .4], [18.32, "chime", .49], [18.88, "whoosh", .44],
+  [19.36, "data_tick", .42], [20.65, "data_tick", .4], [21.5, "click", .5],
+  [22.05, "whoosh", .3], [23.16, "chime", .47]
+].map(([t, sfx, gain]) => ({ t, sfx, gain }));
+const st = new ExplainerStage({
+  id: "civic-infra-exploded", title: document.title, duration: 24.0, fps: 30,
+  bg: "#041626", captions, events, chapters: beats.map(([start, title]) => ({ start, title }))
+});
+st.meta.narration = captions.map(c => c.text).join(" ");
+st.meta.bgm = "editorial_pulse";
+
+const ctx = st.ctx, rng = createRng("atlantic-126"), V = T.Vector3;
+const renderer = new T.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(1);
+renderer.shadowMap.type = T.PCFSoftShadowMap;
+renderer.outputColorSpace = T.SRGBColorSpace;
+const scene = new T.Scene(), horizon = new T.Scene();
+const camera = new T.OrthographicCamera(-1, 1, 1, -1, 1, 120);
+camera.position.z = 60;
+// Keep the planet circular and the street isometric. Use a separate optical
+// axis through the cut faces so the cable recedes into the seabed.
+const lens = new T.PerspectiveCamera(44,1,.25,90);
+function focusCable(distance) {
+  const {W,H}=st;
+  lens.position.copy(cable.position);
+  lens.position.z+=distance;
+  lens.fov=2*Math.atan(H/(200*distance))*360/TAU;
+  lens.setViewOffset(W,H,-cable.position.x*100,cable.position.y*100,W,H);
+}
+function resize(w, h) {
+  // One world unit spans 100 output pixels in either camera gate.
+  Object.assign(camera, { left: -w/200, right: w/200, top: h/200, bottom: -h/200 });
+  camera.updateProjectionMatrix();
+  camera.updateMatrixWorld();
+  renderer.setSize(w, h, false);
+}
+st.onResize(resize);
+resize(st.W, st.H);
+const hemi = new T.HemisphereLight(0xb1ddfa, 0x425969, 1.18);
+const sun = new T.DirectionalLight(0xffebcf, 2.58);
+const rim = new T.DirectionalLight(0x9ce3ff, 3.15);
+rim.position.set(2, 4, -6);
+sun.position.set(-7, 9, 5);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+Object.assign(sun.shadow.camera, { left:-10, right:10, bottom:-10, top:10, near:.2, far:35 });
+sun.shadow.camera.updateProjectionMatrix();
+sun.shadow.bias = -.00035;
+sun.shadow.normalBias = .018;
+scene.add(hemi, sun, rim);
+
+function group(parent) {
+  const g = new T.Group();
+  parent.add(g);
+  return g;
+}
+function place(obj, x, y, scale, z=0) {
+  obj.position.set((x-.5)*st.W/100, (.5-y)*st.H/100, z);
+  obj.scale.setScalar(scale);
+}
+function project(obj, local = new V(), view=camera) {
+  const p = obj.localToWorld(local.clone()).project(view);
+  return [(1+p.x)*st.W/2, (1-p.y)*st.H/2];
+}
+const closeup=(obj,point)=>project(obj,point,lens);
+// Compress the light reflected by metals before sRGB conversion. Leave the
+// unlit signal and the small illuminated windows at their authored values.
+function rollOff(shader) {
+  shader.fragmentShader=shader.fragmentShader.replace("#include <opaque_fragment>",`
+    float peak=max(max(outgoingLight.r,outgoingLight.g),outgoingLight.b);
+    float extra=max(0.,peak-.56);
+    outgoingLight*=(peak-extra*extra/(.44+extra))/max(.00001,peak);
+    #include <opaque_fragment>
+  `);
+}
+function lit(color, shine=28, spec=0x334452) {
+  const mat=new T.MeshPhongMaterial({ color, shininess:shine, specular:spec });
+  mat.onBeforeCompile=rollOff;
+  return mat;
+}
+const flat = color => new T.MeshBasicMaterial({ color });
+function mesh(parent, geometry, material, x=0, y=0, z=0) {
+  const m = new T.Mesh(geometry, material);
+  m.position.set(x,y,z);
+  parent.add(m);
+  return m;
+}
+const ballGeo = new T.SphereGeometry(1, 20, 12);
+function ball(p, mat, r, v) {
+  const m = mesh(p, ballGeo, mat);
+  m.scale.setScalar(r);
+  m.position.copy(v);
+  return m;
+}
+function tube(p, curve, mat, radius, n=64, sides=8) {
+  return mesh(p, new T.TubeGeometry(curve,n,radius,sides,false), mat);
+}
+const white = flat(0xfffef2), amber = flat(0xffb442);
+const copper = lit(0xbd5c2d, 48, 0xffc89a), steel = lit(0x627d86, 64, 0xb7dee5);
+const rubber = lit(0x10222a, 24, 0x26393e), graphite = lit(0x203545, 50, 0x627987);
+
+// Equirectangular land mask, with hand-drawn coasts in longitude/latitude.
+function atlas() {
+  const w=1536, h=w/2;
+  const c=document.createElement("canvas");
+  c.width=w; c.height=h;
+  const g=c.getContext("2d");
+  g.setTransform(w/360,0,0,-h/180,w/2,h/2);
+  g.fillStyle="white";
+  function land(points) {
+    g.beginPath();
+    for (const [x,y] of points) g.lineTo(x,y);
+    g.closePath();
+    g.fill();
+  }
+  land([[-168,66],[-158,71],[-125,70],[-113,68],[-98,72],[-84,69],[-93,63],[-94,56],[-82,52],[-78,58],[-78,63],[-69,59],[-64,60],[-58,53],[-55,51],[-65,50],[-70,47],[-61,46],[-66,44],[-70,43],[-70,41],[-74,40],[-76,35],[-81,31],[-80,25],[-83,27],[-84,30],[-90,29],[-95,30],[-98,26],[-96,19],[-91,18],[-90,21],[-87,21],[-88,16],[-83,15],[-83,10],[-77,8],[-80,7],[-87,12],[-98,16],[-105,20],[-110,28],[-115,32],[-111,23],[-118,32],[-124,40],[-124,48],[-130,55],[-141,60],[-150,59],[-163,55],[-158,59],[-167,62]]);
+  land([[-80,9],[-73,12],[-64,10],[-59,8],[-51,4],[-49,0],[-40,-3],[-35,-6],[-39,-16],[-41,-22],[-48,-25],[-53,-33],[-58,-36],[-63,-40],[-66,-48],[-70,-52],[-65,-55],[-75,-53],[-73,-42],[-71,-30],[-70,-18],[-77,-13],[-81,-5]]);
+  land([[-73,78],[-60,82],[-32,84],[-13,80],[-23,70],[-42,60],[-48,60],[-53,67],[-54,74]]);
+  land([[-80,72],[-86,74],[-80,77],[-62,69],[-65,63],[-72,66]]);
+  land([[-24,66],[-15,67],[-13,64],[-21,63]]);
+  land([[-85,23],[-78,22],[-74,20],[-80,20]]);
+  land([[-10,36],[-9,43],[-2,43],[-5,48],[1,50],[8,54],[9,58],[12,56],[13,54],[22,55],[25,59],[30,60],[23,60],[24,65],[18,63],[17,57],[12,56],[10,59],[5,58],[5,62],[15,68],[24,71],[33,70],[41,66],[48,69],[66,68],[80,73],[100,77],[111,73],[128,72],[140,72],[161,69],[180,66],[178,62],[165,60],[157,50],[157,59],[142,59],[140,49],[130,43],[126,35],[121,39],[123,31],[119,25],[109,21],[106,16],[109,11],[104,9],[99,15],[104,2],[98,7],[96,16],[90,22],[87,21],[80,15],[77,8],[72,18],[67,24],[58,25],[50,30],[55,24],[59,23],[56,17],[45,12],[40,20],[35,28],[36,36],[29,36],[26,40],[34,42],[41,42],[37,46],[30,46],[28,42],[23,40],[23,36],[19,41],[14,45],[12,44],[16,40],[16,38],[12,41],[9,44],[6,43],[3,43],[0,39],[-5,36]]);
+  land([[-6,50],[-4,53],[-6,56],[-5,59],[-2,58],[-3,56],[0,54],[2,52],[0,51]]);
+  land([[-10,51],[-10,54],[-7,55],[-6,52]]);
+  land([[-17,15],[-16,22],[-10,29],[-6,36],[10,37],[11,33],[20,30],[23,33],[32,31],[35,23],[43,11],[51,12],[48,5],[41,-2],[39,-8],[41,-13],[35,-19],[33,-27],[27,-33],[19,-35],[14,-28],[12,-17],[14,-12],[10,-5],[9,4],[5,5],[-3,5],[-10,5],[-15,11]]);
+  land([[45,-16],[50,-12],[49,-20],[44,-26],[43,-21]]);
+  land([[130,31],[134,35],[140,38],[142,44],[144,43],[141,35]]);
+  land([[112,-23],[116,-19],[130,-12],[139,-17],[143,-10],[154,-27],[147,-38],[135,-34],[129,-31],[114,-35]]);
+  const im=g.getImageData(0,0,w,h), a=im.data;
+  const mask = new Uint8Array(w*h);
+  for(let i=0;i<mask.length;i++) mask[i]=a[4*i+3];
+  for(let y=0;y<h;y++) for(let x=0;x<w;x++) {
+    const i=y*w+x;
+    const broad=noise2D(x/38,y/38,4), rock=noise2D(x/7,y/7,7);
+    const fine=noise2D(x/2,y/2,23);
+    const s=i+Math.round(3*rock+fine)+w*Math.round(2*noise2D(x/5,y/5,8));
+    const coast=mask[s-3]+mask[s+3]+mask[s+w*3]+mask[s-w*3];
+    const lat=90-y*180/h, lon=x*360/w-180;
+    const sand=clamp(1-Math.abs(lat-25)/14+broad*.32) * smoothstep(-25,0,lon);
+    const relief=1+.13*broad+.13*rock+.08*fine;
+    const cloud=smoothstep(.28,1,noise2D((x+y*.6)/42,y/14,9)+.31*rock+.13*fine);
+    const polar=smoothstep(58,74,Math.abs(lat));
+    const snow=smoothstep(60,79,Math.abs(lat)+(rock*3+broad*4)*(1-polar));
+    const rgb=mask[s]>96 ? [127+89*sand,144+32*sand,110+16*sand] :
+      (coast>0 ? [31,88,103] : [12,47+9*broad,82+10*broad]);
+    const haze=Math.max(.43*cloud,(mask[s]>96 ? .87 : .55)*snow);
+    for(let j=0;j<3;j++) a[4*i+j]=lerp(rgb[j]*relief,174+j*16,haze);
+    a[4*i+3]=255;
+  }
+  g.putImageData(im,0,0);
+  const map=new T.CanvasTexture(c);
+  map.wrapS=T.RepeatWrapping;
+  return map;
+}
+const earth=group(horizon), globe=group(earth);
+const planet=mesh(globe,new T.SphereGeometry(1,112,72),new T.ShaderMaterial({
+  uniforms:{ atlas:{value:atlas()}, daylight:{value:1} },
+  vertexShader:`
+    varying vec2 tex;
+    varying vec3 n;
+    void main(){
+      n=normalMatrix*normal;
+      tex=uv;
+      gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+    }`,
+  fragmentShader:`
+    uniform sampler2D atlas;
+    uniform float daylight;
+    varying vec2 tex;
+    varying vec3 n;
+    void main(){
+      vec3 N=normalize(n);
+      float light=smoothstep(-.2,.97,dot(N,normalize(vec3(.62,.57,.54))));
+      float edge=pow(1.-clamp(N.z,0.,1.),3.);
+      vec3 c=texture2D(atlas,tex).rgb*(.21+.79*light)*daylight;
+      c=mix(c,vec3(.30,.57,.81),(.06+.18*light)*pow(1.-N.z,1.5));
+      c=mix(c,vec3(.54,.81,.99),edge*(.21+.68*light));
+      gl_FragColor=vec4(c,1.);
+    }`
+}));
+planet.rotation.y=-TAU/4;
+function geo(lon,lat,r=1) {
+  const a=lon*TAU/360, b=lat*TAU/360;
+  return new V(Math.sin(a)*Math.cos(b),Math.sin(b),Math.cos(a)*Math.cos(b)).multiplyScalar(r);
+}
+function route(from,to,lift) {
+  const a=geo(...from), b=geo(...to);
+  return new T.CatmullRomCurve3(Array.from({length:45},(_,i)=>{
+    const u=i/44;
+    return a.clone().lerp(b,u).normalize().multiplyScalar(1.007+lift*Math.sin(u*Math.PI));
+  }));
+}
+const ny=[-74,40.7], uk=[-5.5,50.1], lisbon=[-9,38.7], lagos=[3.4,6.5];
+const trunk=route(ny,uk,.034);
+const lineMat=flat(0xc47d46);
+for(const [a,b] of [
+  [ny,lisbon],[lisbon,lagos],[lagos,[-35,-6]],[ny,[-80,26]],[ny,[-2,54]],
+  [uk,[7,54]],[lisbon,[-16,15]],[[-80,26],[-64,10]],[[-35,-6],lisbon],
+  [[7,54],[20,60]],[[32,31],[55,25]],[[55,25],[73,19]],[[-80,26],lisbon]
+]) {
+  tube(globe,route(a,b,.011),lineMat,.0023,50,6);
+  ball(globe,amber,.007,geo(...a,1.01));
+}
+// Port lights thin out into the coastline, fixed to the turning Earth.
+const harbors=createRng("landing-lights");
+const lights=[];
+for(const [lon,lat] of [ny,uk,lisbon,lagos,[-70,43],[-80,26],[-48,-23],[-1,51],
+    [4,52],[13,55],[31,31],[54,25],[72,19],[12,42],[-5,35],[18,59],[-76,39]]) {
+  for(let i=0;i<34;i++) {
+    const a=TAU*harbors(), d=harbors()**2*4;
+    lights.push(...geo(lon+Math.sin(a)*d,lat+Math.cos(a)*d*.57,1.002).toArray());
+  }
+}
+const ports=new T.BufferGeometry();
+ports.setAttribute("position",new T.Float32BufferAttribute(lights,3));
+globe.add(new T.Points(ports,new T.PointsMaterial({
+  color:0xffce81,size:2.1,sizeAttenuation:false,transparent:true,opacity:.64,depthWrite:false
+})));
+tube(globe,trunk,amber,.0062);
+const litRoute=tube(globe,trunk,white,.0075,180);
+const relay=ball(globe,white,.018,trunk.getPointAt(0));
+const portsRings=[];
+for(const u of [0,1]) {
+  const v=trunk.getPointAt(u);
+  ball(globe,white,.016,v);
+  const ring=mesh(globe,new T.TorusGeometry(.033,.004,6,40),amber);
+  ring.position.copy(v); ring.lookAt(v.clone().multiplyScalar(2));
+  portsRings.push(ring);
+}
+
+// A shallow, raked patch of gravel sits between the distant planet and the
+// cable. Vertex alpha lets the far edge disappear into suspended silt.
+function seabed() {
+  const g = new T.PlaneGeometry(26, 14, 400, 114);
+  const positions = g.getAttribute("position"), colors = [];
+  for(let i=0;i<positions.count;i++) {
+    const x=positions.getX(i), y=positions.getY(i);
+    const ridge=noise2D(x*1.2,y*.83,42);
+    const grain=noise2D(x*16,y*12,67);
+    const gravel=noise2D(x*5,y*5,95);
+    positions.setZ(i,.14*ridge+.08*gravel+.068*grain);
+    const light=clamp(.33+.14*ridge+.27*gravel+.56*grain);
+    const shadow=smoothstep(.3,2.8,Math.abs(y-.26*x-1.2));
+    const v=light*(.11+.89*shadow);
+    const fade=smoothstep(-6.95,-4.25,y)*(1-smoothstep(3.1,6.85,y));
+    colors.push(.003+.064*v,.009+.152*v,.013+.143*v,fade);
+  }
+  g.setAttribute("color",new T.Float32BufferAttribute(colors,4));
+  const bed=mesh(horizon,g,new T.MeshBasicMaterial({
+    vertexColors:true,transparent:true,depthWrite:false
+  }));
+  bed.rotation.set(-1.19,0,0,"ZXY");
+  const grit=createRng("marine-sediment");
+  const chips=new T.InstancedMesh(new T.IcosahedronGeometry(1),flat(0xffffff),1050);
+  const rock=new T.Object3D();
+  for(let i=0;i<chips.count;i++) {
+    const x=grit()*22-11, y=grit()*7-4.1, r=.018+.081*grit()**3;
+    rock.position.set(x,y,.14*noise2D(x*1.2,y*.83,42)+.046);
+    rock.rotation.z=TAU*grit();
+    rock.scale.set(r*1.4,r,.74*r);
+    rock.updateMatrix();
+    chips.setMatrixAt(i,rock.matrix);
+    const v=(.15+.85*grit())*smoothstep(.2,2.4,Math.abs(y-.26*x-1.2));
+    chips.setColorAt(i,new T.Color(.006+.088*v,.016+.15*v,.019+.14*v));
+  }
+  bed.add(chips);
+  return bed;
+}
+const bed=seabed();
+
+// All sleeves slide along the same axis. Each longer sleeve covers the pieces
+// beneath it, so the cutaway stays connected during separation and closure.
+const cable=group(scene), axle=group(cable);
+const sleeves=[];
+function barrel(p,x,len,r,mat,segments=80) {
+  const m=mesh(p,new T.CylinderGeometry(r,r,len,segments),mat,x);
+  m.rotation.z=-Math.PI/2;
+  return m;
+}
+function bead(p,x,r,wire,mat) {
+  const m=mesh(p,new T.TorusGeometry(r,wire,10,80),mat,x);
+  m.rotation.y=Math.PI/2;
+  return m;
+}
+function wrap(p,r,length,count,twist,wire,material) {
+  // One indexed mesh for the entire helical lay of steel wires.
+  const pos=[], idx=[], seg=42, sides=9;
+  for(let k=0;k<count;k++) {
+    for(let i=0;i<=seg;i++) {
+      const x=-length+length*i/seg;
+      const a=k*TAU/count+x*twist;
+      const dy=Math.cos(a), dz=Math.sin(a);
+      const f=1/Math.hypot(1,r*twist);
+      for(let j=0;j<sides;j++) {
+        const b=TAU*j/sides, h=wire*Math.sin(b)*f;
+        const R=r+wire*Math.cos(b);
+        const n=pos.length/3, next=j===sides-1?n-sides+1:n+1;
+        pos.push(x-h*r*twist,R*dy-h*dz,R*dz+h*dy);
+        if(i) idx.push(n-sides,next-sides,n,next-sides,next,n);
+      }
+    }
+  }
+  const geo=new T.BufferGeometry();
+  geo.setAttribute("position",new T.Float32BufferAttribute(pos,3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return mesh(p,geo,material);
+}
+// Stipple breaks up the long highlight on the rubber. All of the sleeves
+// share one tiling bump map, including the deeply scored outer jacket.
+const stipple=new Uint8Array(128*128), grainRng=createRng("jacket");
+for(let i=0;i<stipple.length;i++) stipple[i]=Math.floor(256*grainRng());
+const grain=new T.DataTexture(stipple,128,128,T.RedFormat);
+grain.wrapS=grain.wrapT=T.RepeatWrapping;
+grain.magFilter=T.LinearFilter;
+grain.minFilter=T.LinearMipmapLinearFilter;
+grain.generateMipmaps=true;
+grain.repeat.set(3,8);
+grain.needsUpdate=true;
+const sheath=lit(0x102328,26,0x364e56);
+sheath.bumpMap=grain;
+sheath.bumpScale=.039;
+const braid=lit(0x334e55,39,0x678692);
+const lip=lit(0x457688), brass=lit(0xffb95e,60,0xffddaa);
+
+// A closed length of the same line on the seabed. The distant end recedes
+// behind the globe, with a sliver of light at the joint as the relay passes.
+const landing=group(horizon);
+// The shadow is attached to the jacket so it follows the tracking shot.
+const imprint=new T.PlaneGeometry(18,1.74,1,16), penumbra=[];
+for(let i=0;i<imprint.attributes.position.count;i++) {
+  const y=imprint.attributes.position.getY(i);
+  penumbra.push(.0006,.002,.003,.84*Math.exp(-6.6*y*y));
+}
+imprint.setAttribute("color",new T.Float32BufferAttribute(penumbra,4));
+mesh(landing,imprint,new T.MeshBasicMaterial({
+  vertexColors:true,transparent:true,depthWrite:false
+}),0,-.415,-.18).renderOrder=2;
+const seaKey=sun.clone();
+seaKey.castShadow=false;
+horizon.add(hemi.clone(),seaKey,rim.clone());
+const run=mesh(landing,new T.CylinderGeometry(.419,.198,18,48),sheath);
+run.rotation.z=-TAU/4;
+barrel(landing,0,2.27,.409,braid);
+barrel(landing,0,1.09,.465,graphite);
+const band=flat(0xe99446);
+barrel(landing,0,.056,.472,band);
+for(const side of [-1,1]) {
+  for(const x of [.08,.49]) bead(landing,x*side,.46,.032,steel);
+  for(const x of [.604,1.06]) bead(landing,x*side,.407,.034,copper);
+  const taper=mesh(landing,new T.CylinderGeometry(side>0 ? .313:.401,side>0 ? .401:.295,.48,48),
+    rubber,1.36*side);
+  taper.rotation.z=-TAU/4;
+  for(let j=0;j<4;j++) bead(landing,(1.73+j*.15)*side,.309+side*.024,.017,braid);
+}
+function positionLanding(t) {
+  const P=st.isPortrait, u=(t-14)/5;
+  place(landing,P ? .58-.17*u:.808-.10*u,P ? .772:.689+.035*u,(P?1.04:1.18)+.14*u,-8.15);
+  landing.rotation.set(0,P?-.26:-.59,P ? .105:-.107,"ZXY");
+  band.color.set(0xcb7536).lerp(white.color,Math.exp(-13*(t-16.35)**2));
+}
+for(const side of [-1,1]) {
+  const end=group(axle);
+  if(side===1) end.rotation.y=Math.PI;
+  const jacket=group(end), armor=group(end), insulation=group(end), conductor=group(end);
+  const straight=barrel(jacket,-11,22,1.1,sheath);
+  // At the wide angle the far end turns back into the distance. The bend
+  // starts underneath a retaining band so there is no visible cut at the join.
+  const turn=side<0?group(jacket):null;
+  if(turn) {
+    barrel(turn,-1.96,3.92,1.1,sheath);
+    const tail=new T.CatmullRomCurve3([
+      new V(-3.86,0,0),new V(-4.75,0,0),new V(-5.96,-.08,-.24),
+      new V(-7.16,-.24,-1.15),new V(-7.6,-.3,-2.93),new V(-7.2,-.48,-6.3)
+    ]);
+    tube(turn,tail,sheath,1.1,54,48);
+  }
+  sleeves.push({side,end,jacket,armor,insulation,conductor,straight,turn});
+  bead(jacket,-.045,1.045,.068,graphite);
+  bead(jacket,-.23,1.09,.021,steel);
+  // Counter-wound binding, recessed under a pair of rubber retaining bands.
+  const binding=wrap(jacket,1.081,3.42,52,-.61,.05,braid);
+  binding.position.x=-.29;
+  for(const x of [-.32,-1.02,-1.09,-3.65]) bead(jacket,x,1.10,.046,rubber);
+  for(const x of [-3.77,-3.90]) barrel(jacket,x,.059,1.105,copper);
+  barrel(armor,-1.48,2.96,.881,graphite);
+  wrap(armor,.933,3,44,.88,.064,steel);
+  barrel(armor,-.08,.16,1.01,graphite);
+  bead(armor,-.02,.973,.045,steel);
+  barrel(insulation,-1.75,3.5,.812,rubber);
+  bead(insulation,-.045,.764,.052,lip);
+  barrel(conductor,-2,4,.664,copper);
+  for(let i=0;i<6;i++) bead(conductor,-.045-i*.075,.66,.014,copper);
+  barrel(conductor,-1.94,3.91,.585,graphite);
+  bead(conductor,.012,.605,.028,brass);
+}
+const glass = lit(0x9dc8d4,64,0xffffff), gold=lit(0xeaa04e,55,0xffedb0);
+const cores=[flat(0xffd492),flat(0x8ebac9),flat(0xffebbb),flat(0x6b9aac)];
+const strands=[];
+for(let k=0;k<7;k++) {
+  const a=k*TAU/6, radius=k===6?0:.415;
+  const p=group(axle);
+  p.position.set(0,radius*Math.cos(a),radius*Math.sin(a));
+  const jacket=[gold,steel,copper,glass][k%4];
+  const core=barrel(p,0,2,.032,cores[k%4],16);
+  const ends=[];
+  for(const side of [-1,1]) {
+    const socket=group(p);
+    const stem=barrel(socket,side*.5,1,.105,jacket,24);
+    barrel(socket,-side*.018,.049,.126,gold,24);
+    barrel(socket,-side*.05,.016,.092,graphite,20);
+    barrel(socket,-side*.076,.047,.057,cores[k%4],20);
+    ends.push({socket,stem,side});
+  }
+  const pulse=barrel(p,0,.245,.045,white,16);
+  strands.push({p,core,ends,pulse});
+}
+const cableLight=new T.PointLight(0xffca81,1.35,4.5);
+cableLight.position.set(0,.28,1.34);
+axle.add(cableLight);
+
+function positionCable(t,hero) {
+  const P=st.isPortrait;
+  const u=hero?t/4:(t-9)/5;
+  const push=smoothstep(.33,.89,u);
+  const open=hero ? .36+.16*Math.sin(u*Math.PI):
+    smootherstep(.06,1.56,t-9)*(1-smootherstep(13.13,14,t)*.76);
+  // The opening is a wide push past the exposed cross-section. In the
+  // breakdown we first see the armor, then slide across to the lit core.
+  const scale=hero ? (P?1.18:1.36)+.22*u :
+    (P?1.28:1.72)+(P ? .38:.4)*push-.13*Math.sin(u*Math.PI*2);
+  const x=hero?(P ? .51:.551)-.016*u:.5+(P ? .019:.052)*Math.sin(u*TAU);
+  const y=hero?(P ? .625:.643)+.012*u:(P ? .525:.546)+.018*Math.sin(u*TAU);
+  place(cable,x,y,scale,7);
+  focusCable(hero?10.6-u*1.6:24-5*push);
+  cable.rotation.z=hero?(P ? .47+.09*u:.114+.029*u):
+    (P ? .84:.147)+.105*Math.cos(Math.PI*(u+.07));
+  axle.rotation.y=hero?0:lerp(-.33,.15,u);
+  axle.rotation.x=hero ? .012+.046*u:.347-.20*push+.063*Math.sin(u*TAU);
+  const pivot=.99+open*.46;
+  for(const sleeve of sleeves) {
+    const {side,end,jacket,armor,insulation,conductor,turn,straight}=sleeve;
+    if(turn) {
+      turn.visible=hero;
+      straight.visible=!hero;
+    }
+    const toe=hero?(side<0 ? .53-.07*u:.27+.11*u):0;
+    sleeve.slope=Math.tan(toe);
+    // Pivot about each copper face, keeping the sockets inside the ferrule.
+    end.rotation.y=(side===1?Math.PI:0)+side*toe;
+    end.position.set(side*pivot*(1-Math.cos(toe)),0,pivot*Math.sin(toe));
+    jacket.position.x=-1.88-open*2.18;
+    armor.position.x=-1.43-open*1.05;
+    insulation.position.x=-1.14-open*.69;
+    conductor.position.x=-pivot;
+  }
+  for(const [k,{p,core,ends,pulse}] of strands.entries()) {
+    const angle=k*TAU/6+(hero ? .074+.21*u:0);
+    if(k<6) p.position.set(0,.415*Math.cos(angle),.415*Math.sin(angle));
+    const offset=.39+.46*open+.128*(1+Math.sin(k*3.8));
+    core.scale.y=offset;
+    // Intersect the strand axis with each angled face. Stop just inside it
+    // instead of letting long cylinders puncture the outside of the sleeve.
+    for(const [i,{socket,stem,side}] of ends.entries()) {
+      socket.position.x=side*offset;
+      const len=pivot+p.position.z*sleeves[i].slope-offset+.077;
+      stem.position.x=side*len/2;
+      stem.scale.y=len;
+    }
+    const phase=(t*1.16+.137*k)%1;
+    pulse.position.x=lerp(-offset+.12,offset-.12,phase);
+    pulse.scale.x=.27+.73*Math.sin(Math.PI*phase);
+  }
+  cableLight.position.x=strands[0].pulse.position.x*.84;
+  cableLight.intensity=1.16+.24*Math.sin(t*TAU*1.16);
+}
+
+// Small port district. Static architecture is batched by material and deck so
+// the full street can lift while the utility trench remains in the ground.
+const city=group(scene), ground=group(city), road=group(city), services=group(city);
+const concrete=lit(0xc1d5d4), ivory=lit(0xffedd1), blue=lit(0x2192a9), navy=lit(0x16384c);
+const windowBlue=lit(0x1b536e,68,0x68a9bf), lamp=flat(0xffd792), red=lit(0xe95d2b);
+const cornice=lit(0x88a7a9), roof=lit(0x234758), pane=lit(0x347590,48,0x9dc6c9);
+const asphalt=lit(0x344b59), sand=lit(0xb98a62), soil=lit(0x674c43), shrub=lit(0x32856b);
+const batches=new Map(), cube=new T.BoxGeometry(), cylinder=new T.CylinderGeometry(1,1,1,16);
+const temp=new T.Object3D();
+function instance(parent,geo,mat,x,y,z,w,h,d) {
+  const key=[parent.id,geo.id,mat.id].join("/");
+  if(!batches.has(key)) batches.set(key,{parent,geo,mat,matrices:[]});
+  temp.position.set(x,y,z);
+  temp.scale.set(w,h,d);
+  temp.updateMatrix();
+  batches.get(key).matrices.push(temp.matrix.clone());
+}
+function box(parent,mat,x,y,z,w,h,d) {
+  instance(parent,cube,mat,x,y,z,w,h,d);
+}
+function post(parent,mat,x,y,z,r,h) {
+  instance(parent,cylinder,mat,x,y,z,r,h,r);
+}
+box(ground,soil,0,-1.08,0,8.4,.49,5);
+box(ground,sand,0,-.81,0,8.4,.1,5);
+box(ground,graphite,0,-.68,0,8.4,.16,5);
+box(ground,soil,0,-.897,0,8.42,.053,5.02);
+box(ground,sand,0,-1.305,0,8.41,.053,5.01);
+for(let i=0;i<105;i++) {
+  box(ground,rng()<.52?sand:graphite,rng()*8.28-4.14,-1.24+.31*rng(),2.505,.03+rng()*.094,.03,.012);
+}
+box(road,concrete,0,-.01,0,8.4,.25,5);
+box(road,graphite,0,-.141,0,8.37,.052,4.97);
+box(road,asphalt,0,.13,.94,8.39,.064,1.36);
+box(road,asphalt,1.55,.127,0,1.17,.064,4.99);
+for(const [x,w] of [[-1.62,5.15],[3.17,2.05]]) {
+  for(const z of [.22,1.66]) box(road,ivory,x,.155,z,w,.091,.076);
+  for(const z of [.34,1.54]) box(road,concrete,x,.168,z,w,.012,.023);
+}
+for(let i=0;i<19;i++) {
+  const x=-4+i*.44;
+  if(Math.abs(x-1.55)>.62) box(road,cornice,x,.118,2.07,.018,.012,.76);
+}
+for(let x=-4;x<4.1;x+=.48) {
+  if(Math.abs(x-1.55)>.78) box(road,ivory,x,.166,.94,.24,.012,.036);
+}
+for(let z=-2.3;z<2.4;z+=.45) {
+  if(Math.abs(z-.94)>.86) box(road,ivory,1.55,.166,z,.034,.012,.2);
+}
+for(let i=0;i<8;i++) {
+  for(const x of [.74,2.36]) box(road,ivory,x,.17,.39+i*.157,.23,.016,.075);
+}
+function tower(x,z,w,d,floors,facade) {
+  const h=.32*floors+.12;
+  box(road,facade,x,.115+h/2,z,w,h,d);
+  box(road,roof,x,.165,z,w+.03,.1,d+.03);
+  const nx=Math.floor(w/.19), nz=Math.floor(d/.19);
+  for(let j=0;j<floors;j++) {
+    const y=.34+.32*j;
+    for(let i=0;i<nx;i++) {
+      const tint=rng();
+      box(road,tint<.19?lamp:tint<.41?pane:windowBlue,
+        x+w*((i+.5)/nx-.5),y,z,w/nx*.7,.186,d+.026);
+    }
+    for(let i=0;i<nz;i++) {
+      box(road,rng()<.18?lamp:windowBlue,x,y,z+d*((i+.5)/nz-.5),w+.016,.177,d/nz*.7);
+    }
+    if(j%2===1 || floors<4) box(road,cornice,x,y+.118,z,w+.055,.032,d+.055);
+  }
+  const entry=x+w*.21;
+  box(road,navy,entry,.275,z+d*.5+.02,.18,.275,.036);
+  box(road,roof,entry,.44,z+d*.5+.06,.31,.038,.14);
+  box(road,ivory,x,h+.138,z,w+.046,.072,d+.046);
+  box(road,asphalt,x,h+.18,z,w*.86,.026,d*.86);
+  box(road,concrete,x-.08,h+.26,z,w*.42,.155,d*.51);
+  for(const dz of [-.116,.116]) {
+    post(road,graphite,x-.08,h+.35,z+dz,.079,.039);
+    post(road,steel,x-.08,h+.375,z+dz,.036,.016);
+  }
+  for(const s of [-1,1]) {
+    box(road,cornice,x+s*w*.48,h+.204,z,.038,.085,d);
+    box(road,cornice,x,h+.204,z+s*d*.48,w,.085,.038);
+  }
+  if(floors>6) {
+    post(road,steel,x,h+.54,z,.022,.47);
+    post(road,red,x,h+.79,z,.04,.07);
+  }
+}
+tower(-3.4,-1.57,.99,1.13,5,ivory);
+tower(-2.04,-1.55,1.13,1.22,9,blue);
+tower(-.64,-1.67,1.12,1.08,6,concrete);
+tower(.46,-1.62,.68,1.25,4,red);
+tower(-3.18,-.35,1.51,.79,2,concrete);
+tower(-1.49,-.38,1.36,.84,3,ivory);
+tower(.12,-.4,1.1,.8,2,blue);
+// Low landing station with sawtooth cooling fins and a parabolic dish.
+box(road,ivory,3.16,.59,-1.03,1.65,.96,1.96);
+box(road,navy,3.16,1.1,-1.03,1.76,.11,2.08);
+box(road,red,3.16,.91,-1.03,1.68,.14,1.99);
+for(let k=0;k<6;k++) {
+  box(road,windowBlue,2.55+k*.24,.48,-.04,.16,.56,.05);
+  box(road,steel,2.64,1.23,-1.7+k*.245,.48,.17,.13);
+}
+post(road,graphite,3.49,1.36,-1.08,.076,.44);
+const dish=mesh(road,new T.SphereGeometry(.46,32,14,0,TAU,Math.PI*.65,Math.PI*.35),
+  new T.MeshPhongMaterial({color:0xfdfbf2,side:T.DoubleSide}),3.49,1.88,-1.08);
+dish.rotation.z=-.51;
+dish.castShadow=true;
+for(let k=0;k<10;k++) {
+  const x=-3.88+k*.84;
+  if(Math.abs(x-1.55)<.64) continue;
+  post(road,soil,x,.34,2.12,.048,.48);
+  instance(road,ballGeo,shrub,x,.66,2.12,.189,.26+.14*rng(),.189);
+  instance(road,ballGeo,shrub,x-.104,.548,2.14,.14,.164,.14);
+  post(road,roof,x,.136,2.12,.154,.04);
+  post(road,steel,x+.31,.56,1.82,.018,.88);
+  box(road,steel,x+.31,1.014,1.698,.042,.042,.28);
+  box(road,lamp,x+.31,.985,1.573,.086,.051,.139);
+}
+const cars=[];
+for(let k=0;k<6;k++) {
+  const car=group(road), paint=[red,blue,ivory][k%3];
+  const direction=k%2?-1:1;
+  box(car,paint,0,.276,0,.46,.119,.217);
+  box(car,windowBlue,0,.363,0,.259,.093,.2);
+  box(car,paint,0,.415,0,.231,.021,.2);
+  for(const side of [-1,1]) {
+    box(car,lamp,.231,.281,side*.072,.014,.036,.047);
+    for(const x of [-.142,.142]) {
+      const wheel=mesh(car,new T.CylinderGeometry(.063,.063,.036,12),rubber,x,.226,side*.101);
+      wheel.rotation.x=TAU/4;
+    }
+  }
+  car.rotation.y=direction<0?Math.PI:0;
+  car.position.z=k%2 ? .59:1.28;
+  cars.push({car,direction,start:-3.49+k*1.385});
+}
+for(const {parent,geo,mat,matrices} of batches.values()) {
+  const batch=new T.InstancedMesh(geo,mat,matrices.length);
+  matrices.forEach((m,i)=>batch.setMatrixAt(i,m));
+  batch.castShadow=batch.receiveShadow=true;
+  parent.add(batch);
+}
+
+// Duct banks and the optical trunk travel with the middle deck.
+for(const [z,r,mat] of [[.52,.168,blue],[1.04,.128,copper],[1.52,.09,steel]]) {
+  const pipe=barrel(services,0,8.5,r,mat,24);
+  pipe.position.z=z;
+  for(const s of [-1,1]) {
+    barrel(services,s*4.257,.022,.74*r,rubber,24).position.z=z;
+    bead(services,s*4.23,r*.91,.019,mat).position.z=z;
+  }
+  for(let i=0;i<6;i++) bead(services,-3.8+1.52*i,r,.024,graphite).position.z=z;
+}
+for(const x of [-3.6,-1.2,1.2,3.6]) {
+  const cradle=mesh(services,cube,steel,x,-.195,1.24);
+  cradle.scale.set(.12,.06,2.33);
+  for(const z of [.096,2.385]) {
+    const stud=mesh(services,cylinder,graphite,x,.003,z);
+    stud.scale.set(.033,.45,.033);
+  }
+  const bridge=mesh(services,cube,steel,x,.216,1.24);
+  bridge.scale.set(.1,.05,2.36);
+}
+const pathPoints=[
+  [-3.16,0,.14],[-3.16,0,.93],[-3.12,0,1.76],[-2.83,0,2.04],
+  [-2.05,0,2.12],[.06,0,2.12],[2.93,0,2.12],[3.75,0,2.12],
+  [4.5,0,2.12],[5.4,-.05,1.93],[7.4,-.12,.73],[15,-.21,-4.95],[20,-.28,-8.42]
+].map(v=>new V(...v));
+const conduit=new T.CatmullRomCurve3(pathPoints);
+tube(services,conduit,rubber,.151,110,16);
+const track=new T.CatmullRomCurve3(pathPoints.map(p=>p.clone().add(new V(0,.084,.123))));
+tube(services,track,amber,.036,110);
+const train=Array.from({length:7},(_,i)=>ball(services,i?amber:white,.115-i*.011,new V()));
+const drops=[];
+for(const [x,z] of [[-3.16,.14],[3.15,-.42]]) {
+  const m=mesh(city,cylinder,copper,x,0,z);
+  drops.push(m);
+  ball(services,gold,.18,new V(x,0,z));
+}
+tube(services,new T.CatmullRomCurve3([new V(3.15,0,-.42),new V(3.15,0,1.77),
+  new V(3.28,0,2),new V(3.65,0,2.12)]),copper,.092);
+mesh(road,cylinder,steel,-3.16,.66,.14).scale.set(.038,1.15,.038);
+// Keep the signal marker visible through the thin pavement at the riser.
+const locator=white.clone();
+locator.depthTest=locator.depthWrite=false;
+const beacon=ball(road,locator,.09,new V(-3.16,1.24,.14));
+beacon.renderOrder=4;
+function positionCity(t,arrival) {
+  const P=st.isPortrait;
+  const u=(t-(arrival?19:4))/(arrival?2.85:5);
+  const lift=arrival?1-smootherstep(21.18,21.82,t):smootherstep(4.44,6.09,t);
+  const yaw=arrival?lerp(-.16,-.738,u):lerp(-.77,-.21,u);
+  const pitch=lerp(.54,.267,lift)+.041*Math.cos(u*TAU);
+  const scale=P ? .926:lerp(1.004,.90,lift);
+  const drift=.34+(arrival?-.018:.024)*Math.sin(u*TAU);
+  place(city,P ? .5:drift,P ? .586:lerp(.49,.554,lift),scale*(1+.043*Math.sin(Math.PI*u)));
+  city.rotation.set(pitch,yaw,0,"XYZ");
+  ground.position.y=-(P?1.43:.83)*lift;
+  road.position.y=(P?2.62:1.49)*lift;
+  services.position.y=-.366;
+  for(const {car,direction,start} of cars) {
+    car.position.x=start+direction*(u-.5)*.81;
+  }
+  for(const m of drops) {
+    m.scale.set(.063,.366+road.position.y,.063);
+    m.position.y=(road.position.y-.366)/2;
+  }
+  const f=arrival?1-clamp((t-19.07)/2.02):clamp((t-6.48)/2.42);
+  train.forEach((m,i)=>{
+    const distance=clamp(f*.47+(arrival?1:-1)*.0125*i,0,1);
+    m.position.copy(track.getPointAt(distance));
+  });
+  const drop=arrival?1-smootherstep(21.09,21.44,t):smootherstep(6.02,6.48,t);
+  beacon.visible=drop<1;
+  beacon.position.lerpVectors(new V(-3.16,1.24,.14),
+    track.getPointAt(0).add(new V(0,services.position.y-road.position.y,0)),drop);
+}
+function positionEarth(t,hero) {
+  const P=st.isPortrait;
+  const u=hero?t/4:(t-14)/5;
+  const arc=Math.sin(Math.PI*u);
+  const scale=hero?(P ? 4.19+.22*u : 4.24+.13*u):(P?4.54:4.07)+.24*arc+.1*u;
+  place(earth,hero?(P ? .447:.287)+.015*u:(P ? .50:.297+.05*u),
+    hero?(P ? .462:.445):(P ? .484:.424)+.014*arc,scale,-10);
+  planet.material.uniforms.daylight.value=hero ? .85:1;
+  earth.rotation.x=hero ? .31+.06*u:lerp(.78,.43,u);
+  globe.rotation.y=hero?lerp(-.67,-.015,u):lerp(.98,.5,u);
+  const f=hero?u:smoothstep(14.42,18.34,t);
+  relay.position.copy(trunk.getPointAt(f));
+  litRoute.geometry.setDrawRange(0,Math.floor(180*f)*48);
+  portsRings[0].scale.setScalar(1+.59*Math.exp(-110*f*f));
+  portsRings[1].scale.setScalar(1+.54*Math.exp(-110*(1-f)**2));
+}
+
+// The last shot completes the trip. A second, small camera films the same
+// Atlantic crossing directly onto the panel, even on an out-of-order seek.
+const laptop=group(scene), lid=group(laptop);
+const aluminum=lit(0x8da5ac,62,0xb0c9dd), keys=lit(0x10212d,34,0x4d6268);
+function casing(parent,w,h,r,d,material) {
+  const x=w/2, y=h/2, path=new T.Shape();
+  path.moveTo(-x+r,-y);
+  path.lineTo(x-r,-y); path.quadraticCurveTo(x,-y,x,-y+r);
+  path.lineTo(x,y-r); path.quadraticCurveTo(x,y,x-r,y);
+  path.lineTo(-x+r,y); path.quadraticCurveTo(-x,y,-x,y-r);
+  path.lineTo(-x,-y+r); path.quadraticCurveTo(-x,-y,-x+r,-y);
+  const geo=new T.ExtrudeGeometry(path,{depth:d,bevelSize:.027,bevelThickness:.027,bevelSegments:3});
+  const part=mesh(parent,geo,material);
+  part.castShadow=part.receiveShadow=true;
+  return part;
+}
+casing(lid,8.48,5.03,.19,.108,aluminum).position.set(0,2.54,-.16);
+casing(lid,8.40,4.95,.158,.04,keys).position.set(0,2.54,-.048);
+ball(lid,steel,.053,new V(0,4.907,.024));
+const tray=casing(laptop,8.49,5.26,.18,.174,aluminum);
+tray.rotation.x=-TAU/4;
+tray.position.set(0,-.227,2.58);
+barrel(laptop,0,7.5,.122,graphite).position.y=.04;
+const pad=casing(laptop,2.63,1.38,.07,.017,steel);
+pad.rotation.x=-TAU/4;
+pad.position.set(0,-.035,4.216);
+const keyboard=new T.InstancedMesh(cube,keys,79);
+let keyCount=0;
+for(let row=0;row<6;row++) for(let i=0;i<14;i++) {
+  if(row===5 && i>4 && i<10) continue;
+  const space=row===5 && i===4;
+  temp.position.set(space?0:(i-6.5)*.52,.025,.62+row*.466);
+  temp.scale.set(space?3.05:.477,.089,.397);
+  temp.updateMatrix();
+  keyboard.setMatrixAt(keyCount++,temp.matrix);
+}
+keyboard.count=keyCount;
+keyboard.castShadow=true;
+laptop.add(keyboard);
+const playback=new T.WebGLRenderTarget(960,540);
+const filmCam=new T.OrthographicCamera(-4,4,2.25,-2.25,.1,50);
+filmCam.position.z=10;
+const video=new T.ShaderMaterial({
+  uniforms:{movie:{value:playback.texture},power:{value:0},progress:{value:0}},
+  vertexShader:`
+    varying vec2 tex;
+    void main(){
+      tex=uv;
+      gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+    }`,
+  fragmentShader:`
+    varying vec2 tex;
+    uniform sampler2D movie;
+    uniform float power,progress;
+    void main(){
+      vec4 frame=texture2D(movie,tex);
+      float r=length((tex-.5)*vec2(1.778,1.));
+      vec3 sky=vec3(.016,.065,.107)+vec3(.13,.44,.7)*exp(-16.*abs(r-.44));
+      vec3 c=frame.rgb+(1.-frame.a)*sky;
+      if(abs(tex.y-.043)<.004 && abs(tex.x-.5)<.458)
+        c=tex.x<progress ? vec3(1.,.72,.26):vec3(.31,.44,.50);
+      if(length((tex-vec2(progress,.043))*vec2(1.778,1.))<.013) c=vec3(1.);
+      vec3 glass=mix(vec3(.019,.053,.073),c,power);
+      glass+=vec3(.065,.097,.11)*smoothstep(.83,1.06,tex.y-tex.x*.53);
+      gl_FragColor=vec4(glass,1.);
+    }`
+});
+mesh(lid,new T.PlaneGeometry(8,4.5),video,0,2.524,.04);
+const socket=mesh(laptop,cube,graphite,4.461,-.116,.84);
+socket.scale.set(.52,.21,.39);
+barrel(laptop,4.75,.197,.124,brass).position.set(4.75,-.114,.84);
+const lead=new T.CatmullRomCurve3([
+  new V(4.85,-.114,.84),new V(5.33,-.114,.84),new V(6.97,-.157,1.21),
+  new V(8.65,-.36,2.4),new V(11.2,-.51,2.99),new V(16,-.6,3.3)
+]);
+tube(laptop,lead,rubber,.108,72,14);
+const transfer=new T.CatmullRomCurve3(lead.points.map(p=>p.clone().add(new V(0,.071,.071))));
+tube(laptop,transfer,amber,.027,72);
+const plugLight=ball(laptop,white,.096,transfer.getPointAt(0));
+const spill=new T.PointLight(0x6eceff,0,6);
+spill.position.set(0,1.65,1.18);
+laptop.add(spill);
+function positionScreen(t) {
+  const P=st.isPortrait, u=clamp((t-21.84)/2.16);
+  const on=smoothstep(22.19,22.67,t);
+  const yaw=lerp(-.48,-.152,u);
+  const x=P ? .488-.158*Math.sin(yaw):.354-.043*u;
+  place(laptop,x,P ? .594:.60,(P ? .923:1.03)+.095*u);
+  laptop.rotation.set(P ? .48-.086*u:.331-.111*u,yaw,0);
+  lid.rotation.x=lerp(.58,-.174,smootherstep(21.84,22.77,t))-.047*u;
+  plugLight.position.copy(transfer.getPointAt(.39*(1-smoothstep(21.84,22.32,t))));
+  spill.intensity=on*4.1;
+  video.uniforms.power.value=on;
+  video.uniforms.progress.value=.118+.71*u;
+  positionEarth(14.36+3.97*u,false);
+  earth.position.set(0,0,0);
+  earth.scale.setScalar(1.92+.12*u);
+  renderer.setRenderTarget(playback);
+  renderer.render(horizon,filmCam);
+  renderer.setRenderTarget(null);
+}
+
+// Canvas light and atmosphere. No accumulated particle state between seeks.
+const dust=Array.from({length:176},()=>[rng(),rng(),rng(),rng()]);
+function glow(x,y,r,color,power=1,squash=1) {
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.scale(1,squash);
+  ctx.globalCompositeOperation="lighter";
+  ctx.globalAlpha=clamp(power);
+  const g=ctx.createRadialGradient(0,0,0,0,0,r);
+  g.addColorStop(0,color);
+  g.addColorStop(.27,color+"65");
+  g.addColorStop(1,color+"00");
+  ctx.fillStyle=g;
+  ctx.fillRect(-r,-r,2*r,2*r);
+  ctx.restore();
+}
+function backdrop(t,urban) {
+  const {W,H,isPortrait:P}=st;
+  const g=ctx.createLinearGradient(0,0,0,H);
+  g.addColorStop(0,"#020c1a");
+  g.addColorStop(.54,urban?"#0f4554":"#062131");
+  g.addColorStop(.83,urban?"#062332":"#04141d");
+  g.addColorStop(1,"#020b12");
+  ctx.fillStyle=g; ctx.fillRect(0,0,W,H);
+  if(earth.visible && !laptop.visible) {
+    const [x,y]=project(earth);
+    const r=earth.scale.x*100;
+    const halo=ctx.createRadialGradient(x,y,r*.98,x,y,r*1.23);
+    halo.addColorStop(0,"#70bdeda8");
+    halo.addColorStop(.13,"#3696d24d");
+    halo.addColorStop(.52,"#2476a419");
+    halo.addColorStop(1,"#2077a000");
+    ctx.fillStyle=halo; ctx.fillRect(0,0,W,H);
+  }
+  // A soft moving pool of underwater light, with no hard-edged light cones.
+  if(!urban) glow(W*(.55+.09*Math.cos(t*.67)),H*.39,W*.49,"#3b97af",.19,.82);
+  for(const [x,y,s,v] of dust) {
+    ctx.fillStyle="rgba(161,224,243,"+(.045+.17*s)+")";
+    ctx.beginPath();
+    ctx.arc(x*W+10*Math.sin(t*.5+v*52),H*((y+1-t*.007*s)%1),.6+1.8*v,0,TAU);
+    ctx.fill();
+  }
+  if(urban || laptop.visible) {
+    const [x,y]=laptop.visible?project(laptop,new V(0,-.456,3.21)):project(ground,new V(0,-1.53,0));
+    ctx.save();
+    ctx.translate(x,y); ctx.scale(1,.34);
+    const shade=ctx.createRadialGradient(0,0,10,0,0,P?555:746);
+    shade.addColorStop(0,"#010712dc"); shade.addColorStop(.65,"#01091495");
+    shade.addColorStop(1,"#01091400");
+    ctx.fillStyle=shade; ctx.fillRect(-800,-800,1600,1600);
+    ctx.restore();
+  }
+}
+function contactShadow() {
+  // Ground the two ends with a projected footprint. Leave the gravel bright
+  // below the exposed light, where the housing is missing.
+  ctx.save();
+  for(const {jacket} of sleeves) {
+    const [x,y]=closeup(jacket);
+    const [endX,endY]=closeup(jacket,new V(-5.2,0,0));
+    const [bx,by]=closeup(jacket,new V(0,-1.06,0));
+    const length=Math.hypot(endX-x,endY-y);
+    ctx.save();
+    ctx.translate((x+endX)*.5+bx-x,(y+endY)*.5+(by-y)*.88);
+    ctx.rotate(Math.atan2(endY-y,endX-x));
+    ctx.scale(length*.91,st.isPortrait?79:68);
+    const shade=ctx.createRadialGradient(0,0,.1,0,0,1);
+    shade.addColorStop(0,"#000508ed");
+    shade.addColorStop(.53,"#000810a3");
+    shade.addColorStop(1,"#00101800");
+    ctx.fillStyle=shade;
+    ctx.fillRect(-1,-1,2,2);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+function bloom(t,urban,hero) {
+  if(cable.visible) {
+    const [x,y]=closeup(axle);
+    const light=.56+.16*Math.sin(t*TAU*1.16);
+    glow(x,y,hero?240:300,"#579db7",light*.38);
+    glow(x,y,129,"#ffc472",light*.48);
+    for(const {pulse} of strands) {
+      const [px,py]=closeup(pulse);
+      glow(px,py,43,"#ffe2ae",.33);
+      glow(px,py,17,"#fff7d6",.61);
+    }
+    const [px,py]=closeup(strands[0].pulse);
+    glow(px,py,165,"#ffdfa7",light*.55,.034);
+    if(hero) glow(px,py,108,"#fff8d0",.22);
+  } else if(laptop.visible) {
+    const [x,y]=project(plugLight);
+    const power=1-.78*smoothstep(22.38,22.71,t);
+    glow(x,y,90,"#ffad46",.76*power);
+    glow(x,y,26,"#fff5b4",power);
+  } else if(urban) {
+    const target=beacon.visible?beacon:train[0];
+    const [x,y]=project(target);
+    glow(x,y,96,"#ff9423",.82);
+    glow(x,y,30,"#ffed96",.95);
+    glow(x,y,155,"#ffe490",.56,.046);
+  } else {
+    const [x,y]=project(relay);
+    glow(x,y,127,"#ffa239",.89);
+    glow(x,y,32,"#fffed8",1);
+    glow(x,y,217,"#ffda7e",.72,.049);
+  }
+}
+
+const heavy='"Arial Black", "Helvetica Neue", Arial, sans-serif';
+function lettering(t,lines,macro) {
+  const {W,H,safe,isPortrait:P}=st;
+  const cap=captions.find(c=>t>=c.start && t<c.end);
+  const base=P?138:macro?127:t<4?172:144;
+  const limit=P?safe.w-20:macro?751:744;
+  ctx.save();
+  ctx.font="900 "+base+"px "+heavy;
+  const width=Math.max(...lines.map(s=>ctx.measureText(s).width));
+  ctx.restore();
+  const size=Math.min(base,base*limit/width);
+  const x=P?W/2:macro?safe.left+12:safe.right-12;
+  const top=safe.top+(P?16:8);
+  const align=P?"center":macro?"left":"right";
+  if(macro) {
+    // Project the pointer onto the exposed layer, even as the cable turns.
+    const {armor,jacket}=sleeves[0];
+    const target=t<11.55?closeup(armor,new V((jacket.position.x-armor.position.x)*.47,.77,.62)):
+      closeup(strands[0].pulse.parent);
+    const startX=P?W*.31:x+size*.72, startY=top+1.94*size+6;
+    ctx.save();
+    ctx.strokeStyle="#ffe1a0"; ctx.lineWidth=3;
+    ctx.beginPath(); ctx.moveTo(startX,startY);
+    ctx.lineTo(startX,lerp(startY,target[1],.58));
+    ctx.lineTo(...target); ctx.stroke();
+    ctx.fillStyle="#ffb442";
+    ctx.beginPath(); ctx.arc(...target,8,0,TAU); ctx.fill(); ctx.stroke();
+    ctx.restore();
+  }
+  for(const [i,line] of lines.entries()) {
+    const y=top+size*(.5+i*.936);
+    ctx.save();
+    ctx.shadowOffsetY=6;
+    st.drawText(line,x,y,{family:heavy,weight:900,size,maxWidth:limit,
+      align,baseline:"middle",role:"headline",letterSpacing:-.032*size,
+      color:"#f9fcff",strokeWidth:size*.024,strokeColor:"#f9fcff",
+      shadowColor:"#000b18",shadowBlur:16});
+    ctx.restore();
+  }
+  // Keep the foot of the frame stable through the short gaps in speech.
+  {
+    const y=safe.bottom-(P?43:34);
+    const fade=ctx.createLinearGradient(0,y-95,0,y+125);
+    fade.addColorStop(0,"#000a1300"); fade.addColorStop(.49,"#000911ae");
+    fade.addColorStop(1,"#00060dd5");
+    ctx.fillStyle=fade; ctx.fillRect(0,y-95,W,H-y+95);
+    if(cap) st.drawText(cap.text,W/2,y,{role:"caption",align:"center",baseline:"middle",
+      size:P?50:49,weight:700,family:'"Helvetica Neue", Arial, sans-serif',
+      shadowBlur:9,shadowColor:"#000000",maxWidth:safe.w-32});
+  }
+}
+st.start(t=>{
+  const hero=t<4, macro=t>=9 && t<14, arrival=t>=19;
+  landing.visible=t>=14 && t<19;
+  bed.visible=hero || landing.visible;
+  if(bed.visible) {
+    const P=st.isPortrait;
+    place(bed,.5,hero?(P ? .758:.845):(P ? .858:.838),1,hero?-3.4:-6.98);
+    bed.scale.y=P?1.76:1;
+    bed.rotation.z=hero?(P ? .27:.077):(P ? .088:-.067);
+    if(landing.visible) positionLanding(t);
+  }
+  laptop.visible=t>=21.84;
+  city.visible=(t>=4 && t<9) || (arrival && !laptop.visible);
+  earth.visible=hero || landing.visible || laptop.visible;
+  cable.visible=hero || macro;
+  renderer.shadowMap.enabled=city.visible || laptop.visible;
+  if(laptop.visible) positionScreen(t);
+  else if(earth.visible) positionEarth(t,hero);
+  if(cable.visible) positionCable(t,hero);
+  if(city.visible) positionCity(t,arrival);
+  // Render synchronously into the stage canvas for both capture and playback.
+  if(earth.visible && !laptop.visible) renderer.render(horizon,camera);
+  // Update the projection before the foreground pass, including direct seeks.
+  if(hero) lens.updateMatrixWorld();
+  backdrop(t,city.visible);
+  if(hero) {
+    ctx.drawImage(renderer.domElement,0,0);
+    contactShadow();
+  }
+  if(cable.visible || city.visible || laptop.visible) renderer.render(scene,cable.visible?lens:camera);
+  ctx.drawImage(renderer.domElement,0,0);
+  bloom(t,city.visible,hero);
+  const title=hero?["HOW IT","WORKS"]:
+    laptop.visible?["YOUR","SCREEN"]:
+    arrival?["LOCAL","NETWORK"]:
+    city.visible?["BURIED","LINES"]:
+    macro?(t<11.55?["STEEL","ARMOR"]:["GLASS","FIBERS"]):["OCEAN","CROSSING"];
+  lettering(t,title,macro);
+});
+</script>
+</body>
+</html>

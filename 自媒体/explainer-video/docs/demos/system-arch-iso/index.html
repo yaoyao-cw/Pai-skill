@@ -1,0 +1,648 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>System Design Interview - How a Cache Speeds Up Reads</title>
+<script type="importmap">{"imports":{"three":"../../vendor/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import { OrthographicCamera, Vector3, Vector2, CubicBezierCurve } from "three";
+import { ExplainerStage } from "../../runtime/stage.js";
+import { TAU, smoothstep, spring, lerp, clamp } from "../../runtime/motion.js";
+
+const shots = [
+  [0, "System Design Interview", "Step by Step Guide", "What happens when you open a profile twice?"],
+  [4, "The load balancer", "picks a server", "NGINX sends the first request to the second API server."],
+  [9, "A cache miss", "means a database read", "Redis has no copy yet, so the server reads the profile from PostgreSQL."],
+  [14, "The server saves", "a copy in Redis", "The server caches the profile under the same user ID."],
+  [19, "A cache hit", "skips the database", "Open the profile again and Redis returns it without another database read."]
+];
+const st = new ExplainerStage({
+  id: "system-arch-iso", title: document.title, duration: 24, fps: 30, bg: "#fff",
+  chapters: shots.map(([start, title], i) => ({start, title, end: shots[i+1]?.[0] ?? 24})),
+  events: [[0.1,"click"],[1.04,"pop"],[2.1,"data_tick"],[3.03,"click"],
+    [4,"whoosh"],[5.35,"click"],[6.85,"radar_ping"],[9,"whoosh"],
+    [10.15,"click"],[11.4,"pop"],[12.65,"click"],[13.85,"data_tick"],
+    [14,"whoosh"],[16.5,"pop"],[17.1,"radar_ping"],[19,"whoosh"],
+    [20.04,"click"],[21.1,"data_tick"],[22.03,"radar_ping"],[23.6,"chime"]]
+    .map(([t,sfx]) => ({t,sfx,gain:sfx==="radar_ping"?0.4:0.65}))
+});
+st.meta.bgm = "editorial_pulse";
+st.meta.narration = shots.map(s => s[3]).join(" ");
+const c = st.ctx;
+const ink = "#101820", mint = "#71E1BE", green = "#008660", gold = "#EED48B";
+const blue = "#0873C7", red = "#C93129", paper = "#FFFFFF";
+const sans = 'Arial, "Helvetica Neue", sans-serif';
+const mono = 'Menlo, Consolas, monospace';
+
+function at(x, y, scale, fn) {
+  c.save();
+  c.translate(x, y);
+  c.scale(scale, scale);
+  fn();
+  c.restore();
+}
+function paint(fill, stroke, width) {
+  if (fill) { c.fillStyle = fill; c.fill(); }
+  if (stroke) { c.strokeStyle = stroke; c.lineWidth = width; c.stroke(); }
+}
+function rect(x,y,w,h,r,fill,stroke,width=2) {
+  c.beginPath(); c.roundRect(x-w/2,y-h/2,w,h,r); paint(fill,stroke,width);
+}
+function oval(x,y,rx,ry,fill,stroke,width=2) {
+  c.beginPath(); c.ellipse(x,y,rx,ry,0,0,TAU); paint(fill,stroke,width);
+}
+function path(points,fill,stroke,width=2) {
+  c.beginPath();
+  points.forEach(([x,y],i) => i ? c.lineTo(x,y) : c.moveTo(x,y));
+  if (fill) c.closePath();
+  paint(fill,stroke,width);
+}
+function gradient(x,y,u,v,...colors) {
+  const g = c.createLinearGradient(x,y,u,v);
+  colors.forEach((color,i) => g.addColorStop(i/(colors.length-1),color));
+  return g;
+}
+function label(str,x,y,size,maxWidth,color=ink,family=sans,role="node") {
+  st.drawText(str,x,y,{size,maxWidth,weight:700,align:"center",baseline:"middle",color,family,role});
+}
+function shadow(y,w) {
+  // Ground the stack with a tight contact shadow and a softer penumbra.
+  at(7,y,1,() => {
+    c.scale(1,0.255);
+    const g = c.createRadialGradient(0,0,0,0,0,w);
+    g.addColorStop(0,"#0F294B70"); g.addColorStop(0.55,"#15375132"); g.addColorStop(1,"#31537B00");
+    oval(0,0,w,w,g);
+  });
+}
+
+// The camera projects solid parts and their local face coordinates together.
+// Paint the visible planes directly into the stage to keep outlines and decals sharp.
+const camera = new OrthographicCamera(-1,1,1,-1,1,2000);
+const vertex = new Vector3();
+function view(azimuth,elevation) {
+  camera.position.setFromSphericalCoords(600, Math.PI/2-elevation, azimuth);
+  camera.lookAt(0,0,0);
+  camera.updateMatrixWorld();
+}
+function project(x,y,z) {
+  vertex.set(x,y,z).project(camera);
+  return [vertex.x,-vertex.y];
+}
+function face(a,b,d,w,h,draw) {
+  c.save();
+  c.transform((b[0]-a[0])/w,(b[1]-a[1])/w,(d[0]-a[0])/h,(d[1]-a[1])/h,...a);
+  draw(w,h);
+  c.restore();
+}
+const azure = ["#E4FAFF","#70CEFF","#69CAFF","#2385D8","#105DA6","#0D3257"];
+const steel = ["#FFFFFF","#C8DEEF","#F9FCFF","#A9C5DC","#7593AF","#152D46"];
+const ruby = ["#FF7462","#F5231D","#F84432","#C01A16","#AE1317","#79121D"];
+function slab(w,d,y,h,palette,front,top,side) {
+  const [a,b,f,g,r,line] = palette;
+  const ft=project(-w/2,y,d/2), rt=project(w/2,y,d/2);
+  const bk=project(w/2,y,-d/2), lt=project(-w/2,y,-d/2);
+  const fb=project(-w/2,y-h,d/2), rb=project(w/2,y-h,d/2), bb=project(w/2,y-h,-d/2);
+  path([ft,rt,rb,fb],gradient(...ft,...rb,f,g),line,2.2);
+  path([rt,bk,bb,rb],gradient(...rt,...bb,r,line),line,2.2);
+  path([lt,bk,rt,ft],gradient(...lt,...rt,a,b),line,2.2);
+  // Rim, return edge and lower bevel all follow the projected corners.
+  const inset=([x,y])=>[x,y-1.6];
+  path([fb,rb,bb].map(inset),null,"#071B3744",2.3);
+  path([ft,rt,bk].map(inset),null,"#FFFFFFDE",1.65);
+  path([rt,rb],null,"#FFFFFF5A",1.4);
+  const glint=w*(camera.position.x/600-0.5)*2.5;
+  path([lt,bk,rt,ft],gradient(glint-w*0.31,-10,glint+w*0.31,10,
+    "#FFFFFF00","#FFFFFF4D","#FFFFFF00"));
+  if (front) face(ft,rt,fb,w,h,front);
+  if (top) face(lt,bk,ft,w,d,top);
+  if (side) face(rt,bk,rb,d,h,side);
+}
+function vents(w,h) {
+  for(let i=0;i<8;i++) {
+    const x=w*(0.21+i*0.08);
+    rect(x+0.8,h/2+0.9,3.7,h*0.5,1.8,"#FFFFFF38");
+    rect(x,h/2,3.5,h*0.5,1.7,"#061E39BE");
+  }
+}
+function light(x,y,r,lit,color) {
+  oval(x,y,r+1,r+1,"#142E48","#FFFFFF6B",0.8);
+  oval(x,y,r-0.5,r-0.5,lit?color:"#53718C");
+  if(lit) oval(x-r*0.24,y-r*0.34,r*0.38,r*0.27,"#FFFFFFDC");
+}
+function rack(t,open=0,active=false,router=false) {
+  const w=router?145:124, d=router?107:95, count=router?2:3;
+  shadow((router?48:57)+open*7,103);
+  for (let i=0;i<count;i++) {
+    const pitch = (router?43:32) + open*10;
+    const y = (i-(count-1)/2)*pitch+(router?19:14);
+    slab(w,d,y,router?37:27,router?steel:azure,(w,h)=>{
+      rect(w*0.35,h/2,w*0.56,h*0.54,3,"#102E46","#FFFFFF8F",1);
+      for(let j=0;j<5;j++) {
+        const x=w*(0.14+j*0.105);
+        rect(x,h/2,w*0.076,h*0.3,1.3,"#061D33","#5785A9",0.85);
+        rect(x,h*0.59,w*0.044,1.8,0,active && j===i?"#65FFCE":"#A7CCE6");
+      }
+      for(let j=0;j<2;j++) {
+        const on=active || (j===0 && Math.sin(t*5+i*3)>0.15);
+        light(w-34+j*17,h/2,5,on,j?"#FFD458":"#49FFC3");
+      }
+    },i===count-1 ? (w,h)=>{
+      if(router) {
+        at(w/2,h/2,1,()=>{
+          for(let k=0;k<4;k++) {
+            c.rotate(Math.PI/2);
+            path([[7,-5],[30,-5],[30,-14],[47,0],[30,14],[30,5],[7,5]],"#08785B");
+          }
+        });
+      } else {
+        at(w/2,h/2,1,()=>{
+          for(let k=0;k<4;k++) {
+            for(let j=-2;j<=2;j++) rect(j*8,29,3,10,1,"#29597D");
+            c.rotate(Math.PI/2);
+          }
+          rect(0,1,50,50,5,"#123B62");
+          rect(0,-1,49,49,5,"#3776A2","#EDF9FF",1);
+          rect(0,-1,36,36,3,active?"#36E4AA":"#92D4FF","#153F65",1.6);
+          path([[-16,14],[-16,-17],[15,-17]],null,"#FFFFFFC7",1.6);
+        });
+      }
+    }:null,vents);
+  }
+}
+function redis(open=0,insert) {
+  shadow(48+open*14,109);
+  for(let i=0;i<3;i++) {
+    const lift=i===2 && insert?10*open:0;
+    slab(128,128,10+(i-1)*(29+open*17)+lift,19,ruby,null,i===2?()=>{
+      oval(40,86,16,16,paper);
+      path([[73,91],[108,75],[106,110]],paper);
+      path([[19,43],[42,37],[46,15],[56,34],[78,27],[64,44],[77,60],[54,54],[38,68],[40,52]],paper);
+      path([[82,49],[98,25],[114,48],[98,64]],"#921520");
+      path([[98,25],[114,48],[98,64]],"#64141A");
+    }:null);
+    if(i===1 && insert) insert();
+  }
+}
+function database(t,open=0,idle=false) {
+  shadow(61+open*10,98);
+  const shift=(camera.position.x/600-0.5)*74;
+  const wall = idle
+    ? gradient(-75,0,75,0,"#7790A4","#CDDFEB","#8CA3B6")
+    : gradient(-75+shift,0,75+shift,0,"#103967","#4D94CC","#92D7FF","#377DB6","#184B7E","#112F54");
+  for(let i=0;i<3;i++) {
+    const y = -16+(1-i)*(35+open*12);
+    c.beginPath();
+    c.moveTo(-74,y); c.lineTo(-74,y+30);
+    c.ellipse(0,y+30,74,26,0,Math.PI,0,true);
+    c.lineTo(74,y); paint(wall,"#112F4D",2.6);
+    c.beginPath();
+    c.ellipse(0,y+26,73,26,0,0,Math.PI);
+    paint(null,"#10274066",3);
+    c.beginPath();
+    c.ellipse(0,y+3,73,26,0,0,Math.PI);
+    paint(null,"#C2F4FF",1.8);
+    oval(0,y,74,26,idle?"#DDE9F1":gradient(-60,y-20,60,y+20,"#F6FDFF","#92DBFF","#3B83BE"),"#163650",2.6);
+    if(i===2) {
+      oval(0,y,60,18,idle?"#B8CBD9":gradient(-55,y-16,30,y+20,"#5CA1D5","#BEEDFF"),"#3271A3",1.7);
+      c.beginPath();
+      c.ellipse(0,y+1,60,18,0,0,Math.PI);
+      paint(null,"#F9FEFF",2);
+    }
+    light(50,y+34,4,!idle && (open>0 || Math.sin(5*t+i)>-0.6),open>0?mint:"#FFDB64");
+  }
+}
+
+// The same silhouette follows the profile from the client to the cached record.
+function avatar(x,y,s,received=0) {
+  at(x,y,s,()=>{
+    oval(0,0,32,32,received>0.5?green:"#155FA8");
+    oval(0,-8,10,10,paper);
+    c.beginPath(); c.arc(0,17,17,Math.PI,TAU); paint(paper);
+  });
+  if(received>0) tick(x+26*s,y+20*s,15*received*s);
+}
+function tick(x,y,r) {
+  at(x,y,r/20,()=>{
+    oval(0,0,20,20,green,paper,3);
+    path([[-9,0],[-2,7],[10,-7]],null,paper,4.5);
+  });
+}
+function device(phone,received=0) {
+  const w=phone?66:150,h=phone?128:97;
+  shadow(68,w*0.64);
+  if(!phone) {
+    rect(0,47,19,40,3,gradient(0,48,0,64,"#12283D","#87A6BC"),ink,2.5);
+    rect(0,65,73,7,3,gradient(0,62,0,68,"#648198",ink),ink,2.5);
+  }
+  rect(4,2,w,h,phone?12:6,"#51637A",ink,3);
+  rect(0,0,w,h,phone?12:6,ink,ink,3);
+  rect(0,-1,w-10,h-12,phone?8:2,phone?"#FFDB87":gradient(-70,-40,60,40,"#B6EDFF","#65BBFC"));
+  path([[5-w/2,4-h/2],[5-w/2,0],[0,4-h/2]],"#FFFFFF36");
+  if(phone) {
+    rect(0,-57,23,7,3,ink); rect(0,53,25,3,1,ink);
+  } else {
+    oval(58,44,1.6,1.6,mint);
+  }
+  avatar(0,phone?-7:-1,phone?0.61:0.91,received);
+}
+function client(x,y,vertical,repeat,received) {
+  const w=vertical?650:208,h=vertical?170:458;
+  rect(x,y,w,h,19,"#E0F8EF","#41BA96",4);
+  if(vertical) {
+    at(x-208,y-8,0.94,()=>device(false,received));
+    at(x+205,y,0.94,()=>device(true));
+    label("Client App",x,y-(repeat?23:0),38,225);
+    if(repeat) label("user:42",x,y+27,36,206,"#075342",mono);
+  } else {
+    rect(x,y-196,w-4,62,[16,16,0,0],mint);
+    label("Client App",x,y-194,34,w-20);
+    at(x,y-78,0.94,()=>device(false,received));
+    if(repeat) label("user:42",x,y+18,32,181,"#075342",mono);
+    at(x,y+126,1.05,()=>device(true));
+  }
+}
+function nginx(x,y,scale) {
+  at(x,y,scale,()=>{
+    rect(0,0,190,66,11,paper,gold,4);
+    at(-62,0,1,()=>{
+      path(Array.from({length:6},(_,i)=>[23*Math.sin(i*TAU/6),23*Math.cos(i*TAU/6)]),"#009844");
+      path([[-9,10],[-9,-10],[9,10],[9,-10]],null,paper,5);
+    });
+    label("NGINX",24,2,34,119,"#00873E");
+  });
+}
+function balancer(x,y,s,t,vertical) {
+  at(x,y,s,()=>{
+    if(vertical) {
+      at(-162,0,1.02,()=>rack(t,0,true,true));
+      label("Load Balancer",92,-44,36,268);
+      nginx(92,21,1.03);
+    } else {
+      label("Load Balancer",0,-136,34,244);
+      at(0,0,1.12,()=>rack(t,0.4,true,true));
+      nginx(0,143,1.06);
+    }
+  });
+}
+function pool(x,y,w,h,sz,ports,outputs=[]) {
+  c.save();
+  c.setLineDash([0.5,12]);
+  rect(x,y,w,h,32,null,ink,4);
+  c.restore();
+  // Leave gates where the wires cross the dotted grouping boundary.
+  for(const [side,gates] of [[-1,ports],[1,outputs]]) {
+    for(const port of gates) {
+      if(st.isPortrait) rect(port,y+side*h/2,34,10,0,paper);
+      else rect(x+side*w/2,port,10,34,0,paper);
+    }
+  }
+  if(st.isPortrait) return;
+  rect(x,y-h/2,sz*6.3,sz+6,0,paper);
+  label("Server pool",x,y-h/2+1,sz,sz*6);
+}
+function server(x,y,s,index,vertical,t,selected,received=0) {
+  at(x,y,s,()=>{
+    const w=vertical?198:302,h=vertical?220:156;
+    const active=selected>0.4;
+    rect(0,0,w,h,16,"#E6F5FF","#77B8E6",3);
+    if(selected>0) {
+      c.save();
+      c.globalAlpha=selected;
+      rect(0,0,w,h,16,"#D9FAEC",green,5);
+      c.restore();
+    }
+    at(vertical?0:-63,vertical?-21:0,0.8,()=>rack(t,selected*0.5,active));
+    label("API "+index,vertical?-20*received:73,vertical?80:1-18*received,36,125,active?"#00593F":ink);
+    if(received>0) tick(vertical?54:73,vertical?78:31,19*received);
+  });
+}
+function store(x,y,s,isCache,t,open=0,idle=false) {
+  at(x,y,s,()=>{
+    rect(0,0,320,288,22,paper,idle?"#CAD5DD":gold,6);
+    at(0,-26,1.13,()=>isCache?redis(open):database(t,open,idle));
+    label(isCache?"Redis":"PostgreSQL",0,100,43,288,idle?"#526777":isCache?red:"#224F7B");
+  });
+}
+
+// Curves and right-angle runs share a distance-based packet. The tail samples
+// the same route as the head, including at the two bends of the cache bus.
+function flow(points,progress,{controls,color=blue,muted=false,scale=1,profile=false,dashed=false,tip=1}={}) {
+  const live=progress>=0 && progress<1;
+  const tone=progress>=0?color:muted?"#96A8B7":ink;
+  const [x,y]=points[0], [u,v]=points.at(-1);
+  const [bx,by]=controls?controls[1]:points.at(-2);
+  c.save();
+  c.lineCap="butt";
+  if(dashed) c.setLineDash([10,10]);
+  c.beginPath(); c.moveTo(x,y);
+  if(controls) c.bezierCurveTo(...controls[0],...controls[1],u,v);
+  else for(const pt of points.slice(1)) c.lineTo(...pt);
+  paint(null,tone,(live?5:progress>=0?4.4:3.3)*scale);
+  c.restore();
+  at(u,v,scale,()=>{
+    c.globalAlpha*=tip;
+    c.rotate(Math.atan2(v-by,u-bx));
+    path([[1,0],[-21,-9],[-17,0],[-21,9]],tone);
+  });
+  if(!live) return;
+
+  const curve=controls && new CubicBezierCurve(...[points[0],...controls,points[1]].map(p=>new Vector2(...p)));
+  const lengths=points.slice(1).map(([a,b],i)=>Math.hypot(a-points[i][0],b-points[i][1]));
+  const length=curve?curve.getLength():lengths.reduce((a,b)=>a+b,0);
+  function sample(distance) {
+    if(curve) return curve.getPointAt(distance/length).toArray();
+    for(const [i,len] of lengths.entries()) {
+      if(distance<=len) return points[i].map((value,j)=>lerp(value,points[i+1][j],distance/len));
+      distance-=len;
+    }
+    return points.at(-1);
+  }
+  // Keep the arrowhead exposed even on the very short first and last hops.
+  const end=length-21*scale;
+  const d=progress*end, tail=Math.max(0,d-40*scale);
+  const r=(profile?24:14)*scale;
+  const size=Math.min(1,(end-d)/r,(d+6)/r);
+  const [px,py]=sample(d);
+  path(Array.from({length:11},(_,i)=>sample(lerp(tail,d,i/10))),null,color,10*scale*size);
+  if(profile) {
+    oval(px,py,(r+3)*size,(r+3)*size,paper);
+    avatar(px,py,r*size/32);
+  } else {
+    oval(px,py,r*size,r*size,color,paper,3.5*scale*size);
+    oval(px,py,5*scale*size,5*scale*size,paper);
+  }
+}
+function wire(from,to,progress,{vertical=false,controls,...options}={}) {
+  const [x,y]=from,[u,v]=to, mx=(x+u)/2, my=(y+v)/2;
+  const handles=controls ?? (vertical?[[x,my],[u,my]]:[[mx,y],[mx,v]]);
+  flow([from,to],progress,{controls:handles,...options});
+}
+function timing(t,a,b) { return (t-a)/(b-a); }
+function header(i,age) {
+  const {isPortrait:p,safe,W}=st;
+  const h=p?363:208, x=safe.left+4, mid=p?safe.top+95:safe.top+51;
+  const [,first,second]=shots[i];
+  c.fillStyle="#050505"; c.fillRect(0,0,W,h);
+  const accentH=(p?157:92)*(0.77+0.23*spring(age,{damping:23}));
+  rect(x+8,mid,16,accentH,0,mint);
+  const lines=p?[first,second]:[first+(i===0?" - ":" ")+second];
+  lines.forEach((line,j)=>{
+    st.drawText(line,x+47,mid+(p?(j-0.5)*82:0)+3,{
+      size:p?74:82,weight:700,maxWidth:safe.w-64,family:sans,
+      baseline:"middle",color:paper,role:"headline",letterSpacing:-1.6
+    });
+  });
+}
+
+function overview(t,age,p,repeat) {
+  const selected=smoothstep(1.65,2.12,age);
+  const request=timing(age,0.1,1.04), dispatch=timing(age,1.04,2.1);
+  const read=timing(age,2.1,3.03), reply=timing(age,3.03,3.8);
+  const back=reply>=0, hit=back && repeat;
+  const received=repeat?smoothstep(4.58,4.86,age):0;
+  const cacheColor=repeat?green:red;
+  const open=(repeat?0.25:0.82)*Math.sin(Math.PI*clamp(reply));
+
+  function link(from,to,progress,reverseProgress,muted=false) {
+    const reverse=hit && reverseProgress>=0;
+    wire(reverse?to:from,reverse?from:to,reverse?reverseProgress:progress,
+      {vertical:p,color:reverse?green:blue,muted});
+  }
+  function spine(points,dbPort) {
+    const junction=points[1];
+    flow(back?points.slice().reverse():points,back?reply:read,{color:back?cacheColor:blue});
+    flow(dbPort,-1,{muted:repeat,dashed:repeat});
+    if(read<0) oval(...junction,6,6,ink);
+  }
+  if(!p) {
+    client(219,605,false,repeat,received);
+    balancer(552,605,1,t,false);
+    pool(997,610,386,666,36,[422,610,797],[410,610,810]);
+    for(const i of [0,2,1]) {
+      const y=410+i*200;
+      server(997,y,1,i+1,false,t,i===1?selected:0);
+      link([672,605],[836,y],i===1?dispatch:-1,i===1?timing(age,3.8,4.24):-1,i!==1 && selected>0);
+    }
+    link([331,605],[433,605],request,timing(age,4.24,4.63));
+    store(1637,410,1,true,t,open);
+    store(1637,810,1,false,t,0,repeat);
+    path([[1150,410],[1252,410],[1252,810],[1150,810]],null,ink,3.3);
+    spine([[1150,610],[1252,610],[1252,410],[1466,410]],[[1252,810],[1466,810]]);
+    label("Cache",1360,364,33,180);
+    label("Database",1360,764,33,192,repeat?"#526777":ink);
+    if(back) label(hit?"Hit":"Miss",1360,458,36,184,cacheColor);
+    if(hit) label("Skipped",1360,858,33,186,"#526777");
+  } else {
+    client(540,502,true,repeat,received);
+    balancer(540,789,1,t,true);
+    link([540,598],[540,688],request,timing(age,4.24,4.63));
+    pool(540,1150,844,318,40,[287,540,793],[260,540,820]);
+    for(let i=0;i<3;i++) {
+      const x=260+i*280;
+      server(x,1158,1,i+1,true,t,i===1?selected:0);
+      const port=410+i*130;
+      link([port,888],[x,1038],i===1?dispatch:-1,i===1?timing(age,3.8,4.24):-1,i!==1 && selected>0);
+    }
+    store(260,1540,0.99,true,t,open);
+    store(820,1540,0.99,false,t,0,repeat);
+    path([[260,1272],[260,1343],[820,1343],[820,1272]],null,ink,3.3);
+    spine([[540,1272],[540,1343],[260,1343],[260,1387]],[[820,1343],[820,1387]]);
+    if(back) {
+      label("Cache",540,1513,42,176,cacheColor);
+      label(hit?"hit":"miss",540,1566,42,176,cacheColor);
+    }
+  }
+}
+
+function routing(t,a,p) {
+  const pick=smoothstep(1.28,1.65,a), arrived=smoothstep(2.85,3.27,a);
+  const incoming=timing(a,0,1.35), outgoing=timing(a,1.35,2.85);
+  if(p) {
+    at(230,527,1.72,()=>device(false));
+    label("GET /users/42",657,528,54,480,ink,mono,"request");
+    wire([540,603],[540,729],incoming,{vertical:true,scale:1.3});
+    balancer(540,888,1.49,t,true);
+    pool(540,1440,866,398,46,[265,540,815]);
+    for(let i=0;i<3;i++) {
+      const x=258+i*282;
+      server(x,1450,1.21,i+1,true,t,i===1?pick:0,i===1?arrived:0);
+      wire([350+i*190,1042],[x,1303],i===1?outgoing:-1,{vertical:true,muted:i!==1 && pick>0,scale:1.15});
+    }
+  } else {
+    at(294,584,1.76,()=>device(false));
+    label("Client App",294,790,46,282);
+    wire([455,584],[707,584],incoming,{scale:1.26});
+    label("GET /users/42",581,522,33,266,ink,mono,"request");
+    balancer(904,584,1.58,t,false);
+    pool(1556,616,443,656,41,[425,617,811]);
+    for(const i of [0,2,1]) {
+      const y=419+i*200;
+      server(1556,y,1.13,i+1,false,t,i===1?pick:0,i===1?arrived:0);
+      wire([1095,584],[1374,y],i===1?outgoing:-1,{muted:i!==1 && pick>0,scale:1.2});
+    }
+  }
+}
+
+function stepLabel(num,text,x,y,size,w,color) {
+  at(x-w/2+size*0.63,y,1,()=>{
+    oval(0,0,size*0.61,size*0.61,color);
+    label(String(num),0,1,size*0.82,size,paper);
+  });
+  label(text,x+size*0.84,y+1,size,w-size*1.6,color,sans,"action");
+}
+function miss(t,a,p) {
+  const down=timing(a,0,1.15),empty=timing(a,1.15,2.4);
+  const query=timing(a,2.4,3.65),result=timing(a,3.65,4.85);
+  const open=Math.sin(Math.PI*clamp(empty));
+  const lift=Math.sin(Math.PI*clamp(result));
+  if(p) {
+    at(540,537,1.51,()=>rack(t,0,true));
+    label("API 2",540,710,52,255);
+    store(297,1450,1.24,true,t,open);
+    store(783,1450,1.24,false,t,lift);
+    for(let i=0;i<2;i++) {
+      const x=i?783:297, dir=i?1:-1;
+      const near=x-dir*152, far=x+dir*172;
+      wire([near,658],[near,1253],i?query:down,{vertical:true,scale:1.23,muted:i===1 && a<2.4});
+      wire([far,1253],[540+dir*163,535],i?result:empty,{
+        controls:[[far,650],[far,535]],color:i?green:red,profile:i===1,scale:1.23,muted:a<(i?3.65:1.15)
+      });
+      const tone=i && a<2.4?"#657381":ink;
+      oval(x,851,30,30,tone);
+      label(String(i+1),x,852,39,45,paper);
+      label(i?"Read profile":"Check cache",x,927,41,230,tone,sans,"action");
+      if(a>=(i?3.65:1.15)) label(i?"Found":"Miss",x,1012,47,231,i?green:red);
+    }
+  } else {
+    at(360,570,2.23,()=>rack(t,0.25,true));
+    label("API 2",360,835,60,325);
+    store(1588,415,1.1,true,t,open);
+    store(1588,804,1.1,false,t,lift);
+    for(let i=0;i<2;i++) {
+      const y=i?804:415, dir=i?1:-1;
+      const start=y-57-dir*30;
+      wire([594,start],[1396,y-57],i?query:down,{scale:1.25,muted:i===1 && a<2.4});
+      wire([1396,y+57],[594,start+114],i?result:empty,{color:i?green:red,profile:i===1,scale:1.25,muted:a<(i?3.65:1.15)});
+      stepLabel(i+1,i?"Read profile":"Check cache",995,y-(i?142:114),43,367,i && a<2.4?"#657381":ink);
+      if(a>=(i?3.65:1.15)) label(i?"Found":"Miss",995,y+135,44,263,i?green:red);
+    }
+  }
+}
+// Project the profile sheet onto the middle Redis layer. Painting this between
+// slabs lets the lid physically occlude the copy as the stack closes.
+function record(x,y,tilt,size) {
+  const [ax,ay]=project(1,0,0), [bx,by]=project(0,0,1);
+  at(x,y,size,()=>{
+    c.transform(lerp(1,ax,tilt),ay*tilt,bx*tilt,lerp(1,by,tilt),0,0);
+    rect(0,3,108,80,9,"#0C354A77");
+    rect(0,0,108,80,9,paper,"#144575",3);
+    avatar(-18,0,0.82);
+    for(let i=-1;i<=1;i++) rect(27,i*13,26,5,2,i===-1?ink:"#7196AD");
+  });
+}
+function fillCache(t,a,p) {
+  const open=smoothstep(0.15,1.64,a)*(1-smoothstep(2.71,3.1,a));
+  const insert=smoothstep(1.38,2.4,a);
+  const done=smoothstep(2.95,3.32,a);
+  const reply=timing(a,3.1,4.63);
+  const [rx,ry,rs]=p?[540,1368,1.88]:[1526,559,2.04];
+  const [sx,sy]=p?[540,558]:[360,557];
+  const [kx,ky]=p?[540,925]:[955,405];
+  const write=p?[[376,sy],[158,sy],[158,ry],[344,ry]]:[[604,551],[798,551],[1100,551],[1299,551]];
+  const ack=p?[[736,ry],[922,ry],[922,sy],[704,sy]]:[[1299,683],[1100,683],[798,683],[604,683]];
+
+  at(sx,sy,p?1.65:2.55,()=>rack(t,0.3*(1-insert),true));
+  label("API 2",sx,p?741:850,p?52:60,248);
+  const route=new CubicBezierCurve(...write.map(pt=>new Vector2(...pt)));
+  const pos=route.getPointAt(lerp(p?0.065:0.10,1,smoothstep(0.16,2.13,a)));
+  const settle=smoothstep(1.92,2.4,a);
+  const [dx,dy]=project(0,11,0);
+  const px=lerp(pos.x,rx+dx*rs,settle), py=lerp(pos.y,ry+dy*rs,settle);
+  const tip=smoothstep(110,145,Math.hypot(px-write[3][0],py-write[3][1]));
+  flow([write[0],write[3]],2,{controls:write.slice(1,3),scale:1.42,tip});
+  flow([ack[0],ack[3]],reply,{controls:ack.slice(1,3),scale:1.42,color:green,muted:true});
+  at(rx,ry,rs,()=>redis(2.8*open,()=>{
+    const size=lerp(1.4,rs*0.83,insert)*smoothstep(0,0.36,a);
+    if(size>0 && a<3.1) record((px-rx)/rs,(py-ry)/rs,insert,size/rs);
+  }));
+  label("Redis",rx,p?1636:850,p?54:60,300,red);
+  at(kx,ky,(p?0.91:1)*(0.92+0.08*spring(a,{damping:22})),()=>{
+    rect(0,0,404,116,18,"#E1FBF2",green,4);
+    // A key stays readable while its value moves into the cache.
+    at(-132,0,1,()=>{
+      oval(-17,0,18,18,null,green,9);
+      path([[2,0],[34,0],[34,14]],null,green,9);
+      path([[18,0],[18,11]],null,green,8);
+    });
+    label("user:42",47,2,53,245,ink,mono,"record");
+  });
+  if(done>0) {
+    at(kx,p?1054:766,0.9+0.1*done,()=>{
+      c.globalAlpha=done;
+      tick(-97,0,25);
+      label("Cached",33,2,47,193,green);
+    });
+  }
+}
+
+// Stage coordinates pan with the request. Only the solids rotate, so words
+// and arrows stay on the page and the header never moves with the diagram.
+function framing(i,a,p) {
+  const travel=smoothstep(0,i===0?4:5,a);
+  let zoom,x=0,y=0,az,el;
+  if(i===0 || i===4) {
+    const trace=smoothstep(0,3.15,a);
+    const back=smoothstep(3.12,i===4?5:4,a);
+    const focus=trace-back*(i===4?1:0.32);
+    zoom=0.955+0.053*trace-back*(i===4?0.031:0.012);
+    if(p) y=lerp(-30,13,focus);
+    else x=lerp(-42,9,focus);
+    az=0.48+0.21*focus;
+    el=0.44-0.054*focus;
+  } else if(i===1) {
+    // Start on the incoming request, then move down the winning branch.
+    const pick=smoothstep(0.86,3.48,a);
+    zoom=0.934+0.063*travel+0.045*pick;
+    if(p) y=lerp(-46,20,pick);
+    else x=lerp(-60,19,pick);
+    az=0.46+0.14*travel+0.12*pick;
+    el=0.39+0.07*pick-0.03*travel;
+  } else if(i===2) {
+    // Follow the red miss into the lower row or the right portrait lane.
+    const query=smoothstep(1.95,3.64,a), result=smoothstep(3.65,5,a);
+    zoom=0.966+0.046*smoothstep(0,1.65,a)+0.018*query-0.042*result;
+    x=p?lerp(-14,14,query)*(1-result):16-48*result;
+    y=p?lerp(-23,7,query):lerp(-21,11,query);
+    az=0.68-0.22*travel;
+    el=0.394+0.04*query-0.02*result;
+  } else {
+    // Rise above the open stack to show the record landing, then pull out.
+    const write=smoothstep(0.04,2.94,a), ack=smoothstep(3,5,a);
+    zoom=0.94+0.108*write-0.065*ack;
+    if(p) y=-32+41*write-26*ack;
+    else x=-56+68*write-35*ack;
+    az=0.44+0.32*write-0.21*ack;
+    el=0.38+0.107*write-0.09*ack;
+  }
+  view(az,el);
+  return {zoom,x,y};
+}
+
+st.start((t)=>{
+  c.lineJoin="round"; c.lineCap="round";
+  c.fillStyle=paper; c.fillRect(0,0,st.W,st.H);
+  const i=shots.findLastIndex(([start])=>t>=start);
+  const a=t-shots[i][0], p=st.isPortrait;
+  st.useCamera({...framing(i,a,p),t},()=>{
+    if(i===0 || i===4) overview(t,a,p,i===4);
+    if(i===1) routing(t,a,p);
+    if(i===2) miss(t,a,p);
+    if(i===3) fillCache(t,a,p);
+  });
+  header(i,a);
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,712 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>What would you see falling toward a black hole?</title>
+  <script type="importmap">{"imports":{"three":"../../vendor/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from "three";
+import { ExplainerStage } from "../../runtime/stage.js";
+import { TAU, lerp, smoothstep } from "../../runtime/motion.js";
+
+const shots = [
+  { start: 0,  title: "Free fall" },
+  { start: 5,  title: "One disk, two views" },
+  { start: 11, title: "Doppler beaming" },
+  { start: 16, title: "The shadow" },
+  { start: 19, title: "Back in the suit" }
+];
+const stage = new ExplainerStage({
+  id: "blackhole-glsl", title: document.title, duration: 24, fps: 30,
+  bg: "#090519", chapters: shots,
+  events: [
+    { t: 0, sfx: "sub_hit" }, { t: 4.1, sfx: "riser" }, { t: 5, sfx: "impact" },
+    { t: 7.4, sfx: "ping" }, { t: 11, sfx: "shutter" }, { t: 16, sfx: "sub_hit" },
+    { t: 18.2, sfx: "riser" }, { t: 19, sfx: "impact" }
+  ]
+});
+stage.meta.bgm = "editorial_pulse";
+stage.meta.narration = [
+  "Falling toward a black hole, would you see the gas behind it?",
+  "The band in front and the arch above belong to the same disk.",
+  "Gravity bends light from the far side up and over the black hole.",
+  "Gas moving toward us looks brighter and bluer than gas moving away.",
+  "At the center, we see a shadow. As we fall, it fills our view."
+].join(" ");
+
+// The short edge is our film gate. R is in Schwarzschild radii.
+// Each cut changes the observer, not the strength of gravity.
+function framing(t, portrait) {
+  const shot = shots.findLastIndex(s => s.start <= t);
+  const elapsed = t - shots[shot].start;
+  const p = elapsed / ((shots[shot + 1]?.start ?? 24) - shots[shot].start);
+  const u = lerp(p, smoothstep(0, 1, p), .38);
+  const move = (a,b) => lerp(a,b,u);
+  let x, y, radius, R, pitch, roll, yaw;
+  if (shot === 0 || shot === 4) {
+    const last = shot === 4;
+    // A small transverse drift precedes the dive. Keep the lower arc in
+    // view over the boots until the bank carries it out of the frame.
+    const plunge = p*(.21+.79*p);
+    const arc = Math.sin(p*Math.PI);
+    x = portrait ? move(.545,.49) : last ? move(.626,.67) : move(.674,.598);
+    y = portrait ? move(.412,.373) : last ? move(.428,.355) : move(.373,.429);
+    x += (last ? -.028 : .012)*arc;
+    R = last ? lerp(9.2,5.3,plunge) : move(11.6,9.4);
+    radius = last ? lerp(.485,.954,plunge) : .51+.165*plunge;
+    if (portrait) radius *= last ? .90 : .884;
+    pitch = last ? move(-.159,-.436) : move(-.207,-.105);
+    roll = (last ? move(.225,.86) : move(.698,.288)) + .028*Math.sin(t*1.45);
+    yaw = last ? 2.7 + .89*plunge : .47*p;
+  } else if (shot === 1) {
+    x = .5;
+    y = portrait ? .48 : move(.516,.506);
+    radius = move(.211,.269) * (portrait ? 1.14 : 1);
+    R = move(19,15);
+    pitch = move(.069,.247);
+    roll = move(-.212,.052);
+    yaw = move(.5,1.32);
+  } else if (shot === 2) {
+    x = portrait ? move(.545,.455) : move(.579,.419);
+    y = portrait ? .48 : move(.484,.452);
+    radius = portrait ? move(.249,.306) : move(.288,.343);
+    R = move(14,12.5);
+    pitch = move(.56,.29);
+    roll = move(.306,.057);
+    yaw = move(1.48,2.25);
+  } else {
+    x = portrait ? .5 : move(.578,.527);
+    y = portrait ? .46 : move(.528,.484);
+    radius = (.348+.128*p*(.46+.54*p)) * (portrait ? .94 : 1);
+    R = move(12,9.5);
+    pitch = move(-.32,-.22);
+    roll = move(-.357,.031);
+    yaw = move(2.4,2.7);
+  }
+  return {shot, elapsed, x, y, radius, R, pitch, roll, yaw};
+}
+
+const screenVertex = `
+  void main() { gl_Position = vec4(position.xy, 0., 1.); }
+`;
+
+const lensFragment = `
+  uniform vec2 resolution, centre;
+  uniform float radius, distanceRs, pitch, roll, yaw, time, glare;
+  const float PI = 3.14159265;
+  const float bc = 2.59807621;
+  mat2 turn(float a) {
+    float s = sin(a), c = cos(a);
+    return mat2(c,s,-s,c);
+  }
+  float sq(float x) { return x*x; }
+  float hash(vec2 p) {
+    vec3 v = fract(p.xyx * vec3(.1031,.1030,.0973));
+    v += dot(v, v.yzx + 33.33);
+    return fract((v.x + v.y)*v.z);
+  }
+  float noiseAt(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f*f*(3.-2.*f);
+    return mix(mix(hash(i), hash(i+vec2(1,0)), f.x),
+               mix(hash(i+vec2(0,1)), hash(i+1.), f.x), f.y);
+  }
+  vec3 sky(vec3 dir) {
+    dir.xz = turn(yaw)*dir.xz;
+    vec2 uv = vec2(atan(dir.x,dir.z), asin(clamp(dir.y,-1.,1.)));
+    // Project the dust directly from the sky sphere, across the longitude seam.
+    vec2 dust = dir.xy + dir.z*vec2(.46,.19);
+    float cloud = noiseAt(dust*5.)*.6 + noiseAt(dust*14.)*.3 + noiseAt(dust*42.)*.1;
+    float nebula = exp(-sq(3.6*(dir.y+.35*dir.x+.26-cloud*.4)));
+    vec3 c = vec3(.012,.009,.04) + mix(vec3(.095,.12,.32),vec3(.32,.086,.19),cloud)
+      * nebula * sq(cloud);
+    for(int i=0; i<3; ++i) {
+      float cells = 206. + float(i)*326.;
+      vec2 p = uv * (cells/(2.*PI)) + float(i)*19.;
+      vec2 id = floor(p);
+      id.x = mod(id.x,cells);
+      float seed = hash(id);
+      vec2 f = fract(p)-.5+.7*(vec2(hash(id+12.),hash(id+31.))-.5);
+      float r2 = dot(f,f);
+      float light = exp(-r2*235.)+.12*exp(-r2*43.);
+      c += mix(vec3(.5,.68,1.),vec3(1.,.87,.6),hash(id+2.))
+         * light * smoothstep(.79,1.,seed) * (1.25-.43*float(i));
+    }
+    return c;
+  }
+
+  // Disk nodes are pi apart in each ray's orbital plane.
+  // Use a rotating 2-D unit vector so turbulence stays continuous across the azimuth seam.
+  vec4 disk(float invR, vec2 node, float angularMomentum) {
+    float r = 1./max(.001,invR);
+    float edge = smoothstep(3.,3.26,r) * (1.-smoothstep(6.3,10.5,r));
+    if (edge <= 0.) return vec4(0.);
+    float omega = .707107*invR*sqrt(invR);
+    float beta = angularMomentum*omega;
+    float doppler = sqrt(1.-.5/(r-1.))/(1.-beta);
+    vec2 orbit = turn(yaw - time*omega*4.6 + 2.*log(r))*node;
+    float z = log(r)*28.;
+    float warp = noiseAt(orbit*3. + z*.34);
+    float eddy = noiseAt(orbit*5.-z*.49+warp*2.);
+    z += 1.22*warp + .52*eddy;
+    float flow = noiseAt(orbit*6. + z);
+    float grain = noiseAt(orbit*18. + z*3.5);
+    float ripple = .5+.5*sin(z*3.2+flow*2.6+grain);
+    float structure = .27 + .66*flow + .34*grain + .34*ripple + .16*noiseAt(orbit*37.+z*7.);
+    structure *= .82+.46*eddy;
+    float intensity = edge * pow(3.15/r,2.27) * pow(structure,2.25);
+    float shift = smoothstep(-.31,.32,beta + .08*glare);
+    vec3 warm = mix(vec3(.72,.11,.24),vec3(1.31,.59,.19),smoothstep(.06,.74,intensity));
+    vec3 cool = mix(vec3(.093,.19,.99),vec3(.27,.73,1.12),smoothstep(.09,.82,intensity));
+    vec3 color = mix(warm,cool,shift);
+    color = mix(color,vec3(1.,.93,.82), .45*exp(-sq((r-3.32)*2.6)));
+    color += vec3(.17,.22,.28)*smoothstep(.65,1.65,intensity);
+    float emission = intensity * doppler*doppler*doppler;
+    return vec4(color * emission * mix(1.67,.80,shift), edge*.94);
+  }
+
+  // Schwarzschild null orbit in u = Rs/r, integrated with orbital angle as the parameter.
+  vec2 slope(vec2 state) { return vec2(state.y, 1.5*sq(state.x)-state.x); }
+  void main() {
+    vec2 screen = (gl_FragCoord.xy-centre)/radius;
+    vec2 q = turn(roll)*screen;
+    float rho = max(.00001,length(q));
+    vec2 axis = q/rho;
+    float s = sin(pitch), c = cos(pitch);
+    vec3 radial = vec3(0.,s,c);
+    vec3 tangent = vec3(axis.x,c*axis.y,-s*axis.y);
+    float u0 = 1./distanceRs;
+    float sinCrit = bc*u0*sqrt(1.-u0);
+    float tanView = rho*sinCrit/sqrt(1.-sinCrit*sinCrit);
+    vec2 state = vec2(u0, u0*sqrt(1.-u0)/tanView);
+    float b = inversesqrt(sq(state.y)+sq(u0)*(1.-u0));
+    float nodeAngle = atan(-s,tangent.y);
+    if (nodeAngle < 0.) nodeAngle += PI;
+    vec3 crossing = radial*cos(nodeAngle)+tangent*sin(nodeAngle);
+    vec2 node = crossing.xz;
+    vec3 hits = vec3(0.);
+    int count = 0;
+    float outAngle = -1.;
+    const float h = .126;
+    float angle = 0.;
+    for (int i=0; i<90; ++i) {
+      vec2 k1 = slope(state);
+      vec2 k2 = slope(state+.5*h*k1);
+      vec2 k3 = slope(state+.5*h*k2);
+      vec2 k4 = slope(state+h*k3);
+      vec2 nextState = state+(h/6.)*(k1+2.*k2+2.*k3+k4);
+      if (angle+h >= nodeAngle) {
+        float f = (nodeAngle-angle)/h;
+        float u = mix(state.x,nextState.x,f)-.5*sq(h)*f*(1.-f)*k2.y;
+        hits[count] = u;
+        count++;
+        nodeAngle += PI;
+        if (count == 3) break;
+      }
+      if (nextState.x >= 1.) break;
+      if (nextState.x <= 0.) {
+        outAngle = angle+h*state.x/(state.x-nextState.x);
+        break;
+      }
+      angle += h;
+      state = nextState;
+    }
+    vec3 light = vec3(0.);
+    float trans = 1.;
+    float foreground = 1.;
+    for (int j=0; j<3; ++j) {
+      if (j >= count) break;
+      vec4 plasma = disk(hits[j],node,b*c*axis.x);
+      light += trans*plasma.rgb;
+      trans *= 1.-plasma.a;
+      if (j == 0) foreground = trans;
+      node = -node;
+    }
+    if (outAngle >= 0.) {
+      light += trans*sky(cos(outAngle)*radial + sin(outAngle)*tangent);
+    }
+    // Optical halation around the projected critical curve, independent of tracing step size.
+    float d = abs(rho-1.);
+    vec3 tint = mix(vec3(1.,.29,.08),vec3(.12,.43,1.),smoothstep(-.76,.72,axis.x));
+    float rim = exp(-sq(d*radius/2.05)) + .24*exp(-d*radius*.094);
+    // Only the front layer occults the optical rim. Subpixel secondary
+    // images can otherwise punch flickering holes in the critical curve.
+    light += mix(tint,vec3(1.),.78)*rim*(1.49+glare)*(.075+.925*foreground);
+    light += tint*(.095+.12*glare)*exp(-d*6.)*(.24+.76*foreground);
+    light += vec3(.013,.006,.033);
+    light *= 1.10 + .55*glare;
+    gl_FragColor = vec4(1.-exp(-light),1.);
+  }
+`;
+
+// Pressure suit. Local +Y runs down each limb. Ring profiles give the cloth
+// an irregular silhouette, with finer fabric relief shaded in view space.
+const suitVertex = `
+  varying vec3 n, eye;
+  varying vec2 clothUV;
+  void main() {
+    vec4 p = modelViewMatrix*vec4(position,1.);
+    n = normalMatrix*normal;
+    eye = -p.xyz;
+    clothUV = uv;
+    gl_Position = projectionMatrix*p;
+  }
+`;
+const suitFragment = `
+  uniform vec3 dye;
+  uniform float foil, heat;
+  varying vec3 n, eye;
+  varying vec2 clothUV;
+  void main() {
+    vec3 N = normalize(n), V = normalize(eye);
+    vec3 key = normalize(vec3(.78,.66,.19));
+    vec3 bounce = normalize(vec3(-.94,-.18,.32));
+    float edge = pow(1.-clamp(dot(N,V),0.,1.),3.);
+    float bright = max(0.,dot(key,N));
+    float red = max(0.,dot(bounce,N));
+    float flash = pow(max(0.,dot(N,normalize(key+V))),21.+foil*46.);
+    float lit = smoothstep(-.57,.08,-V.x + .12*V.y);
+    vec3 amber = vec3(1.,.34,.075);
+    vec3 ice = vec3(.50,.84,1.);
+    vec3 base = mix(vec3(.14,.025,.021),vec3(.092,.091,.165),lit);
+    base += amber*red*(.92-.64*lit);
+    base += mix(vec3(1.15,.65,.14),vec3(.86,1.,.69),lit)*bright*(.56+.21*heat);
+    base += ice*(.21+.30*heat)*lit*max(0.,dot(N,vec3(.84,.3,-.59)));
+    // Suppress the woven pattern when foreshortening takes it below one pixel.
+    vec2 weave = clothUV*vec2(90.,72.);
+    float pattern = sin(6.283185*weave.x)*sin(6.283185*weave.y);
+    float fabric = pattern*(1.-smoothstep(.22,.56,length(fwidth(weave))));
+    vec3 light = dye * base * (1.+.064*fabric);
+    light += (.037+.55*foil)*flash*mix(amber,ice,lit);
+    float rim = .085+.78*max(0.,dot(N,normalize(vec3(.9,.55,-.18))));
+    light += edge*mix(vec3(1.,.55,.17),ice,lit)*rim;
+    light *= 1.-.37*smoothstep(.16,.6,V.y);
+    gl_FragColor = vec4(light,1.);
+  }
+`;
+const suit = new THREE.Scene();
+const suitCamera = new THREE.PerspectiveCamera(54,1,.04,5);
+const heat = { value: 0 };
+function textile(rgb, foil=0) {
+  return new THREE.ShaderMaterial({
+    uniforms: { dye:{value:new THREE.Vector3(...rgb)}, foil:{value:foil}, heat },
+    vertexShader:suitVertex, fragmentShader:suitFragment
+  });
+}
+const canvas = textile([.99,.96,.86]);
+const tape = textile([.59,.56,.56]);
+const rubber = textile([.098,.105,.14]);
+const metal = textile([.41,.46,.57],1);
+const trim = textile([.91,.135,.043],.18);
+const white = textile([1.18,1.23,1.25],.32);
+const sphere = new THREE.SphereGeometry(1,28,18);
+// Rolled corners catch the visor light on hardware and pocket flaps.
+const box = new THREE.BoxGeometry(1,1,1,8,8,8);
+const point = new THREE.Vector3(), core = new THREE.Vector3();
+for (let i=0;i<box.attributes.position.count;i++) {
+  point.fromBufferAttribute(box.attributes.position,i);
+  core.copy(point).clampScalar(-.375,.375);
+  point.sub(core).normalize();
+  box.attributes.normal.setXYZ(i,point.x,point.y,point.z);
+  point.multiplyScalar(.125).add(core);
+  box.attributes.position.setXYZ(i,point.x,point.y,point.z);
+}
+function part(parent,geo,material,x,y,z,w=1,h=1,d=1) {
+  const mesh = new THREE.Mesh(geo,material);
+  mesh.position.set(x,y,z);
+  mesh.scale.set(w,h,d);
+  parent.add(mesh);
+  return mesh;
+}
+function cuff(parent,y,r,h,material) {
+  return part(parent,new THREE.CylinderGeometry(r,r,h,48),material,0,y,0);
+}
+const around = 96, along = 126;
+function pressureShell(r0,r1,seed) {
+  const geo = new THREE.CylinderGeometry(1,1,1,around,along);
+  const pos = geo.attributes.position;
+  for (let i=0;i<pos.count;i++) {
+    const u = pos.getY(i)+.5, a = Math.atan2(pos.getX(i),pos.getZ(i));
+    const phase = u*48 + seed + 2.5*Math.sin(3*a+u*14)+1.5*Math.sin(a*5-u*6);
+    const fold = .041*Math.sin(phase)+.014*Math.sin(2*phase+.9)+.017*Math.cos(u*94+4*Math.sin(6*a+u*11));
+    const seam = .019*Math.cos(2*a) + .028*Math.pow(Math.abs(Math.cos(a+.4)),110);
+    // The webbing compresses the cloth underneath both retaining bands.
+    const free = smoothstep(.015,.084,Math.min(Math.abs(u-.14),Math.abs(u-.76)));
+    const r = lerp(r0,r1,u)*(1+seam+free*(fold+.068*Math.sin(u*Math.PI)));
+    pos.setXYZ(i,pos.getX(i)*r,u,pos.getZ(i)*r);
+  }
+  geo.computeVertexNormals();
+  const normals = geo.attributes.normal;
+  for (let j=0;j<=along;j++) {
+    const i = (around+1)*j;
+    point.fromBufferAttribute(normals,i).add(core.fromBufferAttribute(normals,i+around)).normalize();
+    for (const k of [i,i+around]) normals.setXYZ(k,point.x,point.y,point.z);
+  }
+  return geo;
+}
+function limb(r0,r1,seed) {
+  const g = new THREE.Group();
+  suit.add(g);
+  g.shell = part(g,pressureShell(r0,r1,seed),canvas,0,0,0);
+  for(const f of [.14,.76]) {
+    const r = lerp(r0,r1,f)*1.055;
+    cuff(g,f,r,.034,tape);
+    cuff(g,f+.019,r*1.006,.008,white);
+    cuff(g,f-.016,r*1.006,.004,rubber);
+  }
+  return g;
+}
+const up = new THREE.Vector3(0,1,0);
+function pose(g,a,b,twist=0) {
+  const axis = b.clone().sub(a);
+  g.position.copy(a);
+  g.scale.y = axis.length();
+  g.quaternion.setFromUnitVectors(up,axis.normalize());
+  g.rotateY(twist);
+}
+
+function boot() {
+  const g = new THREE.Group();
+  suit.add(g);
+  cuff(g,.006,.082,.041,rubber);
+  for(let i=0;i<4;i++) cuff(g,.021+i*.009,.081-i*.002,.005,metal);
+  part(g,sphere,tape,0,.082,.026,.075,.087,.123);
+  part(g,sphere,rubber,0,.123,.046,.08,.048,.156);
+  part(g,sphere,metal,0,.091,.118,.077,.048,.088);
+  part(g,sphere,rubber,0,.071,.142,.073,.046,.064);
+  part(g,sphere,tape,0,.043,.103,.063,.044,.084);
+  for (const side of [-1,1]) {
+    part(g,box,metal,side*.05,.026,.11,.019,.023,.111).rotation.x = -.3;
+    part(g,box,white,side*.061,.051,.118,.008,.026,.074).rotation.x = -.24;
+  }
+  for(let i=0;i<5;i++) {
+    part(g,box,rubber,0,.149,-.048+i*.044,.111,.037,.022);
+    part(g,box,white,0,-.01+i*.004,.081+i*.018,.095,.009,.009).rotation.y = i%2?.15:-.15;
+  }
+  return g;
+}
+const legs = [-1,1].map((sign,i)=>{
+  const thigh = limb(.131,.099,i*7);
+  const shin = limb(.1,.076,4+i*3);
+  cuff(thigh,.32,.136,.081,trim);
+  cuff(thigh,.32,.137,.027,white);
+  part(thigh,box,tape,sign*.062,.54,.092,.108,.31,.05);
+  part(thigh,box,canvas,sign*.062,.62,.12,.105,.094,.014);
+  part(thigh,box,metal,sign*.062,.579,.131,.021,.028,.006);
+  part(shin,sphere,rubber,0,.012,0,.108,.21,.106);
+  for(let j=0;j<5;j++) cuff(shin,.005+j*.032,.111,.023,j===0?metal:canvas);
+  part(shin,box,tape,sign*.069,.46,.069,.052,.36,.025).rotation.y = sign*.65;
+  part(shin,box,white,sign*.077,.46,.08,.016,.32,.007).rotation.y = sign*.65;
+  return { thigh,shin,foot:boot() };
+});
+const torso = limb(.21,.237,12);
+torso.scale.x = 1.18;
+torso.scale.z = .79;
+cuff(torso,.73,.266,.18,rubber);
+cuff(torso,.73,.268,.106,tape);
+for(const side of [-1,1]) {
+  // Copy the cloth's vertex rows so each harness strap follows every fold.
+  const web = new THREE.CylinderGeometry(1,1,1,5,along,true);
+  const source = torso.shell.geometry.attributes.position;
+  const start = side<0 ? around-10 : 5;
+  for(let row=0;row<=along;row++) {
+    for(let col=0;col<=5;col++) {
+      const i = row*(around+1)+start+col;
+      const lift = col===0 || col===5 ? .997 : 1.016;
+      web.attributes.position.setXYZ(row*6+col,source.getX(i)*lift,source.getY(i),source.getZ(i)*lift);
+    }
+  }
+  web.computeVertexNormals();
+  part(torso,web,tape,0,0,0);
+  part(torso,box,metal,.121*side,.68,.239,.065,.16,.023).rotation.y = side*.46;
+  part(torso,box,rubber,.129*side,.68,.253,.034,.078,.02).rotation.y = side*.46;
+}
+part(torso,box,metal,0,.73,.269,.099,.179,.019);
+part(torso,box,rubber,0,.73,.279,.079,.128,.01);
+part(torso,box,trim,0,.73,.286,.052,.079,.009);
+const upper = limb(.102,.083,6);
+const sleeve = limb(.085,.059,9);
+cuff(upper,.51,.105,.12,trim);
+for (const y of [.451,.568]) cuff(upper,y,.106,.012,tape);
+cuff(sleeve,.89,.071,.13,rubber);
+for(const f of [.84,.91,.975]) cuff(sleeve,f,.073,.033,metal);
+part(sleeve,box,rubber,.012,.905,.073,.055,.12,.009);
+part(sleeve,box,trim,.012,.905,.081,.037,.077,.01);
+const glove = new THREE.Group();
+suit.add(glove);
+part(glove,sphere,tape,0,.045,0,.054,.076,.037);
+part(glove,box,canvas,0,.066,.006,.105,.095,.054);
+part(glove,box,tape,0,.059,.035,.087,.062,.012);
+part(glove,box,metal,0,.052,.041,.061,.018,.006);
+part(glove,box,trim,0,.052,.045,.037,.009,.003);
+const fingers = [];
+for(let i=0;i<5;i++) {
+  const digit = new THREE.Group();
+  glove.add(digit);
+  const thumb = i===4;
+  digit.position.set(thumb ? .037 : (i-1.5)*.026,thumb ? .041 : .104,thumb ? -.008 : .01);
+  const length = [.062,.082,.092,.084,.066][i];
+  const r = thumb ? .019 : .0135;
+  part(digit,sphere,canvas,0,.008,.001,r*1.08,.026,r*1.14);
+  cuff(digit,length*.31,r,.36*length,tape);
+  cuff(digit,length*.41,r*1.02,.004,rubber);
+  const tip = new THREE.Group();
+  digit.add(tip);
+  tip.position.y = length*.47;
+  part(tip,sphere,canvas,0,length*.166,0,r,length*.33,r);
+  part(tip,sphere,rubber,0,length*.418,-.003,r*.95,.017,r*.96);
+  fingers.push({digit,tip});
+}
+
+// Pose from foreshortened shoulder, hip and ankle landmarks in a 480 x 270 gate.
+// Depth is in metres. The portrait take draws the arm inward and extends the torso.
+function poseSuit(t,st,f) {
+  const portrait = st.isPortrait, last = f.shot===4;
+  const roll = .046*Math.sin(t*1.08)+(last ? .147*Math.cos(f.elapsed*.8) : 0);
+  const drift = Math.sin(t*1.68);
+  const height = 270*st.H/1080, width = 270*st.W/1080;
+  suitCamera.aspect = st.W/st.H;
+  suitCamera.fov = 360/Math.PI*Math.atan(height/564);
+  suitCamera.updateProjectionMatrix();
+  suit.rotation.z = roll;
+  function at(x,y,z) {
+    const px = portrait ? (x-176)*.85+width*.44 : x;
+    const py = portrait ? (y-270)*1.41+height-18 : y;
+    return new THREE.Vector3((px-width*.5)*z/282,(height*.5-py)*z/282,-z);
+  }
+  const pelvis = at(145,297+drift*5,.81);
+  pose(torso,at(23,340,.49),pelvis,-.25);
+  legs.forEach(({thigh,shin,foot},i)=>{
+    const sway = Math.sin(1.3*t+i*2.5);
+    const hip = at(122+63*i,283+29*i+5*drift,.8);
+    const knee = at(177+52*i+sway*6,214+36*i+6*sway,1.22+.045*sway);
+    const ankle = at(209+46*i+9*sway,146+56*i+9*sway,1.83+.045*drift);
+    pose(thigh,hip,knee,i ? .27 : -.17);
+    pose(shin,knee,ankle,i ? .2 : -.21);
+    foot.position.copy(ankle);
+    foot.quaternion.copy(shin.quaternion);
+    foot.rotateX(-.39+.14*sway);
+    foot.rotateY(.32+i*.4+.09*drift);
+  });
+  const reach = Math.sin(t*1.44);
+  // Lower the elbow as the camera banks past the recording lamp.
+  const lowerArm = portrait ? -8 : last ? 15 : 2;
+  const elbow = at(50+6*drift,134+reach*7+.85*lowerArm,.85);
+  const wrist = at(90+8*drift,93+reach*7+lowerArm,1.16+.047*drift);
+  pose(upper,at(-53,186,.54),elbow);
+  pose(sleeve,elbow,wrist,-.29);
+  glove.position.copy(wrist);
+  // Aim the back of the glove toward the visor. The fingertips flex at a
+  // second joint, so the thumb and the index stay distinct in projection.
+  glove.rotation.set(.105+.11*drift,-.57+.15*reach,-.515+.09*reach,"ZXY");
+  fingers.forEach(({digit,tip},i)=>{
+    const curl = .5+.5*Math.sin(t*1.92+i*.54);
+    digit.rotation.z = i===4 ? -.77+.12*reach : (.091+.035*reach)*(1.5-i);
+    digit.rotation.x = -.035-.18*curl;
+    tip.rotation.x = -.14-.29*curl;
+    tip.rotation.z = i===4 ? .34 : 0;
+  });
+}
+
+const compositeFragment = `
+  uniform sampler2D film;
+  uniform vec2 resolution;
+  uniform float glare, time;
+  void main() {
+    vec2 uv = gl_FragCoord.xy/resolution;
+    vec2 radial = uv-.5;
+    vec2 fringe = radial*(.0007+.0011*glare);
+    vec3 col = textureLod(film,uv,0.).rgb;
+    col.r = textureLod(film,uv+fringe,0.).r;
+    col.b = textureLod(film,uv-fringe,0.).b;
+    // Scatter highlights across the visor, with a soft shoulder on hot gas.
+    vec3 mid = textureLod(film,uv,3.).rgb;
+    vec3 wide = textureLod(film,uv,5.).rgb;
+    vec3 veil = textureLod(film,uv,7.).rgb;
+    vec3 scatter = .21*mid*mid + .32*wide*wide + .45*veil*veil;
+    col += (.62+.62*glare)*scatter;
+    col += glare*(vec3(.26,.036,.006)*smoothstep(.35,1.,1.-uv.x)*(.92-uv.y*.65)
+                + vec3(.017,.05,.155)*uv.x*uv.x);
+    vec2 leak = (uv-vec2(.941,.815))*resolution/min(resolution.x,resolution.y);
+    col += glare*vec3(.71,.96,1.23)*exp(-3.8*dot(leak,leak))*(.084+1.38*veil.b);
+    col *= 1.045-.51*dot(radial,radial);
+    vec3 excess = max(col-.68,0.);
+    col = min(col,vec3(.68)) + .338*(1.-exp(-excess/.338));
+    vec2 p = gl_FragCoord.xy + mod(floor(time*30.),29.)*vec2(13.,7.);
+    float grain = fract(52.982*fract(dot(p,vec2(.06711056,.00583715))));
+    col += (grain-.5)*(.024+.014*glare);
+    gl_FragColor = vec4(col,1.);
+  }
+`;
+
+const renderer = new THREE.WebGLRenderer({preserveDrawingBuffer:true, antialias:false});
+renderer.autoClear = false;
+renderer.setPixelRatio(1);
+const film = new THREE.WebGLRenderTarget(1,1,{
+  generateMipmaps:true, minFilter:THREE.LinearMipmapLinearFilter
+});
+const uniforms = {
+  film:{value:film.texture}, resolution:{value:new THREE.Vector2()}, centre:{value:new THREE.Vector2()},
+  radius:{value:0}, distanceRs:{value:0}, pitch:{value:0}, roll:{value:0},
+  yaw:{value:0}, time:{value:0}, glare:heat
+};
+const ortho = new THREE.OrthographicCamera(-1,1,1,-1,0,1);
+function fullFrame(fragmentShader) {
+  const scene = new THREE.Scene();
+  const quad = new THREE.Mesh(new THREE.PlaneGeometry(2,2),
+    new THREE.ShaderMaterial({uniforms,vertexShader:screenVertex,fragmentShader,depthTest:false,depthWrite:false}));
+  quad.frustumCulled = false;
+  scene.add(quad);
+  return scene;
+}
+const lens = fullFrame(lensFragment);
+const composite = fullFrame(compositeFragment);
+function resize(w,h) {
+  renderer.setSize(w,h,false);
+  film.setSize(w,h);
+  uniforms.resolution.value.set(w,h);
+}
+stage.onResize(resize);
+resize(stage.W,stage.H);
+
+function photograph(st,t,f) {
+  const {W,H} = st;
+  const pov = f.shot===0 || f.shot===4;
+  uniforms.centre.value.set(W*f.x,H*(1-f.y));
+  uniforms.radius.value = f.radius*Math.min(W,H);
+  uniforms.distanceRs.value = f.R;
+  uniforms.time.value = t;
+  uniforms.pitch.value = f.pitch;
+  uniforms.roll.value = f.roll;
+  uniforms.yaw.value = f.yaw;
+  heat.value = pov ? .93+.15*Math.sin(t*1.15) : .04;
+  renderer.setRenderTarget(film);
+  renderer.clear();
+  renderer.render(lens,ortho);
+  if (pov) {
+    poseSuit(t,st,f);
+    renderer.render(suit,suitCamera);
+  }
+  renderer.setRenderTarget(null);
+  renderer.render(composite,ortho);
+  st.ctx.drawImage(renderer.domElement,0,0,W,H);
+}
+
+// Shoot a ray back to a known radius on the disk. The label tip follows the
+// same curved path as the shader when camera pitch and focal length change.
+function diskPoint(f, direction, r) {
+  const dy = Math.sin(direction);
+  const angle = Math.atan2(Math.sin(f.pitch), -dy*Math.cos(f.pitch));
+  const u0 = 1/f.R;
+  const h = angle/64;
+  const accel = u => 1.5*u*u-u;
+  // Near edge-on, the first crossing can occur in under .1 radians.
+  // The initial slope then exceeds one even for an ordinary near-side ray.
+  let low = 0, high = 1 + 1/angle;
+  for (let i=0;i<18;i++) {
+    let u = u0, v = (low+high)/2;
+    for (let j=0;j<64 && u<1;j++) {
+      v += .5*h*accel(u);
+      u += h*v;
+      v += .5*h*accel(u);
+    }
+    if (u<1/r) low = (low+high)/2;
+    else high = (low+high)/2;
+  }
+  const rho = Math.sqrt(1/6.75-u0*u0*(1-u0)) / ((low+high)/2);
+  return [rho*Math.cos(direction-f.roll),-rho*Math.sin(direction-f.roll)];
+}
+
+function label(st,text,x,y,align,size,maxWidth,alpha,role) {
+  st.drawText(text,x,y,{
+    family:'Arial, Helvetica, sans-serif', weight:700, size,
+    color:"#fff", align, baseline:"middle", maxWidth, alpha, role,
+    shadowColor:"rgba(3,0,15,.95)", shadowBlur:13, strokeWidth:3, strokeColor:"rgba(7,4,18,.45)"
+  });
+}
+function annotation(st,f,text,side,top,direction,delay) {
+  const {ctx,safe,W,H,isPortrait} = st;
+  const appear = smoothstep(delay,delay+.42,f.elapsed);
+  const duration = shots[f.shot+1].start-shots[f.shot].start;
+  const alpha = appear * (1-smoothstep(duration-.32,duration,f.elapsed));
+  if (alpha<=0) return;
+  const [dx,dy] = diskPoint(f,direction,3.65);
+  const tx = W*f.x+dx*f.radius*Math.min(W,H);
+  const ty = H*f.y+dy*f.radius*Math.min(W,H);
+  const x = side<0 ? safe.left+24 : safe.right-24;
+  const y = top ? safe.top+(isPortrait ? 150 : 62) : safe.bottom-(isPortrait ? 112 : 52);
+  const lineY = y+(top ? 1 : -1)*(isPortrait ? 57 : 49);
+  const kneeX = x-side*(isPortrait ? 105 : (f.shot===1 && top ? 219 : 155));
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  if (!isPortrait && f.shot===2) {
+    const cx = x-side*176;
+    const shade = ctx.createRadialGradient(cx,y,65,cx,y,395);
+    shade.addColorStop(0,"rgba(5,2,19,.72)");
+    shade.addColorStop(1,"rgba(5,2,19,0)");
+    ctx.fillStyle = shade;
+    ctx.fillRect(cx-395,y-395,790,790);
+  }
+  ctx.lineCap = "round";
+  ctx.shadowColor = "#060110";
+  ctx.shadowBlur = 7;
+  ctx.beginPath();
+  // Draw out from the tracked feature, keeping the marker on its orbit.
+  const extend = Math.min(1,appear/.74);
+  ctx.moveTo(tx,ty);
+  ctx.lineTo(lerp(tx,kneeX,extend),lerp(ty,lineY,extend));
+  if (appear>.74) ctx.lineTo(lerp(kneeX,x,(appear-.74)/.26),lineY);
+  ctx.strokeStyle = "rgba(4,2,15,.56)";
+  ctx.lineWidth = 5;
+  ctx.stroke();
+  ctx.strokeStyle = "#fff";
+  ctx.lineWidth = 2.6;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(tx,ty,8*appear,0,TAU);
+  ctx.strokeStyle = "rgba(6,3,19,.8)";
+  ctx.stroke();
+  ctx.fillStyle = "#fff";
+  ctx.fill();
+  ctx.restore();
+  label(st,text,x,y,side<0?"left":"right",isPortrait?61:50,safe.w*(isPortrait ? .88 : .37),alpha,"feature");
+}
+function overlay(st,t,f) {
+  const {ctx,safe,W,H,isPortrait} = st;
+  if (f.shot===0 || f.shot===4) {
+    const x = safe.left+31, y = safe.top+46;
+    ctx.save();
+    const shade = ctx.createRadialGradient(x+65,y,0,x+65,y,290);
+    shade.addColorStop(0,"rgba(10,1,12,.46)");
+    shade.addColorStop(1,"rgba(10,1,12,0)");
+    ctx.fillStyle = shade;
+    ctx.fillRect(0,0,x+360,y+290);
+    ctx.fillStyle = "#ff1015";
+    ctx.shadowColor = "#ff1600";
+    ctx.shadowBlur = 14+9*Math.sin(TAU*t);
+    ctx.beginPath();
+    ctx.arc(x,y,28,0,TAU);
+    ctx.fill();
+    ctx.restore();
+    label(st,"REC",x+43,y+3,"left",78,182,1,"recording");
+  } else if (f.shot===1) {
+    annotation(st,f,"Near side",-1,false,-2.17,.18);
+    annotation(st,f,"Far side",1,true,isPortrait ? 1.04 : .67,2.32);
+  } else if (f.shot===2) {
+    annotation(st,f,"Receding gas",-1,true,Math.PI+.395,.12);
+    annotation(st,f,"Approaching gas",1,false,-.412,1.12);
+  } else {
+    const alpha = smoothstep(.12,.6,f.elapsed)*(1-smoothstep(2.48,2.96,f.elapsed));
+    label(st,"The shadow",W*f.x,H*f.y+f.radius*100,"center",isPortrait?57:62,safe.w*.55,alpha,"feature");
+  }
+}
+stage.start((t,st)=>{
+  const frame = framing(t,st.isPortrait);
+  photograph(st,t,frame);
+  overlay(st,t,frame);
+});
+</script>
+</body>
+</html>

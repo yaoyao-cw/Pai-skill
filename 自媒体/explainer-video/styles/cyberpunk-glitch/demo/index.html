@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Fault line · explainer-video</title>
+</head>
+<body>
+<script type="module">
+import { ExplainerStage } from "/core/runtime/stage.js";
+import { smoothstep } from "/core/runtime/motion.js";
+import { THREE, createPhysicalWorld, PhysicalMaterials, drawMonumentType, drawPhysicalCaption } from "/core/runtime/physical-world.js";
+
+const acts = [
+  ["Obsidian", "A study in seven sections", "A hairline seam catches the light on the face of the stone.", "sub_hit"],
+  ["Shear", "The first displacement", "Each section slips sideways a little farther than the last.", "riser"],
+  ["Fault line", "Light inside the stone", "Crimson light spills through six open cuts.", "glitch"],
+  ["Closure", "The weight returns", "The sections settle around the last sliver of light.", "sub_hit"],
+];
+const chapters = acts.map(([title], i) => ({ title, start: i * 5, end: (i + 1) * 5 }));
+const captions = acts.map((act, i) => ({ text: act[2], start: i * 5, end: (i + 1) * 5 }));
+const st = new ExplainerStage({
+  id: "cyberpunk-glitch", title: "Fault line", duration: 20, fps: 30,
+  bg: "#0F1117", chapters, captions,
+  events: acts.map((act, i) => ({ t: i * 5, sfx: act[3] })),
+});
+st.meta.bgm = "cyber_grid";
+st.meta.narration = captions.map(cue => cue.text).join(" ");
+Object.defineProperties(st, { width: { get: () => st.W }, height: { get: () => st.H } });
+const world = createPhysicalWorld("noir-maquette", { shadowSpan: 6 });
+const { scene, camera } = world;
+camera.zoom = 1.20;
+
+function part(geometry, material, x, y, z, parent = scene) {
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.position.set(x, y, z);
+  mesh.castShadow = mesh.receiveShadow = true;
+  parent.add(mesh);
+  return mesh;
+}
+
+const obsidian = PhysicalMaterials.stone("#272C36");
+obsidian.metalness = 0.33;
+obsidian.roughness = 0.24;
+obsidian.bumpScale = 0.009;
+const polished = PhysicalMaterials.brushedMetal("#303946",0.77,0.22);
+const hot = new THREE.MeshStandardMaterial({
+  color: 0x9F082C, emissive: 0xff002a, emissiveIntensity: 0.90, roughness: 0.26,
+});
+const sculpture = new THREE.Group();
+scene.add(sculpture);
+
+// A cut corner makes a narrow facet that keeps its highlight even on the dark side.
+function section(width, depth, height, bevel) {
+  const x = width / 2, z = depth / 2, cut = 0.12;
+  const outline = new THREE.Shape();
+  const corners = [[-x+cut,-z],[x-cut,-z],[x,-z+cut],[x,z-cut],
+    [x-cut,z],[-x+cut,z],[-x,z-cut],[-x,-z+cut]];
+  corners.forEach(([u,v],i) => i ? outline.lineTo(u,v) : outline.moveTo(u,v));
+  outline.closePath();
+  const geo = new THREE.ExtrudeGeometry(outline, {
+    depth: height, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 2,
+  });
+  return geo.rotateX(-Math.PI / 2);
+}
+const cyanRim = new THREE.MeshStandardMaterial({
+  color: 0x08ddec, emissive: 0x00eaff, emissiveIntensity: 1.6, roughness: 0.24,
+});
+const crimsonRim = new THREE.MeshStandardMaterial({
+  color: 0xc21438, emissive: 0xff103d, emissiveIntensity: 1.5, roughness: 0.24,
+});
+const rimBand = section(1.99,1.15,0.020,0.012);
+const skin = section(1.94,1.10,0.49,0.023);
+const liner = section(1.72,0.91,0.036,0.012);
+const slabs = Array.from({length:7}, (_,i) => {
+  const slab = new THREE.Group();
+  sculpture.add(slab);
+  part(skin, [polished,obsidian], 0,0,0,slab);
+  part(rimBand, cyanRim, 0,0.483,0,slab);
+  part(rimBand, crimsonRim, 0,-0.012,0,slab);
+  if (i < 6) part(liner, hot, 0,0.511,0,slab);
+  return slab;
+});
+const core = part(section(0.34,0.46,1,0.025), hot, 0,0.12,0,sculpture);
+world.floor.material.transparent = true;
+world.floor.material.opacity = 0.90;
+world.floor.material.roughness = 0.22;
+world.floor.material.metalness = 0.38;
+const reflection = sculpture.clone(true);
+reflection.scale.y = -1;
+reflection.traverse(mesh => { mesh.castShadow = mesh.receiveShadow = false; });
+scene.add(reflection);
+const spill = new THREE.PointLight(0xff163b, 0, 5);
+spill.position.set(0.15,0.34,0.10);
+scene.add(spill);
+world.rim.color.set("#22D3EE");
+world.rim.intensity = 1.8;
+const faceLight = new THREE.DirectionalLight(0xabc5e5,1.25);
+faceLight.position.set(-3,4,7);
+scene.add(faceLight);
+
+st.start(t => {
+  const split = smoothstep(2.4,10.2,t) * (1 - smoothstep(15.4,19.7,t));
+  const slip = smoothstep(4,11,t) * (1 - smoothstep(14.9,19.5,t));
+  slabs.forEach((slab,i) => {
+    const phase = i * 0.86 + t * 0.28;
+    slab.position.set(slip * (0.48 * Math.sin(phase) + (i-3) * 0.11),
+      0.04 + i * (0.555 + split * 0.23), slip * 0.12 * Math.cos(phase));
+    slab.rotation.y = slip * 0.18 * Math.sin(phase);
+    reflection.children[i].position.copy(slab.position);
+    reflection.children[i].rotation.copy(slab.rotation);
+  });
+  core.scale.y = slabs[6].position.y;
+  reflection.children[7].scale.copy(core.scale);
+  spill.intensity = 1 + split * 13;
+  const height = 1.96 + split * 0.65;
+  const yaw = -0.48 + t * 0.029;
+  const distance = st.isPortrait ? 9.24 + split * 2.16 : 10.1 + split * 2.7;
+  camera.fov = st.isPortrait ? 42 : 32;
+  camera.position.set(distance * Math.sin(yaw),height + 2.15,distance * Math.cos(yaw));
+  camera.lookAt(0,height,0);
+  camera.setViewOffset(st.W,st.H,st.isPortrait ? 0 : -st.W * 0.105,st.H * 0.007,st.W,st.H);
+  world.renderToStage(st);
+  const [text, subtext, captionText] = acts[Math.min(3, Math.floor(t / 5))];
+  drawMonumentType(st, {
+    text, subtext, x: st.safe.left, y: st.safe.top,
+    size: st.isPortrait ? 102 : 92, subSize: st.isPortrait ? 34 : 28,
+    maxWidth: st.safe.w * (st.isPortrait ? 0.97 : 0.44),
+    serif: false, color: "#F8FAFC",
+    subColor: "#E2E8F0", alpha: 1,
+  });
+  drawPhysicalCaption(st, captionText, world.preset);
+});
+</script>
+</body>
+</html>

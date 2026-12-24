@@ -1,0 +1,1035 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Why add a third truck? · Military TO&amp;E Cards</title>
+  <script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import { OrthographicCamera, Matrix4, Vector3, Euler } from "three";
+import { ExplainerStage } from "/core/runtime/stage.js";
+import { clamp, lerp, smoothstep, spring, createRng, TAU } from "/core/runtime/motion.js";
+
+const chapter = [
+  { start: 0, end: 5, title: "The third truck" },
+  { start: 5, end: 11, title: "Platoon roster" },
+  { start: 11, end: 17, title: "Charlie" },
+  { start: 17, end: 24, title: "Vehicle count" },
+];
+const events = [
+  [0.1, "shutter"],
+  [1.05, "marker"],
+  [4.88, "paper_flip"],
+  [5.38, "stamp"],
+  [5.6, "stamp"],
+  [5.82, "stamp"],
+  [6.16, "click"],
+  [8, "click"],
+  [9, "click"],
+  [10.9, "paper_flip"],
+  [11.36, "stamp"],
+  [13.1, "whoosh"],
+  [13.62, "stamp"],
+  [14.4, "stamp"],
+  [16.9, "paper_flip"],
+  [17.45, "click"],
+  [17.74, "click"],
+  [18.75, "click"],
+  [19.04, "click"],
+  [19.33, "stamp"],
+  [20.03, "marker"],
+  [21.42, "paper_flip"],
+  [22.48, "marker"],
+].map(([t, sfx]) => ({ t, sfx }));
+const st = new ExplainerStage({
+  id: "military-toe-cards",
+  title: "Why add a third truck?",
+  duration: 24,
+  fps: 30,
+  bg: "#101913",
+  chapters: chapter,
+  events,
+});
+const teams = ["ALPHA", "BRAVO", "CHARLIE"];
+const ink = "#101913",
+  black = "#061411",
+  pine = "#0B3531",
+  paper = "#F8EBC7",
+  gold = "#F6A435";
+const heavy = '"Arial Black","Helvetica Neue",Arial,sans-serif';
+const narrow = '"Arial Narrow","Helvetica Neue",Arial,sans-serif';
+const script = '"Brush Script MT","SignPainter","Georgia",serif';
+let c = st.ctx;
+function text(str, x, y, size, maxWidth, color = ink, align = "left", face = heavy, role = "label") {
+  return st.drawText(str, x, y, {
+    size,
+    maxWidth,
+    color,
+    align,
+    family: face,
+    baseline: "middle",
+    weight: face === script ? 500 : face === heavy ? 900 : 700,
+    style: face === script ? "italic" : "normal",
+    role,
+  });
+}
+function rect(x, y, w, h, color) {
+  c.fillStyle = color;
+  c.fillRect(x, y, w, h);
+}
+function path(d, fill, stroke, width = 1) {
+  const p = new Path2D(d);
+  if (fill) {
+    c.fillStyle = fill;
+    c.fill(p);
+  }
+  if (stroke) {
+    c.strokeStyle = stroke;
+    c.lineWidth = width;
+    c.stroke(p);
+  }
+}
+function oval(x, y, w, h, fill, stroke, width = 1) {
+  c.beginPath();
+  c.ellipse(x, y, w, h, 0, 0, TAU);
+  if (fill) {
+    c.fillStyle = fill;
+    c.fill();
+  }
+  if (stroke) {
+    c.strokeStyle = stroke;
+    c.lineWidth = width;
+    c.stroke();
+  }
+}
+function gradient(x, y, X, Y, ...stops) {
+  const g = c.createLinearGradient(x, y, X, Y);
+  stops.forEach((color, i) => g.addColorStop(i / (stops.length - 1), color));
+  return g;
+}
+function light(x, y, r, color) {
+  const g = c.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, color);
+  g.addColorStop(1, color.slice(0, 7) + "00");
+  rect(x - r, y - r, r * 2, r * 2, g);
+}
+function at(x, y, s, draw, angle = 0) {
+  c.save();
+  c.translate(x, y);
+  c.rotate(angle);
+  c.scale(s, s);
+  draw();
+  c.restore();
+}
+function sprite(w, h, scale, paint) {
+  const src = document.createElement("canvas"),
+    saved = c;
+  src.width = w * scale;
+  src.height = h * scale;
+  c = src.getContext("2d");
+  c.scale(scale, scale);
+  c.lineJoin = "round";
+  c.lineCap = "round";
+  paint();
+  c = saved;
+  return src;
+}
+function cross(x, y, s, color) {
+  rect(x - s, y - s / 3, 2 * s, (s * 2) / 3, color);
+  rect(x - s / 3, y - s, (s * 2) / 3, s * 2, color);
+}
+function patch(x, y, s) {
+  at(x, y, s, () => {
+    path("M0 -53L53 0 0 53 -53 0Z", "#fff9e9", black, 5);
+    path("M0 -41L41 0 0 41 -41 0Z", black);
+    cross(0, 0, 21, "#fff9e9");
+  });
+}
+function wing(x, y, s, color) {
+  at(x, y, s, () => {
+    for (const sign of [-1, 1]) {
+      c.save();
+      c.scale(sign, 1);
+      path("M14 -11L62 -17 52 -7 18 -4ZM17 -1L48 -4 39 4 17 5ZM15 8L35 8 26 15 11 14Z", color);
+      c.restore();
+    }
+    oval(0, 0, 16, 16, null, color, 3);
+    cross(0, 0, 10, color);
+  });
+}
+
+// Field ambulance, illustrated in three-quarter perspective. Bake the rivets,
+// rubber blocks and enamel highlights once at twice the design resolution.
+function wheel(x, y, r) {
+  at(x, y, r / 90, () => {
+    oval(-26, -4, 78, 88, black);
+    for (let i = 0; i < 30; i++) {
+      const a = (i * TAU) / 30;
+      at(
+        69 * Math.cos(a) - 12,
+        82 * Math.sin(a) - 2,
+        1,
+        () => {
+          rect(-18, -7, 36, 16, "#07100f");
+          rect(-18, -7, 36, 3, "#354036");
+        },
+        a,
+      );
+    }
+    oval(0, 0, 72, 89, gradient(-38, -82, 18, 82, "#444a38", "#0a1815", "#030908"), "#131e19", 5);
+    for (let i = 0; i < 32; i++) {
+      const a = (i * TAU) / 32;
+      at(
+        67 * Math.cos(a),
+        84 * Math.sin(a),
+        1,
+        () => {
+          rect(-7, -6, 13, 11, "#101915");
+          rect(-7, -6, 11, 2, "#536054");
+        },
+        a,
+      );
+    }
+    oval(0, 0, 57, 71, null, "#000c09", 5);
+    oval(0, 0, 49, 61, "#1d322a", "#657059", 2);
+    oval(-2, 1, 42, 54, gradient(0, -50, 0, 50, "#0e1c13", "#68704d", "#303b24"), "#08120b", 4);
+    oval(0, 2, 28, 35, "#213629", "#949153", 3);
+    for (let i = 0; i < 8; i++) {
+      const a = (i * TAU) / 8;
+      oval(22 * Math.cos(a), 2 + 27 * Math.sin(a), 3, 4, "#b8b687", black, 1.6);
+    }
+    oval(2, 1, 14, 19, "#081b17", "#767a55", 2);
+    oval(6, 1, 11, 15, "#3c4c31");
+    path("M-66 -23Q-48 -96 9 -82M-54 -21Q-38 -74 1 -70", null, "#ce9b56", 2);
+    path("M-47 6C-49 -27 -28 -60 1 -60M-22 7Q-22 -26 4 -21", null, "#b0b78b", 2);
+    path("M-10 -12L-3 -16 6 -12 10 -1 6 10 -4 13 -11 7Z", "#192e24", "#746e49", 2);
+    path("M-10 -9L-4 -15 4 -12", null, "#ffe1a2", 2);
+  });
+}
+const windshield = "M197 111L389 128 334 244 131 218Z";
+const sideGlass = "M416 129L511 105 521 219 365 245Z";
+function paintTruck() {
+  const edge = "#061714",
+    sun = "#ffe0a1",
+    khaki = "#8c9056";
+  const rng = createRng(115);
+  path("M82 311L893 260 964 362 315 505 72 449Z", black, edge, 7);
+  wheel(162, 439, 76);
+  wheel(691, 389, 71);
+  // Raised rear body and locking rails
+  path("M311 56L551 18 955 53 964 344 550 416 312 348Z", "#3b492d", edge, 7);
+  path("M311 56L551 18 955 53 557 86Z", gradient(415, 19, 417, 85, "#fff5bf", "#c5aa5e", "#616d45", "#213626"));
+  for (let i = 0; i < 4; i++) {
+    const x = 390 + 49 * i, y = 49 - 7 * i;
+    path(`M${x} ${y}l282 25 21 -2 -281 -26Z`, "#2e34276b");
+    path(`M${x + 17} ${y - 3}l277 25`, null, "#ffe8afba", 2);
+  }
+  path("M311 56L557 86 550 415 311 348Z", "#19291c", edge, 4);
+  path(
+    "M557 86L955 53 964 344 556 409Z",
+    gradient(567, 51, 802, 375, "#c8b869", "#84864a", "#435835", "#20392b", "#09211e"),
+    edge,
+    5,
+  );
+  path("M562 91L949 60 957 336 561 402Z", null, "#afad6c", 3);
+  path("M570 100L941 70 948 324 573 384Z", null, "#31412a", 3);
+  path("M573 291L941 86 948 325 572 384Z", "#001d1b38");
+  // Recessed access doors and raised catches follow the slope of the box.
+  for (const x of [610, 868]) {
+    const y = 114 - (x - 610) * 0.085;
+    at(x, y, 1, () => {
+      c.transform(1, -0.118, 0.02, 1, 0, 0);
+      const h = x === 610 ? 238 : 218;
+      path(`M0 0h22v${h}H0Z`, "#10261c55", "#182c21", 2);
+      path(`M2 ${h}V2H22`, null, "#e9d78d80", 1.5);
+      for (const top of [22, h - 51]) {
+        rect(-6, top, 19, 32, edge);
+        rect(-5, top, 15, 27, "#666c43");
+        rect(-4, top, 14, 3, sun);
+        rect(-5, top + 11, 17, 5, "#2c3824");
+        oval(3, top + 6, 1.8, 1.8, edge);
+      }
+    });
+  }
+  for (const x of [589, 902, 929]) {
+    const y = 99 - (x - 570) * 0.08;
+    path(`M${x} ${y}l5 0 6 253 -5 1Z`, "#253424", "#95965b", 1);
+    for (let j = 0; j < 9; j++) oval(x + 3 + j * 0.63, y + j * 30, 2.2, 2.6, sun, edge);
+  }
+  for (let j = 0; j < 22; j++) {
+    const x = 576 + j * 17;
+    oval(x, 94 - j * 1.42, 2.1, 2.1, "#131f0e", sun);
+    oval(x + 5, 390 - j * 2.79, 2, 2, "#111e18", khaki);
+  }
+  at(752, 219, 1, () => {
+    c.transform(0.88, -0.11, 0.018, 1, 0, 0);
+    oval(0, 0, 118, 118, "#253723");
+    oval(0, -2, 114, 114, gradient(-72, -92, 66, 90, "#fffbdc", "#f6edc9", "#beb798"));
+    cross(0, -2, 86, gradient(-62, -60, 67, 78, "#f04b25", "#bc2619", "#7b2118"));
+    for (let i = 0; i < 160; i++) {
+      const x = rng() * 196 - 98,
+        y = rng() * 196 - 98;
+      if (x * x + y * y < 11800) rect(x, y, rng() * 7, 1 + rng() * 1.8, "#46391848");
+    }
+  });
+  path("M318 54L551 16 955 52M558 83L951 53", null, gradient(350, 51, 954, 51, sun, "#fffeda", "#efb959", "#d0d69e"), 5);
+  path("M319 53L550 16 729 32M559 84L718 71", null, "#fffbe3", 2);
+  path("M954 55L961 293", null, "#88bba6", 2.5);
+  path("M558 84L560 399", null, "#fdb95c", 4);
+  path("M553 390L966 323 974 349 551 421Z", "#202c1b", edge, 5);
+  path("M558 392L963 326", null, "#c3ac69", 4);
+  rect(956, 299, 13, 23, "#eb5822");
+  rect(959, 302, 6, 10, "#ffda6a");
+  wheel(844, 404, 78);
+  path("M727 403L757 331 899 309 948 362 938 378 894 329 769 349 744 409Z", "#455337", edge, 6);
+  path("M730 397L758 332 900 310", null, "#c3ae69", 4);
+  path("M360 437L726 378 719 419 355 486Z", "#25321e", edge, 5);
+  path("M543 436L715 407 711 423 542 456Z", "#65704a", edge, 3);
+  for (let j = 0; j < 4; j++) {
+    const x = 564 + j * 38;
+    path(`M${x} ${396 - j * 6}l0 28`, null, edge, 4);
+    path(`M${x + 4} ${397 - j * 6}l0 16`, null, "#8c925a", 2);
+  }
+  // Cab, door, split windshield and reflections
+  path("M116 240L197 99 375 66 526 83 553 413 362 461 136 370Z", "#505d34", edge, 6);
+  path(
+    "M337 250L405 108 526 86 552 412 354 443Z",
+    gradient(356, 102, 507, 396, "#cec16d", "#707844", "#3a502d", "#263128"),
+    edge,
+    4,
+  );
+  path("M195 96L371 65 525 81 410 115Z", "#bbb06b", edge, 5);
+  path("M184 90L409 108 532 77 534 90 410 124 184 105Z", "#435533", edge, 4);
+  path("M185 90L409 108 532 77", null, sun, 5);
+  const glass = gradient(216, 106, 262, 249, "#020e10", "#0c3534", "#76a896", "#0d2824", "#031718");
+  path(windshield, glass, edge, 8);
+  path(sideGlass, gradient(451, 93, 497, 214, "#547866", "#102f2a", "#021411"), edge, 8);
+  path("M147 202L184 188 231 205 256 200 320 182 356 190 333 240 137 217Z", "#041b1a87");
+  path(
+    "M207 117L241 119 226 224 186 218ZM255 122L272 123 251 225 241 224ZM437 129L472 118 421 232 395 236Z",
+    "#d4edbc48",
+  );
+  path("M294 119L231 233M477 118L483 227", null, edge, 9);
+  path("M293 121L232 230M198 109L136 216M418 129L368 239", null, sun, 3);
+  path("M156 201L234 194M264 214L343 208", null, black, 5);
+  path("M217 225L192 198M321 238L294 212", null, black, 5);
+  path("M156 198L231 191M264 211L341 205", null, "#d8d59b", 1.4);
+  path("M364 255L525 229 538 394 373 426Z", null, edge, 3);
+  path("M368 262L521 237 533 387", null, "#8c915a", 2);
+  path("M476 261L516 255", null, edge, 9);
+  path("M477 257L516 251", null, "#dfcd80", 3);
+  path("M352 239L385 172 402 174 382 263", null, edge, 6);
+  path("M368 150L405 146 403 215 366 222Z", gradient(367, 162, 406, 174, "#90915a", "#32402c", "#0c211b"), black, 5);
+  path("M376 155L399 153 397 210 375 214Z", "#0b271f78");
+  path("M368 151L402 146", null, sun, 4);
+  path("M408 263L461 255 461 287 408 295Z", "#243a28", "#9a9b61", 1.5);
+  for (let i = 0; i < 4; i++) {
+    path(`M413 ${268 + i * 7}l42 -6`, null, "#061812", 4);
+    path(`M413 ${266 + i * 7}l42 -6`, null, "#7b875b", 2);
+  }
+  path("M544 327L548 394 560 414 711 389", null, "#879369", 2);
+  for (const x of [212, 286, 360]) {
+    rect(x, 83 + (x - 212) * 0.08, 23, 11, edge);
+    rect(x + 3, 81 + (x - 212) * 0.08, 16, 8, "#ff9f26");
+  }
+  // Sloping hood, grille, headlamp surrounds and bumper
+  path("M31 293L127 221 347 247 307 330Z", gradient(134, 219, 132, 315, "#4e5c33", "#afaa59", "#e1c174"), edge, 6);
+  path("M31 293L307 330 319 477 33 424Z", gradient(52, 291, 33, 427, khaki, "#545934", "#1a281c"), edge, 6);
+  path("M309 326L346 245 371 266 379 439 313 478Z", "#475b37", edge, 5);
+  path("M55 296L131 232 316 251 285 321Z", gradient(238, 242, 226, 315, "#4d603d", "#818949", "#b0a55c"), "#b9ac68", 3);
+  path("M87 292L149 238 242 249 205 308Z", "#526434", "#374326", 2);
+  path("M87 292L205 308 242 249", null, "#ffe29a", 2);
+  for (let i = 0; i < 6; i++) {
+    const x = 259 + i * 8;
+    path(`M${x} ${257 + i}l-13 22`, null, "#303f22", 4);
+    path(`M${x + 2} ${257 + i}l-13 22`, null, "#b5af60", 1.5);
+  }
+  path("M28 292L308 329 349 246M127 222L339 246", null, sun, 5);
+  path("M76 312L258 338 256 441 77 412Z", "#02110f", edge, 6);
+  for (let j = 0; j < 12; j++) path(`M77 ${316 + 8 * j}l177 27`, null, "#284338", 1.8);
+  for (let i = 0; i < 12; i++) {
+    const x = 82 + i * 15;
+    path(`M${x} ${315 + i * 2.1}l0 97`, null, "#7b8052", 6);
+    path(`M${x - 2} ${315 + i * 2.1}l0 95`, null, "#d3b66e", 1.5);
+  }
+  for (let j = 0; j < 3; j++) path(`M76 ${338 + j * 27}l181 28`, null, edge, 3);
+  wheel(467, 471, 90);
+  path("M245 349L327 362 376 326 506 303 568 396 552 417 503 339 397 358 354 472 259 454Z", "#2d4023", edge, 7);
+  path("M246 342L324 351 375 312 506 299 532 323 391 348 334 380 242 365Z", gradient(412, 307, 421, 346, "#d4bd6c", "#576836", "#374729"), edge, 4);
+  path("M246 343L324 353 375 314 504 299", null, sun, 5);
+  for (const [x, y, k] of [
+    [49, 351, 0.83],
+    [288, 404, 1],
+  ]) {
+    at(x, y, k, () => {
+      oval(0, 0, 33, 35, "#42472c", edge, 5);
+      oval(0, 0, 25, 27, "#191e15", "#a99768", 3);
+      oval(-2, -2, 19, 21, "#ffce66", "#fff6cc", 3);
+      oval(-4, -4, 14, 15, "#fffde1");
+      light(-3, -4, 62, "#ffad3259");
+      rect(-13, -53, 29, 13, edge);
+      rect(-10, -52, 22, 9, "#ff9e28");
+    });
+  }
+  path("M10 409L330 458 365 442 362 478 327 502 13 449Z", gradient(93, 420, 86, 466, "#525735", "#182b21", "#071913"), black, 6);
+  path("M11 410L327 461 358 445", null, "#cdb172", 5);
+  for (const x of [31, 57, 96, 227, 268, 305]) oval(x, 433 + x * 0.16, 4, 4, "#999660", edge, 2);
+  path("M63 435L64 464 85 468 89 441M252 468L255 494 275 497 278 473", null, black, 9);
+  path("M10 411L32 413M33 331L32 293 127 221 181 132M183 104L183 91 207 93", null, "#fff7c4", 3.4);
+  for (let i = 0; i < 920; i++) {
+    const x = 36 + rng() * 911,
+      y = 123 + rng() * 339;
+    if ((x > 570 && y < 339) || (x < 315 && y > 339) || (x > 391 && x < 520 && y < 303 && y > 248))
+      rect(x, y, 1 + rng() * 4, 1 + rng() * 2, rng() > 0.5 ? "#090e0870" : "#ffeaa452");
+  }
+}
+const ambulance = sprite(1000, 580, 2, paintTruck);
+// Downsample once for the small print on the cards to keep the grille
+// and the roof seams from shimmering while the camera tracks the roster.
+const inventoryTruck = sprite(600, 348, 1, () => {
+  c.imageSmoothingQuality = "high";
+  c.drawImage(ambulance, 0, 0, 600, 348);
+});
+// The light travels over the two panes only in the moving cover shot.
+function cabLight(t) {
+  c.save();
+  c.translate(-500, -290);
+  const sweep = lerp(108, 552, smoothstep(0.35, 4.48, t));
+  const sky = gradient(sweep - 86, 170, sweep + 43, 205, "#fff6b000", "#f2ffd966", "#fff9c500");
+  c.save();
+  c.clip(new Path2D(windshield + sideGlass));
+  path("M150 110L286 122 243 188 151 198ZM296 116L373 126 331 202 251 210ZM421 125L469 116 433 221 408 235Z", sky);
+  c.restore();
+  light(325 + 184 * smoothstep(0, 5, t), 48, 109, "#ffc4544d");
+  const flare = 0.25 + 0.75 * smoothstep(0.12, 0.54, t);
+  for (const [x, y] of [[48, 350], [287, 403]]) {
+    light(x, y, 86 * flare, "#ffad324a");
+    light(x, y, 36 * flare, "#fffbeaeb");
+  }
+  c.restore();
+}
+function truck(x, y, w, coverTime) {
+  at(x, y, w / 1000, () => {
+    at(
+      0,
+      192,
+      1,
+      () => {
+        c.scale(1, 0.177);
+        const shadow = c.createRadialGradient(0, 0, 165, 0, 0, 500);
+        shadow.addColorStop(0, "#00130ee6");
+        shadow.addColorStop(0.7, "#021410aa");
+        shadow.addColorStop(1, "#02141000");
+        oval(0, 0, 500, 500, shadow);
+      },
+      -0.121,
+    );
+    oval(-44, 269, 89, 13, "#01140e73");
+    oval(-348, 223, 72, 10, "#01140e6b");
+    oval(331, 191, 80, 11, "#01140e73");
+    c.imageSmoothingQuality = "high";
+    c.drawImage(w < 500 ? inventoryTruck : ambulance, -500, -290, 1000, 580);
+    if (coverTime !== undefined) cabLight(coverTime);
+  });
+}
+
+// Helmeted portrait stamp, 100 x 116, four inks for the roster.
+function medic(x, y, w, i, outlined) {
+  const skin = ["#c48752", "#925635", "#e5ac74", "#a4623b"][i];
+  at(x, y, w / 100, () => {
+    if (outlined) {
+      path("M-45 55L-42 27 -14 14 -24 -12H-38L-32 -20Q-32 -54 0 -54Q32 -54 32 -20L39 -12H24L14 14 41 26 48 55Z", paper, paper, 11);
+    }
+    path("M-45 55L-42 27 -16 15 15 15 41 26 48 55Z", gradient(-40, 18, 39, 55, "#aea65b", "#53643a", "#233b2c"), black, 4);
+    path("M-40 30L-28 25M34 27L39 29", null, "#d8c981", 2);
+    path("M-29 21L-24 54M29 21L24 54", null, black, 9);
+    path("M-30 23L-26 46M27 23L24 44", null, "#899355", 3);
+    path("M-30 40L-22 39M22 39L30 40", null, "#c6b573", 3);
+    path("M-12 3L-12 24 2 35 14 22 13 3Z", skin, black, 3);
+    path("M-25 -17L-18 8 -5 20 10 19 23 3 23 -20Z", skin, black, 4);
+    path("M-24 -13L23 -13 17 -6 -21 -4ZM-19 -4L-10 -5 -9 5 -4 12 9 14 8 18 -5 18 -17 8Z", "#331d177a");
+    path("M1 -3L-2 5 3 5M-4 10L5 10", null, "#4a2a22", 1.6);
+    path("M-28 -12L-16 1 -14 9 -5 20M24 -13L14 12 9 18M-12 -3L-6 -3M7 -3L13 -3", null, black, 3);
+    path("M-32 -20Q-32 -52 -1 -54Q31 -53 32 -20L39 -12 -39 -12Z", gradient(-14, -52, 6, -13, "#d3c075", "#768344", "#384824"), black, 4);
+    path("M-28 -27Q-20 -54 5 -50L-7 -44 -15 -31Z", "#cac889");
+    path("M9 -50Q28 -47 30 -21L6 -24 18 -30Z", "#374926");
+    rect(-33, -24, 66, 6, black);
+    path("M-33 -16L-17 -16M17 -16L32 -16", null, "#d9b760", 1.8);
+    oval(0, -28, 13, 13, paper, black, 2);
+    cross(0, -28, 9, "#be301d");
+    path("M-25 19L-3 41 -8 51 -25 33ZM24 19L5 41 9 51 26 33Z", "#93a05e", black, 2);
+  });
+}
+function crew(x, y, w, outlined = false) {
+  for (let i = 0; i < 4; i++) medic(x + (i - 1.5) * w * 0.254, y, w * 0.233, i, outlined);
+}
+const grain = sprite(256, 256, 1, () => {
+  const rng = createRng("press");
+  const img = c.createImageData(256, 256);
+  for (let j = 0; j < img.data.length; j += 4) {
+    img.data[j] = img.data[j + 1] = img.data[j + 2] = rng() < 0.5 ? 0 : 255;
+    img.data[j + 3] = rng() * 21;
+  }
+  c.putImageData(img, 0, 0);
+});
+const grainInk = c.createPattern(grain, "repeat");
+function stock(x, y, w, h) {
+  rect(x, y, w, h, gradient(x, y, x + w * 0.64, y + h, "#fffdf1", "#fcf1d5", "#dccea7"));
+}
+function forest(w, h, p) {
+  const horizon = h * (p ? 0.675 : 0.66);
+  const rng = createRng(731);
+  rect(0, 0, w, h, gradient(w * (p ? 0 : 0.3), 0, w, 0, "#fff3b9", "#ffaf47", "#103832", "#071d19", "#01130f"));
+  for (let layer = 0; layer < 3; layer++) {
+    const k = layer * 0.15;
+    const color = ["#b5824266", "#61573291", "#223828bc"][layer];
+    for (let x = -32; x < w; x += rng() * 30 + 10) {
+      const ht = h * (0.04 + rng() * 0.2 + k * 0.27 + (0.5 + 0.5 * Math.cos(x / 133 + layer)) * 0.17);
+      const y = horizon - ht;
+      rect(x, y, ht * 0.017, ht, color);
+      for (let j = 0; j < 12; j++) {
+        const r = ht * (0.023 + 0.012 * j) * (0.7 + rng() * 0.45),
+          top = y + j * ht * 0.064;
+        path(`M${x} ${top}l${r} ${ht * 0.21} -${r} -${ht * 0.04} -${r} ${ht * 0.04}Z`, color);
+      }
+    }
+  }
+  for (let i = 0; i < 23; i++) {
+    const x = w * rng(),
+      width = w * (0.004 + rng() * 0.065);
+    at(
+      x,
+      0,
+      1,
+      () => {
+        rect(0, -100, width, horizon + 180, gradient(0, 0, width, 0, "#fe9f3866", "#102b24a8", "#011d18d6"));
+      },
+      0.055 + rng() * 0.08,
+    );
+  }
+  const sunX = w * (p ? 0.15 : 0.465);
+  light(sunX, horizon * 0.69, w * 0.295, "#ff9020eb");
+  light(sunX, horizon * 0.74, w * 0.164, "#ffe38ad9");
+  for (let j = 0; j < 37; j++) {
+    const x = w * (0.48 + rng() * 0.57);
+    path(`M${x} 0l${4 + rng() * 112} 0 -${h * 0.5} ${horizon} -245 0Z`, "#ffc3560b");
+  }
+  rect(0, 0, w, horizon, gradient(0, p ? 772 : 0, 0, p ? 1210 : 468, "#001b19dc", "#03282266", "#062b2100"));
+  rect(0, horizon, w, h - horizon, gradient(0, horizon, 0, h, "#c48941", "#5f4e30", "#13251e", "#031210"));
+  for (let i = 0; i < 250; i++) {
+    const x = rng() * w, r = 4 + rng() * 18;
+    oval(x, horizon + 5, r * 1.7, r * 0.91, "#694d2c");
+  }
+  light(sunX * 0.77, horizon, w * 0.32, "#ffd365b8");
+  for (let j = 0; j < 55; j++) {
+    const x = rng() * w, d = 0.1 + rng();
+    path(`M${x} ${horizon}l${-w * d} ${h - horizon}h${w * rng() * 0.09}Z`, "#17191216");
+  }
+  for (let j = 0; j < 2300; j++) {
+    const y = horizon + rng() * (h - horizon);
+    rect(rng() * w, y, 1 + rng() ** 5 * 119, 1 + rng() * 4, rng() > 0.4 ? "#0f1c165e" : "#ffcf7a45");
+  }
+  rect(0, h * 0.88, w, h * 0.12, gradient(0, h * 0.88, 0, h, "#020f0c00", "#02120fff"));
+}
+function verge(w, h, p) {
+  const rng = createRng("verge");
+  path(`M0 ${h - 174}Q${w * 0.13} ${h - 170} ${w * 0.4} ${h}H0Z`, "#05140f");
+  for (let i = 0; i < 460; i++) {
+    const u = rng();
+    const x = u * w * (p ? 0.71 : 0.44);
+    const y = h - (1 - u * u) * (p ? 126 : 157) + rng() * 101;
+    const height = (1 - u) * (8 + rng() ** 3 * 152);
+    const bend = (rng() - 0.35) * height * 0.94;
+    path(`M${x - 6} ${y}q0 ${-height * 0.7} ${bend} ${-height}q${-bend * 0.58} ${height * 0.39} ${12 - bend} ${height}Z`, i < 125 ? "#4f4d27" : "#061612");
+  }
+}
+const backdrops = new Map();
+function background(t, mode) {
+  const { W, H, isPortrait: p } = st;
+  const key = st.aspect + mode;
+  if (!backdrops.has(key))
+    backdrops.set(
+      key,
+      sprite(W + 120, H + 120, 1, () => {
+        const w = W + 120,
+          h = H + 120;
+        if (mode === "forest") return forest(w, h, p);
+        if (mode === "verge") return verge(w, h, p);
+        if (mode === "map") stock(0, 0, w, h);
+        else rect(0, 0, w, h, gradient(0, 0, w, h, "#495439", "#1a3429", "#071c19", "#041410"));
+        const line = mode === "map" ? "#4a4a241c" : "#f9e5a012";
+        for (let i = 0; i < w + h; i += 84) {
+          rect(i, 0, 1, h, line);
+          rect(0, i, w, 1, line);
+        }
+        for (const [x, y] of [
+          [0, h * 0.12],
+          [w, h * 0.74],
+        ]) {
+          at(x, y, 1, () => {
+            for (let r = 90; r < w * 0.61; r += 28) {
+              c.beginPath();
+              for (let i = 0; i <= 240; i++) {
+                const a = (i * TAU) / 240;
+                const d =
+                  r * (1 + 0.17 * Math.sin(a * 3 + r * 0.002) + 0.09 * Math.sin(a * 7) + 0.04 * Math.cos(a * 13));
+                c.lineTo(d * Math.cos(a), d * Math.sin(a));
+              }
+              c.closePath();
+              c.lineWidth = 1.8;
+              c.strokeStyle = line;
+              c.stroke();
+            }
+          });
+        }
+      }),
+    );
+  if (mode === "verge") c.drawImage(backdrops.get(key), -12 - 19 * t, -34 + 5 * t);
+  else c.drawImage(backdrops.get(key), -60 + 45 * Math.cos(t * 0.44), -60 + 24 * Math.sin(0.35 * t));
+}
+function arrow(x, y, dx, dy, k, color) {
+  if (k <= 0) return;
+  c.save();
+  c.translate(x, y);
+  c.scale(Math.sign(dx), 1);
+  const w = Math.abs(dx);
+  // Draw the actual partial Bézier, with no zero-length dash before the cue.
+  const a = w * 0.7;
+  path(`M0 0Q${a * k} ${-7 * k} ${2 * (1 - k) * k * a + k * k * w} ${k * k * dy - 14 * k * (1 - k)}`, null, color, 5);
+  if (k > 0.94) path(`M${w - 28} ${dy - 11}l28 11 -1 -30`, null, color, 5);
+  c.restore();
+}
+function cover(t) {
+  const { W, H, safe: s, isPortrait: p } = st;
+  background(t, "forest");
+  const rng = createRng("rough edge");
+  const edge = p ? 850 : 857;
+  c.save();
+  if (p) c.transform(0, 1, 1, 0, 0, 0);
+  let mask = "M-24 -24";
+  for (let y = -24; y <= (p ? W + 18 : 607); y += 7) {
+    mask += `L${edge - y * (p ? 0.119 : 0.18) + rng() * 9} ${y}`;
+  }
+  if (!p) {
+    for (let x = 747; x >= -24; x -= 9) mask += `L${x} ${664 - x * 0.076 + 8 * rng()}`;
+  }
+  mask += `L-24 ${p ? W + 18 : 669}Z`;
+  c.shadowColor = "#1f180d77";
+  c.shadowBlur = 16;
+  c.shadowOffsetY = 9;
+  path(mask, gradient(12, 0, edge, 420, "#fffef6", "#fff0c6", "#fff9e3"), "#f7b34b", 5);
+  c.restore();
+
+  const left = s.left + 14,
+    top = s.top + (p ? 63 : 46);
+  wing(left + 59, top, 1, ink);
+  text("MEDICAL PLATOON", left + 140, top, 37, p ? 475 : 459, ink, "left", narrow);
+  rect(left, top + 42, p ? 712 : 597, 5, ink);
+  const lines = ["WHY ADD", "A THIRD", "TRUCK?"];
+  lines.forEach((line, i) => {
+    const y = top + (p ? 158 : 147) + i * (p ? 143 : 125);
+    text(
+      line,
+      left + 12 * (1 - spring(t - i * 0.066)),
+      y,
+      p ? 151 : 130,
+      p ? 830 : 620 - i * 14,
+      "#090e0b",
+      "left",
+      heavy,
+      "headline",
+    );
+  });
+  patch(s.right - 57, s.top + 60, 1.03);
+  const advance = 0.37 * (1 - (1 - t / 5) ** 4) + 0.63 * t / 5;
+  const w = p ? lerp(927, 1047, advance) : lerp(1124, 1310, advance);
+  const x = p ? lerp(561, 536, advance) : lerp(1316, 1258, advance);
+  const y = p ? lerp(1258, 1310, advance) : lerp(611, 649, advance);
+  const labelX = p ? 730 : 1400,
+    labelY = p ? 901 : 157;
+  let labelWidth;
+  c.save();
+  c.shadowBlur = 10;
+  c.shadowColor = "#001610e6";
+  c.shadowOffsetY = 3;
+  at(
+    labelX,
+    labelY,
+    1,
+    () => {
+      labelWidth = text("Field ambulance", 0, 0, p ? 84 : 82, p ? 491 : 506, "#fffdf0", "center", script).width;
+    },
+    -0.063,
+  );
+  const ax = labelX - labelWidth / 2 - 25, ay = labelY + 16;
+  arrow(ax, ay, x - 0.254 * w - ax, y - 0.214 * w - ay - 21, smoothstep(0.86, 1.49, t), "#fffdf0");
+  c.restore();
+  truck(x, y, w, t);
+  background(t, "verge");
+  for (let i = 0; i < 105; i++) {
+    const u = rng(),
+      v = rng();
+    oval(
+      (p ? 0 : W * 0.41) + u * W * 0.59 + 28 * Math.sin(t + v * 13),
+      H * (p ? 0.48 : 0.06) + v * H * 0.54 - 17 * t,
+      1 + u * 2,
+      1 + u * 2,
+      "#ffcf7766",
+    );
+  }
+}
+
+// Project the unit axes of a rigid card. Orthographic projection keeps
+// the entire face affine, including the text bounds tracked by the stage.
+const camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 4096);
+camera.position.z = 2048;
+camera.updateMatrixWorld();
+function card(x, y, w, h, t, azimuth, draw, depth = 1) {
+  const k = spring(t, { stiffness: 170, damping: 20 });
+  const rot = new Matrix4().makeRotationFromEuler(new Euler(0.54 * (1 - k) + 0.035, -0.16 * (1 - k), azimuth));
+  const project = (a, b, d) => new Vector3(a, b, d).applyMatrix4(rot).project(camera);
+  const u = project(1, 0, 0),
+    v = project(0, 1, 0);
+  c.save();
+  c.globalAlpha *= smoothstep(-0.16, 0.16, t);
+  for (let i = depth; i >= 0; i--) {
+    const offset = project(0, 0, i * 27);
+    c.save();
+    c.translate(x + offset.x + i * 6, y + offset.y + i * 9 + 32 * (1 - k));
+    c.transform(u.x, u.y, v.x, v.y, 0, 0);
+    c.rotate(-i * 0.013);
+    c.translate(-w / 2, -h / 2);
+    c.save();
+    c.shadowColor = "#000b09a8";
+    c.shadowBlur = i === depth ? 29 : 10;
+    c.shadowOffsetX = i === depth ? 9 : 2;
+    c.shadowOffsetY = i === depth ? 21 : 6;
+    rect(0, 0, w, h, i ? "#a89362" : "#fffbdf");
+    c.restore();
+    if (!i) {
+      stock(0, 0, w, h);
+      draw();
+      rect(2, 0, w - 4, 3, "#fff6c84d");
+      rect(2, h - 5, w - 4, 4, "#432e1033");
+      c.strokeStyle = "#282d1752";
+      c.lineWidth = 2;
+      c.strokeRect(1, 1, w - 2, h - 2);
+    }
+    c.restore();
+  }
+  c.restore();
+}
+function band(x, y, w, h, active) {
+  const colors = active ? ["#ffbd4c", gold, "#e98b20"] : ["#11423a", pine, "#062821"];
+  rect(x, y, w, h, gradient(x, y, x + w, y + h, ...colors));
+}
+function blank(x, y, w, h, emphasis = 0) {
+  c.save();
+  const l = x - w / 2, top = y - h / 2;
+  rect(l, top, w, h, "#ac794516");
+  c.save();
+  c.beginPath();
+  c.rect(l, top, w, h);
+  c.clip();
+  for (let i = 0; i < w + h; i += 17) {
+    path(`M${l + i} ${top}l${-h} ${h}`, null, "#905e321a", 3);
+  }
+  c.restore();
+  c.setLineDash([14, 10]);
+  c.lineWidth = 4;
+  c.strokeStyle = "#745735a6";
+  c.strokeRect(l, top, w, h);
+  if (emphasis > 0) {
+    c.globalAlpha *= emphasis;
+    c.strokeStyle = "#a0351e";
+    c.strokeRect(l, top, w, h);
+  }
+  c.restore();
+  text("?", x, y, Math.min(148, h * 0.77) * (1 + emphasis * 0.13), w * 0.6, "#933219", "center");
+}
+function unit(i, w, h, on, p, emphasis) {
+  const label = on ? ink : paper;
+  const bh = p ? 82 : 100;
+  band(0, 0, w, bh, on);
+  wing(76, bh / 2, 0.79, label);
+  text(teams[i], 145, bh / 2, p ? 53 : 52, w - 176, label);
+  if (p) {
+    crew(w * 0.25, 173, 325);
+    rect(w * 0.49, bh + 22, 3, h - bh - 44, "#68683e66");
+    if (i < 2) truck(w * 0.746, 173, 280);
+    else blank(w * 0.746, 173, 244, 128, emphasis);
+    text("4 MEDICS", w * 0.25, 284, 42, w * 0.4, ink, "center", narrow);
+    text(i < 2 ? "1 TRUCK" : "NO TRUCK", w * 0.746, 284, 42, w * 0.4, i < 2 ? ink : "#962f16", "center", heavy);
+  } else {
+    crew(w / 2, 184, 348);
+    text("4 MEDICS", w / 2, 267, 38, w - 82, ink, "center", narrow);
+    rect(34, 312, w - 68, 3, "#70704480");
+    if (i < 2) truck(w / 2, 438, 376);
+    else blank(w / 2, 438, 336, 175, emphasis);
+    text(i < 2 ? "1 TRUCK" : "NO TRUCK", w / 2, 590, 42, w - 70, i < 2 ? ink : "#9b2f13", "center", heavy);
+  }
+  if (on) {
+    c.strokeStyle = gold;
+    c.lineWidth = 9;
+    c.strokeRect(4.5, 4.5, w - 9, h - 9);
+  }
+}
+// Draw neutral routes first. Shared portions of a selected branch must stay lit.
+function route(d, length, amount, active) {
+  if (amount <= 0) return;
+  c.save();
+  if (amount < 1) c.setLineDash([length * amount, length + 50]);
+  path(d, null, active ? gold : "#c0c6a4", active ? 8 : 5);
+  c.restore();
+}
+function roster(t) {
+  const { W, safe: s, isPortrait: p } = st;
+  background(t, "ink");
+  const cx = W / 2, top = s.top + 68;
+  const w = p ? s.w - 126 : 506, h = p ? 334 : 654;
+  const focus = t < 3 ? 0 : t < 4 ? 1 : 2;
+  const cues = [1.16, 3, 4];
+  const track = smoothstep(2.55, 3.32, t) + smoothstep(3.62, 4.38, t) - 1;
+  const push = smoothstep(0.1, 2.6, t) + smoothstep(4.45, 6.1, t);
+  // Keep the title and the trunk on the same axis during the lateral pan.
+  const pan = p ? 0 : track * 43;
+  st.useCamera({ x: pan, zoom: p ? 1 : 0.969 + 0.025 * push, t }, () => {
+    text("MEDICAL PLATOON", cx, top, p ? 85 : 100, s.w - 40, paper, "center", heavy, "headline");
+    text("12 MEDICS", cx, top + (p ? 112 : 96), p ? 58 : 49, 410, gold, "center", narrow);
+    const joint = top + (p ? 212 : 161);
+    const spine = s.left + 25;
+    const from = top + (p ? 157 : 132);
+    const cards = teams.map((name, i) => {
+      const active = i === focus;
+      const start = cues[i];
+      const lift = spring(t - start) * (i === 2 ? 1 : 1 - smoothstep(cues[i + 1] - 0.12, cues[i + 1] + 0.18, t));
+      const scale = 0.952 + 0.076 * lift + (p ? 0.01 * push : 0);
+      const x = p ? cx + 45 : cx + (i - 1) * 572;
+      const y = p ? top + 437 + i * 393 - track * 40 - 10 * push : top + 539 - 9 * lift;
+      const reach = p ? x - (w * scale) / 2 + 12 : y - (h * scale) / 2 + 14;
+      const d = p
+        ? `M${cx} ${from}V${joint}H${spine}V${y}H${reach}`
+        : `M${cx} ${from}V${joint}H${x}V${reach}`;
+      const length = p ? cx - spine + y - from + reach - spine : Math.abs(cx - x) + reach - from;
+      return { i, x, y, d, length, scale, active, entry: t - 0.16 - i * 0.22 };
+    });
+    for (const item of cards) route(item.d, item.length, smoothstep(0, 0.31 + item.i * 0.21, t), false);
+    const target = cards[focus];
+    route(target.d, target.length, smoothstep(cues[focus] - 0.19, cues[focus] + 0.04, t), true);
+    for (const { i, x, y, scale, active, entry } of cards) {
+      const r = 10 * smoothstep(-0.11, 0.12, entry);
+      if (r > 0) oval(p ? spine : x, p ? y : joint, r, r, active ? gold : paper, black, 2);
+      at(x, y, scale, () => {
+        card(0, 0, w, h, entry, (i - 1) * 0.004, () =>
+          unit(i, w, h, active, p, smoothstep(4.33, 4.84, t)),
+        );
+      });
+    }
+  });
+}
+function changeStamp(x, y, scale, t) {
+  const land = spring(t, { stiffness: 255, damping: 21 });
+  if (t <= 0) return;
+  c.save();
+  c.globalAlpha *= smoothstep(0, 0.16, t);
+  at(x, y, scale * (1.22 - 0.22 * land), () => {
+    c.save();
+    c.shadowColor = "#0009059c";
+    c.shadowOffsetY = 6 + 16 * (1 - land);
+    c.shadowBlur = 9;
+    band(-101, -48, 202, 96, true);
+    c.restore();
+    c.strokeStyle = "#713b1685";
+    c.lineWidth = 2;
+    c.strokeRect(-94, -41, 188, 82);
+    text("+1", 0, 0, 74, 158, ink, "center");
+  }, -0.077 - 0.11 * (1 - land));
+  c.restore();
+}
+function issue(t) {
+  const { W, safe: s, isPortrait: p } = st;
+  background(t, "map");
+  const w = s.w - (p ? 62 : 126), h = p ? 1340 : 764;
+  const arrive = spring(t - 2.08, { stiffness: 115, damping: 17 });
+  const added = t >= 2.37;
+  const inspect = smoothstep(0, 2.54, t), release = smoothstep(3.33, 6.21, t);
+  const push = inspect - release;
+  const settle = smoothstep(0, 1.05, t);
+  const cam = {
+    t,
+    zoom: 0.907 + 0.078 * settle + 0.067 * inspect - 0.082 * release,
+    x: p ? 0 : 32 * push,
+    y: p ? 49 * push : 5 * push,
+  };
+  st.useCamera(cam, () => {
+    card(W / 2, s.top + s.h / 2, w, h, t + 0.025, -0.045 + 0.035 * settle - 0.014 * release, () => {
+      const bh = p ? 185 : 160;
+      rect(0, 0, w, bh, ink);
+      rect(0, bh - 6, w, 6, gold);
+      wing(p ? 83 : 119, bh / 2, p ? 0.88 : 1.27, gold);
+      text("TEAM CHARLIE", p ? 160 : 238, bh / 2, p ? 75 : 107, w - (p ? 378 : 543), paper, "left", heavy, "headline");
+      // Keep the inventory change in the title rail, clear of both illustrations.
+      const stampX = w - (p ? 105 : 148);
+      if (t < 3.39) {
+        c.save();
+        c.globalAlpha *= 1 - smoothstep(3.24, 3.39, t);
+        patch(stampX, bh / 2, p ? 0.86 : 1.03);
+        c.restore();
+      }
+      changeStamp(stampX, bh / 2, p ? 0.78 : 1, t - 3.26);
+
+      const mid = p ? w / 2 : w * 0.235, split = p ? 602 : w * 0.457;
+      crew(mid, p ? 357 : 408, p ? 688 : 607);
+      text("4 MEDICS", mid, p ? 517 : 658, p ? 65 : 63, p ? w - 100 : 594, ink, "center");
+      if (p) rect(53, split, w - 106, 3, "#65633885");
+      else rect(split, bh + 52, 3, h - bh - 104, "#65633885");
+
+      const tx = p ? mid : w * 0.724, ty = p ? 883 : 399;
+      if (t < 2.2) {
+        c.save();
+        c.globalAlpha *= 1 - smoothstep(2.02, 2.2, t);
+        blank(tx, ty, p ? 630 : 554, p ? 356 : 308, smoothstep(0.48, 1.42, t));
+        c.restore();
+      }
+      if (arrive > 0) {
+        c.save();
+        c.globalAlpha *= smoothstep(2.12, 2.37, t);
+        truck(tx + 94 * (1 - arrive), ty - (1 - arrive) * 54, (p ? 780 : 708) * (0.62 + 0.38 * arrive));
+        c.restore();
+      }
+      c.save();
+      c.globalAlpha *= smoothstep(0, 0.12, Math.abs(t - 2.37));
+      text(added ? "1 TRUCK" : "NO TRUCK", tx, p ? 1180 : 658, p ? 65 : 63, p ? w - 90 : 655, added ? ink : "#963a21", "center");
+      c.restore();
+    }, 3);
+  });
+}
+function markChange(x, y, w, h, k) {
+  if (k <= 0) return;
+  c.save();
+  c.translate(x, y);
+  c.scale(w / 400, h / 200);
+  // Flatten the top and sweep wide around the bumper and the rear roof corner.
+  c.setLineDash([k * 1080, 1200]);
+  path("M-50 -95C34 -97 149 -106 181 -86Q200 -76 195 -6C192 79 159 96 -6 98C-161 98 -198 76 -193 19C-188 -62 -143 -94 -13 -97", null, "#ae3d1e", 6);
+  c.restore();
+}
+function summary(t) {
+  const { W, safe: s, isPortrait: p } = st;
+  background(t, "ink");
+  const cx = W / 2, top = s.top + (p ? 80 : 71);
+  // Leave sight lines down the three team columns as the sheets pull up
+  // to expose the unchanged roster. All five vehicles use the same scale.
+  const reveal = smoothstep(3.86, 4.86, t);
+  const w = s.w - (p ? 42 : 72), h = p ? 421 : 248;
+  const left = p ? 24 : 365, step = (w - left - (p ? 24 : 30)) / 3;
+  const slot = i => left + step * (i + 0.5);
+  const namesY = top + (p ? 137 - 30 * reveal : 108 - 15 * reveal);
+  const inkIn = smoothstep(2.9, 3.64, t);
+  const zoom = 0.955 + 0.057 * smoothstep(0, 3.84, t) - 0.033 * smoothstep(4, 5.46, t) + 0.022 * smoothstep(5.52, 7.4, t);
+  const rise = (p ? 260 : 128) * (1 - smoothstep(0.48, 1.38, t));
+  st.useCamera({ zoom, t, y: -rise }, () => {
+    text("ONE PER TEAM", cx, top, p ? 113 : 121, s.w - 66, paper, "center", heavy, "headline");
+    teams.forEach((name, i) => {
+      const x = cx - w / 2 + slot(i);
+      text(name, x, namesY, p ? 41 : 40, step - 25, i === 2 ? gold : paper, "center");
+    });
+    for (let j = 0; j < 2; j++) {
+      const count = 2 + j, accent = j ? gold : pine;
+      const y = p
+        ? top + 407 + 502 * j - (46 + 34 * j) * reveal
+        : top + 290 + 311 * j - (30 + 31 * j) * reveal;
+      const entry = t + 0.07 - j * 1.1;
+      if (entry <= -0.16) continue;
+      card(cx, y, w, h, entry, (j ? 1 : -1) * 0.016 * (1 - spring(entry)), () => {
+        if (p) {
+          band(0, 0, w, 109, j);
+          text(j ? "AFTER" : "BEFORE", 45, 54, 62, 355, j ? black : paper);
+          text(count + " TRUCKS", w - 45, 54, 54, 360, j ? black : paper, "right", narrow);
+        } else {
+          band(0, 0, 332, h, j);
+          text(j ? "AFTER" : "BEFORE", 166, 89, 58, 289, j ? black : paper, "center");
+          text(count + " TRUCKS", 166, 166, 46, 259, j ? black : paper, "center", narrow);
+        }
+        const ty = p ? 244 : 110;
+        for (let i = 0; i < 3; i++) {
+          const x = slot(i);
+          const dt = t - (j ? 1.52 : 0.22) - i * 0.29;
+          const bar = p ? 24 : 15, by = h - (p ? 62 : 32);
+          const changed = j === 1 && i === 2;
+          if (changed) {
+            // The one new allocation gets a highlighter pass, then an ink outline.
+            const sw = step - 16, sh = by - (p ? 139 : 13);
+            rect(x - sw / 2, ty - sh / 2, sw * smoothstep(2.04, 2.67, t), sh, "#ffb42245");
+            markChange(x, ty, sw, sh, inkIn);
+          }
+          if (i >= count) {
+            blank(x, ty, step * 0.75, p ? 149 : 151, 0.74);
+          } else if (dt > 0) {
+            const k = spring(dt);
+            c.save();
+            c.globalAlpha *= smoothstep(0, 0.15, dt);
+            truck(x, ty - 25 * (1 - k), step * (p ? 0.874 : 0.79) * (0.71 + 0.29 * k));
+            c.restore();
+          }
+          const len = i < count ? smoothstep(0, 0.36, dt) : 0;
+          rect(x - step / 2 + 7, by, step - 14, bar, "#988e6870");
+          rect(x - step / 2 + 7, by, (step - 14) * len, bar, accent);
+        }
+      });
+    }
+
+    for (let i = 0; i < 3; i++) {
+      const dt = t - 4.26 - 0.155 * i;
+      if (dt <= 0) continue;
+      c.save();
+      c.globalAlpha *= smoothstep(0, 0.25, dt);
+      const k = spring(dt);
+      const y = p ? 1381 : 916;
+      at(cx - w / 2 + slot(i), y + (1 - k) * 32, 0.86 + 0.14 * k, () => crew(0, 0, p ? 246 : 305, true));
+      c.restore();
+    }
+    if (t < 4.79) return;
+    c.save();
+    c.globalAlpha *= smoothstep(4.79, 5.21, t);
+    at(p ? cx : cx - w / 2 + 168, p ? 1544 : 907, 1, () => {
+      const note = text("Same 12 medics", 0, 0, p ? 101 : 62, p ? s.w * 0.78 : 337, "#fff4d9", "center", script);
+      const r = note.width * 0.54, d = p ? 77 : 43;
+      const stroke = smoothstep(5.43, 6.29, t);
+      if (stroke > 0) {
+        c.setLineDash([stroke * (r * 2 + 4), 1400]);
+        path(`M${-r} ${d}Q${-0.27 * r} ${d - 17} ${r} ${d - 4}`, null, gold, 6);
+      }
+    }, -0.035);
+    c.restore();
+  });
+}
+st.start((t) => {
+  c.save();
+  c.lineJoin = "round";
+  c.lineCap = "round";
+  const index = t < 5 ? 0 : t < 11 ? 1 : t < 17 ? 2 : 3;
+  [cover, roster, issue, summary][index](t - chapter[index].start);
+  // Fast diagonal paper edge bridges the hard cut without crossfading type.
+  for (const cut of [5, 11, 17]) {
+    const delta = t - cut;
+    if (Math.abs(delta) > 0.21) continue;
+    const x = lerp(st.W * 1.28, -st.W * 0.28, smoothstep(-0.21, 0.21, delta));
+    c.save();
+    c.transform(1, 0, -0.12, 1, x, 0);
+    rect(-57, 0, 57, st.H, gradient(-57, 0, 0, 0, "#02130e00", "#02130e8f"));
+    rect(0, 0, 129, st.H, gradient(0, 0, 129, 0, "#d3bb80", "#fffbe7", "#e2c693"));
+    rect(0, 0, 27, st.H, gold);
+    rect(27, 0, 4, st.H, "#fff5ce");
+    rect(114, 0, 15, st.H, ink);
+    c.restore();
+  }
+  c.globalAlpha = 0.61;
+  rect(0, 0, st.W, st.H, grainInk);
+  c.restore();
+});
+</script>
+</body>
+</html>

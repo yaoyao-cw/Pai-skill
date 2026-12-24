@@ -1,0 +1,57 @@
+{
+  "id": "schooloflife-vintage-collage",
+  "station": "07-courses-books",
+  "stationTitleEn": "Mindset, Psychology & Books",
+  "stationTitleZh": "认知心理、自律觉醒与拆书",
+  "titleEn": "Vintage Paper-Collage Essay",
+  "titleZh": "复古纸面拼贴哲理动画",
+  "taglineEn": "Six paper portraits, two quiet people and a record that keeps skipping.",
+  "taglineZh": "六张剪纸肖像，两个沉默的人，一张反复跳针的唱片。",
+  "demoTitleEn": "Why them?",
+  "demoTitleZh": "为什么偏偏是这个人？",
+  "palette": [
+    "#CE9E54",
+    "#F8D5B5",
+    "#8C4845",
+    "#8A6F42",
+    "#60493B",
+    "#C8ACDD",
+    "#F74F0E",
+    "#13E3CB",
+    "#0F0E0D",
+    "#FCFCFC"
+  ],
+  "bestForEn": [
+    "Dating and attachment",
+    "Philosophical questions",
+    "Illustrated book essays"
+  ],
+  "bestForZh": [
+    "亲密关系与依恋",
+    "哲学思辨",
+    "图解读书随笔"
+  ],
+  "tech": [
+    "Seeded paper grain",
+    "Cut-paper puppets",
+    "Two-colour ink animation",
+    "Match cuts"
+  ],
+  "duration": 24,
+  "fps": 30,
+  "bgm": "minimal_pad",
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "benchmarkChannel": {
+    "name": "The School of Life",
+    "handle": "@theschooloflifetv",
+    "url": "https://www.youtube.com/@theschooloflifetv",
+    "subscribers": 9820000,
+    "subscribersDisplay": "9.82M",
+    "referenceVideo": "https://www.youtube.com/watch?v=Q3qLo_kGi10",
+    "referenceTitle": "Why We Don’t Have Much Choice in Dating (Despite the Apps)"
+  },
+  "order": 126
+}

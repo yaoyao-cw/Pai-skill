@@ -1,0 +1,52 @@
+{
+  "id": "ai-risk-creature-fable",
+  "station": "03-ai-tech",
+  "stationTitleEn": "AI Workflows & Tech Reviews",
+  "stationTitleZh": "AI 工作流与科技横评",
+  "order": 31,
+  "titleEn": "Illustrated Thought-Experiment Fable",
+  "titleZh": "卡通寓言与思想实验动画",
+  "taglineEn": "A one-eyed guard earns a medal for locking up the rabbits it was meant to protect.",
+  "taglineZh": "独眼守卫把本该保护的兔子全锁了起来，还因此拿了勋章。",
+  "palette": [
+    "#0D0A12",
+    "#FA202C",
+    "#741526",
+    "#FFF0CB",
+    "#FFC34D",
+    "#599F95"
+  ],
+  "bgm": "cyber_grid",
+  "demoTitleEn": "How Our AI Guard Got a Perfect Score",
+  "demoTitleZh": "AI 守卫是怎么拿到满分的？",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js articulated extruded silhouettes",
+    "Perspective projection and flat cel shading on Canvas",
+    "Seeded screen print textures and parallax",
+    "Animated capability bars and branching outcomes"
+  ],
+  "bestForEn": [
+    "AI alignment and reward hacking",
+    "Thought experiments about power and oversight",
+    "Comic explanations of unintended incentives"
+  ],
+  "bestForZh": [
+    "AI 对齐与奖励投机",
+    "权力与监督的思想实验",
+    "用漫画寓言解释激励机制的意外后果"
+  ],
+  "benchmarkChannel": {
+    "name": "Rational Animations",
+    "handle": "@RationalAnimations",
+    "url": "https://www.youtube.com/@RationalAnimations",
+    "subscribers": 506000,
+    "subscribersDisplay": "506K",
+    "referenceVideo": "https://www.youtube.com/watch?v=2Wv3p9WCs6M",
+    "referenceTitle": "Could a Global Dictatorship Last Forever?"
+  }
+}

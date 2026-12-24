@@ -1,0 +1,691 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The Thirtieth Domino</title>
+  <script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from "three";
+import { ExplainerStage } from "/core/runtime/stage.js";
+import { clamp, lerp, smoothstep, noise2D, createRng, TAU } from "/core/runtime/motion.js";
+import { createPhysicalWorld } from "/core/runtime/physical-world.js";
+import { resolveScene } from "/core/runtime/cinema.js";
+
+// World units are metres. Each clock marks the instant the previous tip arrives.
+const count = 30, growth = 1.3, firstHeight = .05, thickness = .13, gap = .54;
+const stride = gap + growth * thickness, hitAngle = Math.asin(gap);
+const heightAt = i => firstHeight * growth ** i;
+const positionAt = i => (heightAt(i) - firstHeight) * stride / (growth - 1);
+const interval = i => .36 + .83 * (i / (count - 2)) ** 1.6;
+const trigger = .65;
+let clock = trigger;
+const chain = Array.from({length:count}, (_, i) => {
+  const start = clock;
+  clock += interval(i);
+  return {x:positionAt(i), h:heightAt(i), start, step:interval(i)};
+});
+const last = chain.at(-1), landing = last.start + last.step * Math.sqrt(Math.PI / (2 * hitAngle));
+const cuts = [0, 3.35, 6.85, 10.5, 14.65, 18.1, 24];
+const shots = cuts.slice(1).map((end,i) => ({start:cuts[i],end}));
+const st = new ExplainerStage({
+  id:"domino-chain-3d", title:document.title, duration:24, fps:30, bg:"#b7d9f9",
+  events:[
+    ...chain.map(({start},i) => ({t:start, sfx:i ? "stamp" : "click", gain:.23 + .018*i})),
+    {t:landing, sfx:"stamp", gain:.96}, {t:landing, sfx:"sub_drop", gain:.9}
+  ]
+});
+st.meta.bgm = "minimal_pad";
+st.meta.narration = "The first domino stands just five centimetres tall. Each stone is thirty percent taller than the one that hits it. By the fifteenth, the chain has passed head height. And the thirtieth? A hundred and one metres.";
+st.minimalHud = new URLSearchParams(location.search).get("hud") !== "1";
+const world = createPhysicalWorld("stratosphere-noon", {floor:false, exposure:.93, fogDensity:.00147});
+const { scene, camera, sun, hemi, rim, renderer, canvas } = world;
+const vec = (x,y,z) => new THREE.Vector3(x,y,z);
+scene.environmentIntensity = .13;
+scene.fog.color.set(0xc0d1e3);
+hemi.color.set(0xc2e1ff); hemi.groundColor.set(0x89734d); hemi.intensity = .71;
+rim.position.set(-.24,.36,-1);
+rim.color.set(0xb9deff); rim.intensity = .57;
+sun.color.set(0xffdfac); sun.intensity = 3.45;
+sun.shadow.bias = -.00011;
+scene.add(sun.target);
+const light = vec(.48,.70,1).normalize();
+
+function mesh(geometry, material, shadow=true) {
+  const obj = new THREE.Mesh(geometry, material);
+  obj.castShadow = obj.receiveShadow = shadow;
+  scene.add(obj);
+  return obj;
+}
+function paint(size, height, draw) {
+  const c = document.createElement("canvas");
+  c.width = size; c.height = height;
+  draw(c.getContext("2d"), size, height);
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  return map;
+}
+const pores = paint(512,512, (g,w,h) => {
+  const rng=createRng(907), img=g.createImageData(w,h);
+  for (let i=0; i<w*h; i++) {
+    const v = 237 + 17*rng() - (rng()<.021 ? 46 : 0);
+    img.data.set([v,v,v,255],4*i);
+  }
+  g.putImageData(img,0,0);
+});
+const chalk = new THREE.MeshStandardMaterial({
+  vertexColors:true, map:pores, bumpMap:pores, bumpScale:.013, roughness:.55
+});
+
+// Measure the distance to the incoming slab in its own coordinates. This
+// keeps the contact shadow attached even when the tip slides down to the heel.
+function stoneFinish(previous) {
+  const material=chalk.clone();
+  material.onBeforeCompile=shader=>{
+    shader.uniforms.incoming={value:previous};
+    shader.uniforms.halfSlab={value:vec(thickness/2,.5,.25).divideScalar(growth)};
+    shader.vertexShader=`
+      uniform vec4 incoming;
+      varying vec3 vIncoming;
+      varying float vElevation;
+    `+shader.vertexShader.replace("#include <begin_vertex>",`
+      #include <begin_vertex>
+      vElevation=(modelMatrix*vec4(position,1.)).y/length(modelMatrix[1].xyz);
+      vIncoming=vec3(mat2(incoming.x,incoming.y,-incoming.y,incoming.x)*position.xy
+        +incoming.zw,position.z);
+    `);
+    shader.fragmentShader=`
+      uniform vec3 halfSlab;
+      varying vec3 vIncoming;
+      varying float vElevation;
+    `+shader.fragmentShader.replace("#include <opaque_fragment>",`
+      vec3 separation=max(abs(vIncoming)-halfSlab,vec3(0.));
+      float crease=exp(-32.*length(separation));
+      float foot=exp(-12.*max(vElevation,0.));
+      outgoingLight*=1.-.60*crease;
+      outgoingLight*=1.-vec3(.44,.48,.53)*foot;
+      #include <opaque_fragment>
+    `);
+  };
+  return material;
+}
+
+// The two faces share a pierced casting. Both mouths of every hole have
+// a bevel, then a concave liner whose baked occlusion darkens towards its pole.
+function roundRect(path,x,y,w,h,r) {
+  path.absarc(x+w-r,y+r,r,-TAU/4,0);
+  path.absarc(x+w-r,y+h-r,r,0,TAU/4);
+  path.absarc(x+r,y+h-r,r,TAU/4,TAU/2);
+  path.absarc(x+r,y+r,r,TAU/2,TAU*.75);
+  path.closePath();
+  return path;
+}
+const patterns = [
+  [], [[0,0]], [[-1,1],[1,-1]], [[-1,1],[0,0],[1,-1]],
+  [[-1,-1],[1,-1],[-1,1],[1,1]],
+  [[-1,-1],[1,-1],[-1,1],[1,1],[0,0]],
+  [[-1,-1],[1,-1],[-1,0],[1,0],[-1,1],[1,1]]
+];
+const bevel=.007, radius=.064, sides=40;
+const profile = [[.058,-.006],[.056,-.014],[.052,-.024],[.045,-.033],
+  [.036,-.040],[.025,-.044],[.012,-.046],[0,-.047]];
+const bowl = new THREE.LatheGeometry(profile.map(p=>new THREE.Vector2(...p)),sides).toNonIndexed();
+function casting(upper, lower) {
+  const shape = roundRect(new THREE.Shape(),-.25+bevel,bevel,.5-2*bevel,1-2*bevel,.043);
+  shape.holes.push(roundRect(new THREE.Path(),-.207,.483,.414,.034,.016));
+  const centres=[];
+  for (const [n,base] of [[upper,.75],[lower,.25]]) {
+    for (const [a,b] of patterns[n]) {
+      const z=a*.127, y=base+b*.136;
+      const hole=new THREE.Path();
+      for(let j=0;j<sides;j++) {
+        const theta=TAU*j/sides;
+        const u=z+radius*Math.cos(theta),v=y+radius*Math.sin(theta);
+        if(j===0) hole.moveTo(u,v);
+        else hole.lineTo(u,v);
+      }
+      hole.closePath();
+      shape.holes.push(hole);
+      centres.push([z,y]);
+    }
+  }
+  const body = new THREE.ExtrudeGeometry(shape,{
+    depth:thickness-2*bevel,bevelSize:bevel,bevelThickness:bevel,bevelSegments:4,curveSegments:9
+  }).rotateY(-Math.PI/2).translate(-bevel,0,0);
+  const pos=[], normals=[], uv=[], colors=[];
+  function append(geo, tint, cupY=null) {
+    const {position,normal,uv:tex}=geo.attributes;
+    const color=new THREE.Color(tint), n=vec();
+    for (let i=0;i<position.count;i++) {
+      const x=position.getX(i),y=position.getY(i),z=position.getZ(i);
+      pos.push(x,y,z);
+      const depth=Math.min(-x,thickness+x);
+      n.fromBufferAttribute(normal,i);
+      if(geo===body) {
+        // The extrusion splits its side strips. Reconstruct the round-over
+        // normal from the nearest point on the inset rectangle.
+        const dy=y-clamp(y,.05,.95), dz=z-clamp(z,-.20,.20);
+        const r=Math.hypot(dy,dz);
+        if(r>=.043-1e-6) {
+          const k=Math.max(0,r-.043)/r;
+          n.set(Math.sign(x+thickness/2)*Math.max(0,bevel-depth),dy*k,dz*k).normalize();
+        }
+      }
+      normals.push(n.x,n.y,n.z);
+      uv.push(tex.getX(i),tex.getY(i));
+      // A stone-coloured lip and a little sky bounce inside each hollow.
+      const ao=cupY===null ? 1 : (.34+.62*smoothstep(.047,.006,depth))*(1+.38*(cupY-y)/radius);
+      colors.push(color.r*ao,color.g*ao,color.b*ao);
+    }
+  }
+  append(body,0xe2e1d9);
+  for (const [z,y] of centres) for (const sign of [-1,1]) {
+    append(bowl.clone().rotateZ(-sign*Math.PI/2).translate(sign<0?-thickness:0,y,z),0xaba89d,y);
+  }
+  append(new THREE.BoxGeometry(thickness-.027,.034,.416).toNonIndexed()
+    .translate(-thickness/2,.5,0),0x56524a);
+  const geo=new THREE.BufferGeometry();
+  for(const [name,data,n] of [["position",pos,3],["normal",normals,3],["uv",uv,2],["color",colors,3]]) {
+    geo.setAttribute(name,new THREE.Float32BufferAttribute(data,n));
+  }
+  return geo;
+}
+const castings = [[3,5],[1,4],[2,6],[4,1],[2,3],[1,5],[3,4],[2,4]].map(pair=>casting(...pair));
+const shadeMap=paint(128,128,g=>{
+  const gradient=g.createRadialGradient(64,64,0,64,64,64);
+  gradient.addColorStop(0,"#180e08"); gradient.addColorStop(.52,"#231710aa");
+  gradient.addColorStop(1,"#23171000"); g.fillStyle=gradient; g.fillRect(0,0,128,128);
+});
+function occlusion(x,z,w,d,alpha) {
+  const m=mesh(new THREE.PlaneGeometry(w,d),new THREE.MeshBasicMaterial({
+    map:shadeMap,transparent:true,opacity:alpha,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2
+  }),false);
+  m.rotation.x=-Math.PI/2; m.position.set(x,.00006,z);
+  return m;
+}
+chain.forEach((s,i)=>{
+  s.incoming=new THREE.Vector4(1,0,4,0);
+  s.stone=mesh(castings[i%castings.length],stoneFinish(s.incoming));
+  s.stone.scale.setScalar(s.h);
+  s.stone.position.x=s.x;
+  s.ao=occlusion(s.x,0,.41*s.h,.84*s.h,.78);
+});
+const ballR=.012;
+const ball=mesh(new THREE.SphereGeometry(ballR,48,32),
+  new THREE.MeshStandardMaterial({color:0xe9eff2,metalness:.82,roughness:.16,
+    envMap:scene.environment,envMapIntensity:1.15}));
+const stripe=mesh(new THREE.SphereGeometry(ballR*1.003,48,6,0,TAU,1.40,.34),
+  new THREE.MeshStandardMaterial({color:0xc43011,roughness:.29}));
+const ballShade=occlusion(0,0,.038,.03,.82);
+function poseChain(t) {
+  const dx=t-trigger;
+  const bx=-firstHeight*thickness-ballR + .049*Math.min(0,dx) - .008*(1-Math.exp(-5*Math.max(0,dx)));
+  ball.position.set(bx,ballR,0);
+  stripe.position.copy(ball.position); stripe.rotation.z=-bx/ballR;
+  ballShade.position.x=bx;
+  let b=0;
+  for (let i=count-1;i>=0;i--) {
+    const s=chain[i], free=hitAngle*(Math.max(0,(t-s.start)/s.step))**2;
+    const T=growth*thickness, clearance=stride*Math.cos(b)-T;
+    // Once the neighbour is almost flat, support passes from our tip
+    // on its broad face to its raised back heel on our broad face.
+    const limit=i===count-1 ? Math.PI/2 : clearance>=0 ?
+      b+Math.asin(clearance) : Math.atan2(stride-T*Math.cos(b),T*Math.sin(b));
+    const nextAngle=b;
+    b=Math.min(free,limit);
+    s.stone.rotation.z=-b;
+    if(i<count-1) {
+      const delta=b-nextAngle;
+      chain[i+1].incoming.set(Math.cos(delta),Math.sin(delta),
+        (stride*Math.cos(b)+thickness/2)/growth,(stride*Math.sin(b)-.5)/growth);
+    }
+    const flat=smoothstep(1.27,Math.PI/2,b);
+    s.ao.position.x=s.x+s.h*lerp(-.058,.50,flat);
+    s.ao.scale.x=1+flat*3.2;
+  }
+}
+
+// A fixed sun and a sky that follows the horizon through every lens change.
+const cloudMap=paint(512,512,(g,w,h)=>{
+  const img=g.createImageData(w,h);
+  for (let y=0;y<h;y++) for (let x=0;x<w;x++) {
+    let v=0;
+    for (let f=1;f<=32;f*=2) v+=noise2D(x*f/83,y*f/83,88)/f**.82;
+    const a=clamp(138+v*76,0,255);
+    img.data.set([a,a,a,255],(y*w+x)*4);
+  }
+  g.putImageData(img,0,0);
+});
+cloudMap.wrapS=cloudMap.wrapT=THREE.MirroredRepeatWrapping;
+const sky=mesh(new THREE.SphereGeometry(940,48,24),new THREE.ShaderMaterial({
+  side:THREE.BackSide,depthWrite:false,uniforms:{clouds:{value:cloudMap}},
+  vertexShader:`varying vec3 ray;
+  void main(){ray=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+  fragmentShader:`varying vec3 ray; uniform sampler2D clouds;
+  void main(){
+    vec3 d=normalize(ray);
+    float h=max(d.y,0.);
+    vec3 c=mix(vec3(.91,.91,.935),vec3(.48,.70,.89),1.-exp(-h*5.4));
+    c=mix(c,vec3(.19,.395,.66),smoothstep(.14,.92,h));
+    vec2 uv=d.xz*vec2(.37,.80)/(.18+h);
+    float vapor=texture2D(clouds,uv+.39).r*.72+texture2D(clouds,uv*2.6).r*.28;
+    c+=.116*smoothstep(.21,.69,vapor)*smoothstep(.02,.21,h);
+    c+=.08*pow(max(dot(d,normalize(vec3(.48,.70,1.))),0.),8.);
+    gl_FragColor=vec4(c,1.);
+  }`
+}),false);
+sky.renderOrder=-100;
+
+// Three spatial frequencies keep the grass legible from five cm to a hundred m.
+const turf=paint(1024,1024,(g,w,h)=>{
+  const rng=createRng(375),img=g.createImageData(w,h);
+  for(let y=0;y<h;y++) for(let x=0;x<w;x++){
+    const dry=.5+.5*noise2D(x/49,y/49,369);
+    const v=31*noise2D(x/6,y/6,449)+75*(rng()-.5);
+    img.data.set([109+53*dry+v,117+15*dry+v,58+18*dry+v*.75,255],4*(w*y+x));
+  }
+  g.putImageData(img,0,0);
+  const blades=["#513b29","#735529","#cdaf64","#969733","#d3c388","#596627","#706a37"];
+  g.globalAlpha=.58;
+  for(let i=0;i<145000;i++) {
+    const x=rng()*w,y=rng()*h;
+    g.strokeStyle=blades[Math.floor(rng()*blades.length)];
+    g.lineWidth=.4+1.2*rng();
+    g.beginPath(); g.moveTo(x,y); g.lineTo(x+10*(rng()-.44),y+11*(rng()-.5)); g.stroke();
+  }
+});
+turf.wrapS=turf.wrapT=THREE.MirroredRepeatWrapping;
+turf.repeat.setScalar(2400/.79); turf.anisotropy=8;
+const grass=new THREE.MeshStandardMaterial({map:turf,bumpMap:turf,bumpScale:.08,roughness:1});
+grass.onBeforeCompile=shader=>{
+  shader.fragmentShader=shader.fragmentShader.replace("#include <map_fragment>",`
+    // Rotate the middle scale to break up repeated patches in the aerial.
+    vec2 fieldUV=vMapUv-vec2(1200./.79);
+    vec3 blade=texture2D(map,vMapUv).rgb;
+    vec3 clump=texture2D(map,mat2(.061,.047,-.047,.061)*fieldUV+.24).rgb;
+    vec3 field=texture2D(map,fieldUV*.01035+.73).rgb;
+    float wear=texture2D(map,fieldUV*.00374+.14).r;
+    float stripe=sin(fieldUV.y*.55+fieldUV.x*.095);
+    vec3 hue=mix(vec3(.62,.93,.76),vec3(1.19,.89,1.01),smoothstep(.11,.37,wear));
+    float verge=smoothstep(2.,18.,abs(fieldUV.y+.14*fieldUV.x)+10.*clump.r);
+    vec3 turfColor=hue*(.69*blade+.46*clump+.39*field);
+    diffuseColor.rgb*=turfColor*(.72+.19*verge+.046*stripe);
+  `);
+};
+const ground=mesh(new THREE.PlaneGeometry(2400,2400,32,32),grass,false);
+ground.rotation.x=-Math.PI/2; ground.receiveShadow=true;
+const rand=createRng(749);
+function sprigs() {
+  const pos=[],colors=[],indices=[],rng=createRng(1904);
+  for (let i=0;i<8900;i++) {
+    const extent=i<4000 ? .38 : 2.6;
+    const x=(rng()-.24)*extent*1.74,z=(rng()-.46)*extent;
+    // Keep the ball's run clear. Individual blades curl out of a common tuft.
+    if(Math.abs(z)<.012 && x<.024) continue;
+    const length=(.001+.004*rng())*Math.min(1,.40+Math.abs(z)*5+Math.abs(x));
+    const c=new THREE.Color(rng()<.56?0xa0a450:0xd1b575).multiplyScalar(.73+rng()*.57);
+    for(let j=0;j<3;j++) {
+      const base=pos.length/3, a=rng()*TAU;
+      const h=length*(.51+.6*rng()),w=h*(.04+.05*rng());
+      const dx=Math.sin(a),dz=Math.cos(a), lean=h*(.34+.76*rng());
+      for(const [bend,y,width,shade] of [[0,0,-1,.51],[0,0,1,.54],
+        [.28,.61,-.64,.92],[.28,.61,.64,1.05],[1,1,0,1.46]]) {
+        pos.push(x+lean*bend*dx+w*width*dz,y*h,z+lean*bend*dz-w*width*dx);
+        colors.push(c.r*shade,c.g*shade,c.b*shade);
+      }
+      indices.push(base,base+1,base+2,base+1,base+3,base+2,base+2,base+3,base+4);
+    }
+  }
+  const geo=new THREE.BufferGeometry();
+  geo.setIndex(indices);
+  geo.setAttribute("position",new THREE.Float32BufferAttribute(pos,3));
+  geo.setAttribute("color",new THREE.Float32BufferAttribute(colors,3));
+  geo.computeVertexNormals();
+  const m=mesh(geo,new THREE.MeshLambertMaterial({
+    vertexColors:true,side:THREE.DoubleSide,emissive:0x312711
+  }),false);
+  m.receiveShadow=true;
+  return m;
+}
+const tufts=sprigs();
+
+function instances(geometry, material, parts, shadow=true) {
+  const group=new THREE.InstancedMesh(geometry,material,parts.length), obj=new THREE.Object3D();
+  parts.forEach(([x,y,z,w,h,d,color=0xffffff,turn=0],i)=>{
+    obj.position.set(x,y,z); obj.rotation.y=turn; obj.scale.set(w,h,d);
+    obj.updateMatrix(); group.setMatrixAt(i,obj.matrix);
+    group.setColorAt(i,new THREE.Color(color));
+  });
+  group.castShadow=group.receiveShadow=shadow;
+  scene.add(group);
+  return group;
+}
+const box=new THREE.BoxGeometry(), matte=new THREE.MeshStandardMaterial({roughness:.89});
+const roads=[],towers=[],trim=[],lamps=[];
+const detail=createRng(9075);
+const windows=paint(256,512,(g,w,h)=>{
+  g.fillStyle="#c7c7c6";g.fillRect(0,0,w,h);
+  for(let y=0;y<h;y+=32) {
+    g.fillStyle="#595f68"; g.fillRect(0,y+2,w,26);
+    for(let x=0;x<w;x+=32) {
+      g.fillStyle=["#526b83","#324156","#8895a3","#455466","#343b48"][Math.floor(rand()*5)];
+      g.fillRect(x,y+6,29,19);
+      g.fillStyle="#d4d1c8";g.fillRect(x,y,3,32);
+      if(rand()<.32) g.fillRect(x+4,y+6,24,4+rand()*9);
+    }
+    g.fillStyle="#3d424f";g.fillRect(0,y+2,w,4);
+    g.fillStyle="#faf9f7";g.fillRect(0,y+28,w,3);
+  }
+  for(const x of [0,117,243]) {
+    g.fillStyle="#f7f5ea";g.fillRect(x,0,13,h);
+    g.fillStyle="#757986";g.fillRect(x+12,0,2,h);
+  }
+});
+function district(x,z) {
+  // Keep a strip of open sky above the park. The tallest towers are downtown.
+  const w=13+rand()*15,d=14+rand()*14,h=12+rand()**1.48*lerp(27,70,smoothstep(215,410,x));
+  const tint=[0xfbfbfa,0x90a4bc,0x9c9da9,0xf0c89c,0xe6e8ed][Math.floor(rand()*5)];
+  towers.push([x,h/2,z,w,h,d,tint]);
+  trim.push([x,h+.25,z,w+.8,.68,d+.8,0xd5d3cf],
+    [x+.7,h+1.95,z,w*.52,3.6,d*.49,0xa6a49e],
+    [x-w*.32,h/2,z+d*.501,w*.115,h,.48,0xf5f2e9]);
+  if(rand()<.38) trim.push([x,h+6,z,.37,9,.37,0x464c55]);
+  if(detail()<.6) {
+    // Projecting balconies catch thin stripes of light on selected façades.
+    const floors=Math.round(h/3.25);
+    const dx=(detail()>.5?1:-1)*w*.22;
+    for(let i=2;i<floors;i++) {
+      const y=i*h/floors;
+      trim.push([x+dx,y,z+d/2+.63,w*.35,.31,1.6,0xe3ded5],
+        [x+dx,y+.56,z+d/2+1.37,w*.35,.81,.13,0x6b7e8d]);
+    }
+  } else {
+    trim.push([x-w*.51,h*.5,z+d*.17,.62,h,d*.22,0x515e6f],
+      [x,h+4.31,z,w*.56,.32,d*.54,0xe9e5dc]);
+  }
+}
+for (let i=0;i<3;i++) {
+  for (let j=-9;j<=10;j++) {
+    if(rand()>.18 && j%6!==2) district(j*44+rand()*5,[-210,-272,-327][i]-rand()*3);
+  }
+  for(let j=-2;j<5;j++) if(rand()>.21) district(499+i*49,j*48+rand()*10);
+}
+for (const z of [-138,-177,-247,-298]) {
+  roads.push([106,.035,z,1000,.07,13,0x66676a],[106,.07,z+6,1000,.12,1.6,0xb6b3a8]);
+  for(let i=-27;i<43;i++) roads.push([i*14,.085,z,6,.025,.22,0xf6efd9]);
+}
+for(let i=-8;i<10;i++) roads.push([i*44+23,.05,-258,8,.08,238,0x61656a]);
+roads.push([474,.035,-52,13,.07,420,0x6c6a69],[467,.07,-52,1.7,.12,420,0xc2bbac]);
+for(let i=-18;i<11;i++) roads.push([474,.085,i*14,.22,.025,6,0xf6efd9]);
+for(let i=-12;i<22;i++) {
+  const x=i*22;
+  lamps.push([x,5.5,-114,.17,11,.17,0x797974],[x,11,-114,2.6,.28,.54,0xcacbc6]);
+}
+// A constant storey height keeps the tower windows useful as a scale cue.
+const facade=new THREE.MeshStandardMaterial({map:windows,roughness:.43});
+facade.onBeforeCompile=shader=>{
+  shader.vertexShader=shader.vertexShader.replace("#include <uv_vertex>",`
+    #include <uv_vertex>
+    float floors=floor(length(instanceMatrix[1].xyz)/3.25+.5);
+    vMapUv.y*=floors/16.;
+  `);
+};
+instances(box,facade,towers);
+instances(box,matte,trim);
+instances(box,matte,roads,false);
+instances(box,matte,lamps);
+
+// Branches and irregular clusters of sunlit leaves break up the park edge.
+function treeMap() {
+  return paint(384,448,g=>{
+    g.fillStyle="#443324";g.fillRect(181,158,18,290);
+    for (let i=0;i<17;i++) {
+      const x=68+rand()*240,y=110+rand()*140;
+      g.lineWidth=3+rand()*6;g.strokeStyle="#3b3023";
+      g.beginPath();g.moveTo(190,390-rand()*65);g.lineTo(x,y);g.stroke();
+    }
+    for(let i=0;i<260;i++){
+      const a=rand()*TAU,r=Math.sqrt(rand());
+      const x=192+146*r*Math.cos(a),y=185+131*r*Math.sin(a);
+      const shade=.62+.48*rand()+.39*(x-y)/180;
+      for(let j=0;j<90;j++){
+        const b=rand()*TAU,d=Math.sqrt(rand())*33;
+        const v=shade*(.5+rand()*.65-.36*Math.sin(b));
+        g.fillStyle='rgb('+[55*v,68*v,37*v].join(',')+')';
+        g.beginPath(); g.arc(x+d*Math.cos(b),y+d*Math.sin(b),1+rand()*6,0,TAU);g.fill();
+      }
+    }
+  });
+}
+for(let variant=0;variant<3;variant++) {
+  const trees=[];
+  for(let j=0;j<145;j++){
+    const far=j>87, h=6+rand()*10, x=far ? 404+rand()*48 : rand()*849-405;
+    const z=far ? rand()*293-159 : (j%2 ? -118 : -151)-rand()*10;
+    trees.push([x,h*.5,z,h*(.76+rand()*.53),h,1,rand()<.33?0xc0c79a:0xffffff,-.24-rand()*.85]);
+  }
+  instances(new THREE.PlaneGeometry(),new THREE.MeshBasicMaterial({
+    map:treeMap(),alphaTest:.40,alphaToCoverage:true,side:THREE.DoubleSide
+  }),trees);
+}
+
+// A phone held at chest level gives the long field shot a human scale.
+// The alpha-tested profile also casts a directional shadow onto the lawn.
+const spectator=paint(400,960,g=>{
+  const gradient=(a,b,c,d,stops)=>{
+    const m=g.createLinearGradient(a,b,c,d);
+    stops.forEach((color,i)=>m.addColorStop(i/(stops.length-1),color));
+    return m;
+  };
+  function fill(d,style) {g.fillStyle=style;g.fill(new Path2D(d));}
+  const skin=gradient(130,0,276,0,["#5c3428","#995841","#d99368","#f3b68b"]);
+  const tee=gradient(72,0,228,0,["#0c1019","#20212a","#34333a","#141820","#313033"]);
+  const denim=gradient(78,0,248,0,["#191f2a","#42485a","#242934","#525260"]);
+  fill("M170 565L224 566 221 691Q217 737 229 778L233 898 198 910 185 810Q166 749 170 701Z","#804636");
+  fill("M99 561L165 558 157 681Q160 699 151 727L136 815 135 893 99 899 100 810Q86 757 102 697Z",skin);
+  fill("M198 885L233 882Q248 899 277 901L289 921 195 922Z","#21232b");
+  fill("M97 882Q114 896 135 882L161 899 198 909 202 932 96 930Q88 917 97 882","#191a23");
+  fill("M96 922L202 924 202 933 96 934ZM193 915L288 914 288 922 198 923","#b7a997");
+  fill("M78 452L218 442 230 522 241 646 165 657 160 599 152 666 82 657 86 586 71 514Z",denim);
+  fill("M85 539L153 517 103 546 142 548 91 557ZM190 552L225 614 197 579","#1e2029");
+  fill("M176 475L184 479 220 640 215 642ZM81 641L151 652 151 657 81 648Z","#696870");
+  fill("M104 659L150 667 143 700 102 688ZM169 657L223 651 221 678 172 690Z","#462924");
+  fill("M139 712L151 702 140 786 132 822 130 874 122 870Z","#b87958");
+  fill("M189 274L231 283 252 359 299 331 308 354Q266 400 236 399L201 358Z",skin);
+  fill("M125 194L142 131 213 142 197 208Z",skin);
+  // Tip the profile toward the handset around the base of the neck.
+  g.save();
+  g.translate(164,151); g.rotate(.40); g.translate(-164,-151);
+  fill("M151 60Q190 16 238 62L250 95 246 109 259 130 247 135 239 163Q230 181 200 167L151 136Z",skin);
+  fill("M138 148Q106 121 122 64Q132 29 171 31Q195 11 225 35L246 45 254 66 236 80 212 74 204 112 189 113 186 138 162 131 155 153Z","#201819");
+  fill("M198 128Q215 145 247 139L239 166Q228 193 197 164L180 133 190 115Z","#352221");
+  fill("M209 106L240 102 242 109 223 111Z","#281b1b");
+  fill("M179 116Q175 90 193 98Q205 112 193 124L186 120Z","#b87555");
+  fill("M222 114L237 115 230 119 226 119ZM243 132L252 129 248 134Z","#4c2a20");
+  fill("M135 57Q165 12 210 35L225 33 249 51 253 66 230 56 220 62 203 48 175 45Z","#463430");
+  fill("M244 84L250 99 245 108 259 130 250 126 241 109Z","#f2b486");
+  g.restore();
+  fill("M129 170Q158 182 195 185L228 230 251 297 217 313 220 381 231 461Q162 487 76 459L85 406Q55 295 72 222Q83 188 129 170Z",tee);
+  fill("M84 410L185 426 89 430 157 445 80 442ZM99 337L124 368 196 357 108 380","#161720");
+  fill("M294 362L323 287 344 291 315 368Z","#17212b");
+  fill("M320 295L326 290 302 351 296 347Z","#9dbfd5");
+  fill("M119 292L170 277 196 361Q225 365 272 344L293 324 307 330 299 343 321 339 316 359 282 371Q203 416 170 401Q141 385 119 292Z",skin);
+  fill("M103 227Q138 178 169 232L190 305 118 330Z",tee);
+  fill("M176 376Q216 382 266 356L278 352 257 364 208 385Z","#e0a37c");
+  fill("M257 350L269 345 281 372 268 379ZM117 320L186 298 187 302 118 325Z","#181d23");
+  fill("M291 354L320 344 318 348ZM294 361L319 351 317 355Z","#9e6045");
+  fill("M133 172Q183 197 195 185L220 223 202 211 187 196 169 193Z","#5c5552");
+  fill("M107 218Q155 183 173 250L150 218 124 212Z","#494546");
+  fill("M224 230L251 295 243 298 222 241ZM214 327L220 371 215 366Z","#887a68");
+});
+spectator.wrapS=spectator.wrapT=THREE.ClampToEdgeWrapping;
+const observer=mesh(new THREE.PlaneGeometry(.8,1.92),
+  new THREE.MeshBasicMaterial({map:spectator,alphaTest:.45,alphaToCoverage:true,side:THREE.DoubleSide,toneMapped:false}));
+observer.rotation.y=-.33;
+observer.position.set(-1.18,.908,.45);
+occlusion(-1.23,.46,.73,.42,.8);
+
+// Dirt boils out along the perimeter on the downbeat, then drifts downwind.
+const haze=paint(128,128,(g,w,h)=>{
+  const img=g.createImageData(w,h);
+  for(let y=0;y<h;y++) for(let x=0;x<w;x++) {
+    const cloud=.78+.49*noise2D(x/26,y/26,37)+.27*noise2D(x/11,y/11,26)+.13*noise2D(x/4,y/4,92);
+    const falloff=1-smoothstep(0,63,Math.hypot(x-64,y-64));
+    img.data.set([239,218,183,255*cloud*falloff**1.6],4*(y*w+x));
+  }
+  g.putImageData(img,0,0);
+});
+function wisp() {
+  const sprite=new THREE.Sprite(new THREE.SpriteMaterial({
+    map:haze,transparent:true,depthWrite:false,rotation:rand()*TAU
+  }));
+  scene.add(sprite);
+  return sprite;
+}
+const plumes=Array.from({length:96},(_,i)=>{
+  const front=i%3===0,sign=i%2 ? 1 : -1;
+  return {sprite:wisp(), x:front ? 1 : .12+.86*rand(), z:front ? (rand()-.5)*.49 : sign*.24,
+    dx:front ? .18+rand()*.32 : .11*rand(), dz:front ? .14*(rand()-.5):sign*(.08+rand()*.26),
+    lift:.037+.11*rand(),delay:rand()*.14,size:.11+.21*rand()};
+});
+const chalkDust=Array.from({length:12},(_,i)=>({
+  sprite:wisp(), side:i%2?1:-1, speed:.06+.18*rand(), rise:.04+.13*rand(), size:.055+.11*rand()
+}));
+function impact(t) {
+  // A short puff at each end of the contact line. The previous stone is
+  // narrower, so dust originates inside the width of the receiving face.
+  const i=chain.findLastIndex(s=>s.start<=t);
+  const struck=chain[Math.max(1,i)], h=struck.h/growth;
+  const age=i<1 ? 1 : clamp((t-struck.start)/(.74*struck.step));
+  for(const {sprite,side,speed,rise,size} of chalkDust) {
+    sprite.visible=age>0 && age<1;
+    sprite.position.set(struck.x-thickness*struck.h-h*speed*age,
+      h*(Math.cos(hitAngle)+age*rise-.12*age**2),side*h*(.23+speed*age));
+    sprite.scale.setScalar(h*size*(.24+Math.sqrt(age)));
+    sprite.material.opacity=.37*smoothstep(0,.12,age)*(1-age)**2;
+  }
+  for(const {sprite,x,z,dx,dz,lift,delay,size} of plumes) {
+    const p=clamp((t-landing-delay)/1.85), spread=Math.sqrt(p);
+    sprite.visible=p>0 && p<1;
+    sprite.position.set(last.x+last.h*(x+dx*spread),last.h*lift*(spread+.37*p),last.h*(z+dz*spread));
+    sprite.scale.setScalar(last.h*size*(.39+spread));
+    sprite.material.opacity=.61*smoothstep(0,.06,p)*(1-p)**1.45;
+  }
+}
+
+function wave(t) {
+  const i=chain.findLastIndex(s=>t>=s.start);
+  if(i<0) return 0;
+  const phase=(t-chain[i].start)/chain[i].step;
+  // Ease into the first tracking move at the instant the ball stops.
+  return Math.min(count-1,i+(i===0 ? phase*phase*(2-phase) : phase));
+}
+const target=vec(),eye=vec();
+function track(t) {
+  const {index,progress:u}=resolveScene(t,shots), p=st.isPortrait;
+  const front=wave(t), h=heightAt(front), x=positionAt(front);
+  let fov=40, span=h*4, focus=x;
+  if (index===0) {
+    // Track a rolling steel ball into a line of increasingly tall faces.
+    const lead=lerp(p?-.54:-.51,p?-.07:.20,smoothstep(.21,1.52,t));
+    target.set(x+h*lead,.46*h,0);
+    // Leave clean sky behind the opening measurement as the skyline passes.
+    eye.set(p?-2.06-.09*u:-1.06-u*.52,p ? .32-.28*u : .155-.115*u,p?1.34:1.83-.09*u);
+    eye.multiplyScalar(h);
+    fov=p?55:40;
+  } else if (index===1) {
+    // Boom up over the line to expose the overlapping chain behind the hit.
+    target.set(x+(p ? .015 : .14)*h,.41*h,0);
+    eye.set(p?-2.32+.51*u:-1.52+u*.66,.85+u*1.44,p?1.54:1.91).multiplyScalar(h);
+    fov=p?49:37;
+  } else if (index===2) {
+    // Hold the origin of the chain at frame left before picking up speed.
+    const pull=smoothstep(7.98,11.43,t);
+    const scale=1+.19*u+pull*1.62;
+    focus=(p?1.91:2.52)+u*.55+pull*15;
+    target.set(focus,(p?1.05:1.28)*scale,0);
+    eye.set(p?-7.99+pull*1.78:-4.10+pull*2.48, (p?1.9:1.23)-.80*u,
+      p?5.31+.65*pull:8.89-u*.76).multiplyScalar(scale);
+    span=scale*13;
+    fov=p?56:35;
+  } else if (index===3) {
+    // A low pass looking directly into the shadow side of the pips.
+    const lift=smoothstep(.19,1,u);
+    target.set(x+(p?-.14:.21)*h,(.52-.06*lift)*h,0);
+    eye.set(p?-2.10+.22*u:-1.51+.53*u,-.41+.68*lift,
+      p?1.08+.34*u:1.32+.49*u).multiplyScalar(h);
+    fov=p?51:43;
+  } else if (index===4) {
+    // Start almost over the spine of the chain, then bank down to the city.
+    target.set(x+(p ? .24 : .32)*h,.34*h,0);
+    eye.set(p?-2.54-.43*u:-1.09-.98*u,3.42-u*1.59,p?1.10+.56*u:2.42-.53*u).multiplyScalar(h);
+    span=h*5.3;
+    fov=p?47:38;
+  } else {
+    // The last view changes from a skyline profile to a crane over the impact.
+    const travel=smoothstep(18.1,landing,t);
+    const fall=smoothstep(last.start,landing,t);
+    const crane=smoothstep(last.start-.42,23.83,t);
+    const release=smoothstep(landing-.33,24.32,t);
+    focus=lerp(last.x-(p?74:66),last.x+3,travel)+(p?40:31)*fall-10*release;
+    target.set(focus,lerp(47,14,smoothstep(21.24,landing+.12,t)),0);
+    eye.set(p?-209+26*crane-11*release:-117+63*crane-32*release,
+      lerp(-17,p?159:112,crane)+50*release,p?102-27*crane:166-24*crane+12*release);
+    fov=p?44:40;
+    span=226;
+  }
+  const elapsed=t-chain[Math.floor(front)].start;
+  const tap=elapsed>0 ? Math.sin(52*elapsed)*Math.exp(-13*elapsed) : 0;
+  const shock=Math.max(0,t-landing);
+  const kick=Math.sin(39*shock)*Math.exp(-5.9*shock);
+  camera.position.copy(target).add(eye);
+  // Move the point of aim as well as the body so the hit reads at screen centre.
+  target.y-=1.48*kick+.007*h*tap;
+  camera.position.y+=.82*kick;
+  camera.lookAt(target); camera.rotateZ(.005*kick+.0012*tap);
+  camera.fov=fov; camera.near=Math.max(.001,h*.015);camera.far=1600;
+  camera.aspect=st.W/st.H;
+  camera.updateProjectionMatrix();
+  sky.position.copy(camera.position);
+  tufts.visible=index<3;
+  sun.target.position.set(focus,0,0);
+  sun.position.copy(sun.target.position).addScaledVector(light,span*2.6);
+  const sc=sun.shadow.camera;
+  sc.left=sc.bottom=-span; sc.right=sc.top=span;
+  sc.near=span*.02;sc.far=span*6;sc.updateProjectionMatrix();
+  sun.shadow.normalBias=.00043*span;
+}
+
+function scaleMark(t) {
+  const marks=[[0,2.25,"5 cm"],[3.65,6.48,"×1.30"],[18.36,20.75,Math.round(last.h)+" m"]];
+  for(const [a,b,label] of marks) {
+    if(t<a || t>b) continue;
+    const alpha=smoothstep(a,a+.18,t)*(1-smoothstep(b-.3,b,t));
+    const safe=st.safe, size=st.isPortrait?114:98;
+    st.drawText(label,safe.left+10,safe.top+size+8*(1-alpha),{
+      size,weight:900,family:'"Arial Black","Helvetica Neue",Arial,sans-serif',
+      color:"#fffefa",strokeColor:"#191d22",strokeWidth:5,alpha,role:"scale",
+      shadowColor:"rgba(14,20,29,.55)",shadowBlur:12,maxWidth:safe.w*.6
+    });
+  }
+}
+
+st.start(t=>{
+  poseChain(t);
+  impact(t);
+  track(t);
+  if(canvas.width!==st.W || canvas.height!==st.H) renderer.setSize(st.W,st.H,false);
+  renderer.render(scene,camera);
+  const g=st.ctx;
+  g.drawImage(canvas,0,0);
+  const vignette=g.createRadialGradient(st.W*.5,st.H*.47,st.H*.24,st.W*.5,st.H*.47,Math.hypot(st.W,st.H)*.56);
+  vignette.addColorStop(0,"rgba(42,30,22,0)"); vignette.addColorStop(1,"rgba(32,22,19,.17)");
+  g.fillStyle=vignette; g.fillRect(0,0,st.W,st.H);
+  scaleMark(t);
+});
+</script>
+</body>
+</html>

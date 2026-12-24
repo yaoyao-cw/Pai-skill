@@ -1,0 +1,69 @@
+{
+  "id": "domino-chain-3d",
+  "station": "07-courses-books",
+  "stationTitleEn": "Mindset, Psychology & Books",
+  "stationTitleZh": "认知心理、自律觉醒与拆书",
+  "order": 118,
+  "titleEn": "Exponential Domino Chain",
+  "titleZh": "三维多米诺复利连锁",
+  "taglineEn": "A steel ball tips a five-centimetre domino. The thirtieth towers over the park at 101 metres.",
+  "taglineZh": "钢珠撞倒五厘米高的第一块骨牌，连锁反应一路传到公园里高达一百零一米的第三十块。",
+  "palette": [
+    "#D9DEDA",
+    "#596976",
+    "#EFD9AC",
+    "#908547",
+    "#91BEED",
+    "#22282D"
+  ],
+  "bgm": "minimal_pad",
+  "bestForEn": [
+    "Compounding habits, strategy & leverage essays",
+    "Startup flywheel, growth & viral loop explainers",
+    "Financial compounding & systemic risk stories"
+  ],
+  "bestForZh": [
+    "复利效应、微小习惯与认知杠杆深度内容",
+    "商业飞轮、增长裂变与指数级放大拆解",
+    "金融连锁反应、系统性传导与战略科普"
+  ],
+  "demoTitleEn": "The Thirtieth Domino",
+  "demoTitleZh": "第三十块骨牌有多高？",
+  "duration": 24,
+  "fps": 30,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "benchmarkChannel": {
+    "name": "Domino effect simulation Dude",
+    "handle": "@Dominoeffectsimulation",
+    "url": "https://www.youtube.com/@Dominoeffectsimulation",
+    "subscribers": 1860000,
+    "subscribersDisplay": "1.86M",
+    "referenceVideo": "https://www.youtube.com/watch?v=5uHUVyy3rNw",
+    "referenceTitle": "Domino Effect - The largest domino simulation on Real Footage V4"
+  },
+  "darkHorses": [
+    {
+      "name": "Idan David Animations",
+      "handle": "@IdanDavidAnimations",
+      "subscribers": 1770000,
+      "subscriber_source": "yt-dlp channel/videos or ytsearch metadata",
+      "recent_hit_title": "Domino Effect V10 The largest domino simulation on Real Footage",
+      "recent_hit_url": "https://www.youtube.com/watch?v=JxAMNzlUFFE",
+      "views": 116803155,
+      "why_code_can_replicate": "Physics-driven domino sims—rigid-body chains and camera rides are Three.js/cannon staples",
+      "faceless": true,
+      "checked_at": "2026-12-12T16:10:00+08:00"
+    }
+  ],
+  "tech": [
+    "Three.js ACES filmic daylight and PCF soft shadows",
+    "Bevelled stone with recessed pips and centre bars",
+    "Analytic edge pivots and moving contact constraints",
+    "Seeded grass, treeline and instanced city blocks"
+  ],
+  "featured": true,
+  "featuredRank": 2
+}

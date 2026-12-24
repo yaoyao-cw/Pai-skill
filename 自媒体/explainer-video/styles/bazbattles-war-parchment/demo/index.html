@@ -1,0 +1,774 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Battle of the Drava</title>
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import { CatmullRomCurve3, Vector3 } from "three";
+import { ExplainerStage } from "/core/runtime/stage.js";
+import { clamp, createRng, lerp, noise2D, smoothstep as ease, TAU } from "/core/runtime/motion.js";
+import { resolveScene } from "/core/runtime/cinema.js";
+
+const shots = [
+  // Camera endpoints in atlas coordinates. Each cut has a separate tall composition.
+  { start:0, end:4.6, title:"The northern frontier",
+    wide:[744,564,.755, 870,499,.795], tall:[969,753,1.09, 1080,620,1.17] },
+  { start:4.6, end:9.4, title:"Caecina",
+    wide:[1550,956,.827, 1510,962,.895], tall:[1320,990,.94, 1440,928,1.06] },
+  { start:9.4, end:14.2, title:"The two standards",
+    wide:[1500,940,.89, 1480,777,1.35], tall:[1420,812,1.22, 1480,749,1.45] },
+  { start:14.2, end:19.4, title:"The Battle of the Drava",
+    wide:[1518,750,1.88, 1472,731,2.21], tall:[1500,754,2.12, 1470,720,2.39] },
+  { start:19.4, end:24, title:"The river line",
+    wide:[1465,775,1.41, 925,1065,.79], tall:[1470,774,1.5, 1350,890,1.08] }
+];
+const stage = new ExplainerStage({
+  id:"bazbattles-war-parchment", title:"The Battle of the Drava",
+  duration:24, fps:30, bg:"#030202", chapters:shots,
+  events:[
+    {t:.48,sfx:"whoosh",gain:.56}, {t:1.42,sfx:"marker",gain:.59},
+    {t:4.6,sfx:"paper_flip",gain:.58}, {t:6.3,sfx:"stamp",gain:.52},
+    {t:9.4,sfx:"stamp",gain:.68}, {t:11.1,sfx:"marker",gain:.64},
+    {t:14.2,sfx:"sub_drop",gain:.68}, {t:16.48,sfx:"stamp",gain:.74},
+    {t:19.4,sfx:"whoosh",gain:.6}, {t:21.8,sfx:"chime",gain:.32}
+  ]
+});
+stage.meta.bgm = "docu_drone";
+const ink = "#1b0d09", ivory = "#fffcd7", gold = "#f6d794";
+const red = ["#270407","#6c101a","#af3038","#e6987b"];
+const green = ["#061508","#184424","#39763a","#b1cc82"];
+const olive = ["#201d08","#504d19","#89813c","#ece49b"];
+const {sin,cos,PI} = Math;
+function surface(w,h) {
+  const canvas = document.createElement("canvas");
+  canvas.width=w; canvas.height=h;
+  return canvas.getContext("2d");
+}
+function paint(c,path,fill,stroke,width=1) {
+  const p = typeof path==="string" ? new Path2D(path) : path;
+  if(fill){ c.fillStyle=fill; c.fill(p); }
+  if(stroke){ c.lineWidth=width; c.strokeStyle=stroke; c.stroke(p); }
+}
+function gradient(c,x,y,u,v,...stops) {
+  const g=c.createLinearGradient(x,y,u,v);
+  stops.forEach((s,i)=>g.addColorStop(i/(stops.length-1),s));
+  return g;
+}
+function oval(c,x,y,w,h,fill,stroke,width) {
+  const p=new Path2D();
+  p.ellipse(x,y,w,h,0,0,TAU);
+  paint(c,p,fill,stroke,width);
+}
+function shadow(c,blur=9,y=5) {
+  c.shadowColor="#090000ec"; c.shadowBlur=blur; c.shadowOffsetY=y;
+}
+function spline(points) {
+  return new CatmullRomCurve3(points.map(([x,y])=>new Vector3(x,y,0)));
+}
+// Midpoint displacement keeps the coast, the painted frontier and the ink keyline in register.
+function etch(points,seed,rough=.17) {
+  const r=createRng(seed), p=new Path2D();
+  p.moveTo(...points[0]);
+  function split([x,y],[u,v]) {
+    const d=Math.hypot(u-x,v-y);
+    if(d<3){p.lineTo(u,v);return;}
+    const s=(r()-.5)*rough*Math.min(d,70);
+    const m=[(x+u)/2+(y-v)*s/d,(y+v)/2+(u-x)*s/d];
+    split([x,y],m); split(m,[u,v]);
+  }
+  for(let i=1;i<points.length;i++) split(points[i-1],points[i]);
+  return p;
+}
+const drava=[[814,638],[922,655],[1034,629],[1122,643],[1210,682],[1280,677],
+  [1344,709],[1393,701],[1440,717],[1483,717],[1512,735],[1574,730],[1624,748],[1680,737],[1735,766]];
+const frontier=[[-650,72],[-528,35],[-305,-43],[-96,-17],[117,-73],[201,-46],[244,96],
+  [331,176],[348,236],[307,344],[372,378],[481,325],[548,343],
+  [658,322],[770,379],[874,368],[949,412],[988,402],[1076,454],[1170,435],
+  [1248,481],[1302,472],[1363,508],[1440,469],[1504,403],[1586,417],[1611,461],
+  [1677,472],[1662,556],[1709,620],[1689,692],[1735,766],[1746,805],[1840,814],
+  [1880,856],[1971,833],[1993,878],[2150,921],[2225,887],[2300,902],[2368,861],[2497,875],[2810,798],[3000,705]];
+const adriatic=[[760,823],[804,799],[848,801],[866,815],[843,840],[849,876],[867,906],
+  [900,871],[902,844],[933,891],[933,928],[998,973],[980,979],[1034,1013],
+  [1093,1040],[1140,1068],[1165,1109],[1227,1126],[1250,1173],[1324,1224],
+  [1352,1321],[1381,1363],[1348,1436],[1428,1497],[1466,1488],[1519,1545],[1573,1680],
+  [1531,1694],[1586,1775],[1660,2060],[754,2060],[907,1742],[936,1700],
+  [1005,1673],[1018,1612],[1068,1584],[1066,1542],[1035,1501],[1019,1440],
+  [1095,1449],[1160,1515],[1186,1471],[1148,1418],[1057,1376],[987,1324],
+  [1012,1302],[977,1289],[910,1288],[854,1231],[833,1157],[784,1103],
+  [738,1073],[700,1013],[702,958],[739,935],[722,898],[736,876],[731,849],[760,823]];
+const westSea=[[-650,1164],[-437,1192],[-328,1170],[-123,1090],[-5,1073],[112,1096],[191,1043],[301,1017],[336,1042],[395,1037],[418,1073],
+  [431,1133],[481,1194],[526,1222],[566,1294],[609,1306],[719,1402],[793,1418],
+  [846,1464],[891,1524],[898,1600],[868,1691],[823,1742],[805,2060],[-650,2060]];
+const bleedX=620,bleedY=370;
+function atlas(){
+  const W=3550,H=2400,c=surface(W,H),r=createRng(815);
+  c.fillStyle="#181509"; c.fillRect(0,0,W,H);
+  c.translate(bleedX,bleedY);
+  const empire=etch([...frontier,[3000,2050],[-650,2050]],7,.365);
+  // Narrow, weathered silver ink. Lighter on the inside edge of the frontier.
+  paint(c,empire,"#68191d","#120a06",9);
+  paint(c,empire,null,"#877468",4.1);
+  paint(c,empire,null,"#d3c6ac",1.65);
+  function sea(points,seed) {
+    const coast=etch(points,seed,.29);
+    c.save();shadow(c,21,2);
+    paint(c,coast,"#485d59","#321819",3);
+    c.restore();
+    c.save();c.clip(coast);
+    paint(c,coast,null,"#8faa8722",31);
+    paint(c,coast,null,"#96bb9f2b",11);
+    paint(c,coast,null,"#999878",1.7);
+    c.restore();
+  }
+  sea(adriatic,591); sea(westSea,53);
+  sea([[-650,-99],[-153,-266],[-83,-149],[-208,-8],[-343,43],[-447,184],[-650,264]],881);
+  sea([[1531,2060],[1576,1756],[1520,1693],[1618,1550],[1702,1505],[1763,1410],
+    [1845,1448],[1930,1438],[1916,1377],[2041,1402],[2098,1366],[2213,1379],[2360,1581],[2448,2060]],286);
+  sea([[3005,1020],[2600,1000],[2460,1080],[2377,1152],[2356,1245],
+    [2303,1288],[2246,1363],[2370,1391],[2533,1318],[2668,1386],[3005,1370]],659);
+  for(let i=0;i<65;i++){
+    const u=r(),x=873+u*355-(r()*62),y=906+u*272+r()*27;
+    c.save();c.translate(x,y);c.rotate(r()*.75+.28);
+    const a=3+r()*19;
+    paint(c,etch([[-a,0],[-a*.6,-4],[3,-3],[a,2],[2,4],[-a,0]],i,.39),"#661c24","#311312",1.8);
+    c.restore();
+  }
+  // A height mask localises the snow and broken ridges to the Alps and the Dinaric arc.
+  const ranges=surface(W,H); ranges.translate(bleedX,bleedY);
+  function ridge(chain,radius,strength) {
+    const line=spline(chain);
+    for(const {x,y} of line.getSpacedPoints(115)){
+      const a=radius*(.8+.22*sin(x*.033)+.19*cos(y*.071));
+      const g=ranges.createRadialGradient(x,y,0,x,y,a);
+      g.addColorStop(0,"rgba(255,255,255,"+strength+")");
+      g.addColorStop(1,"#ffffff00");
+      ranges.fillStyle=g;ranges.fillRect(x-a,y-a,2*a,2*a);
+    }
+  }
+  ridge([[215,970],[226,827],[411,691],[568,644],[783,610],[918,647]],88,.17);
+  ridge([[790,670],[1005,807],[1152,913],[1288,1096],[1490,1345]],80,.076);
+  ridge([[395,991],[630,1115],[778,1346],[935,1502]],68,.043);
+  ridge([[1768,940],[1929,1015],[2182,1034],[2265,1094]],64,.064);
+  ridge([[1560,217],[1790,317],[1900,605],[2190,667]],97,.12);
+  // Precompute the engraving once. The same fibres stay under every unit through all cuts.
+  const mask=ranges.getImageData(0,0,W,H).data, image=c.getImageData(0,0,W,H), d=image.data;
+  // Fold several scales of ridged noise over one another. The light comes from NW.
+  // Fade unmapped territory to black, leaving a narrow strip of relief by the border.
+  const height=new Float32Array(W*H), distance=new Uint16Array(W*H);
+  for(let k=W*H-1;k>=0;k--){
+    if(d[k*4]<42)distance[k]=1+Math.min(distance[k+W]??280,distance[k+1]??280);
+  }
+  for(let y=0,k=0;y<H;y++)for(let x=0;x<W;x++,k++){
+    const i=4*k, m=mask[i+3]/255,water=d[i+1]>d[i], outside=d[i]<42;
+    const a=noise2D(x*.006,y*.007,6), b=noise2D(x*.022,y*.027,73);
+    const h=noise2D(x*.07+b*.84,y*.081+a,95), f=noise2D(x*.218,y*.24,38);
+    const tooth=(r()+r()-1),stain=a*18+b*12+h*11+f*13+tooth*34;
+    const z=1-Math.abs(.53*b+.38*h+.22*f);
+    const v=m*(z*z+.08*f+.04*tooth);
+    height[k]=v;
+    const slope=(v-height[k-1]||0)+(v-height[k-W]||0);
+    const chalk=clamp((v-.32)*2);
+    const light=water?4+stain*.49+a*5:stain+clamp(slope*226,-76,95)+chalk*78;
+    if(outside)distance[k]=Math.min(distance[k],1+(distance[k-1]??280),1+(distance[k-W]??280));
+    const fog=outside?1-ease(0,153,distance[k]+a*24):1;
+    const base=outside ? .49 : 1;
+    d[i]+=light*base;
+    d[i+1]+=(light*.93+chalk*32)*base;
+    d[i+2]+=(light*.87+chalk*29)*base;
+    if(outside){d[i]*=fog; d[i+1]*=fog; d[i+2]*=fog;}
+  }
+  c.putImageData(image,0,0);
+  function river(points,width,seed){
+    const p=etch(points,seed,.26);
+    paint(c,p,null,"#250c0d79",width*1.8+1);
+    paint(c,p,null,"#768379ae",width*1.25);
+    paint(c,p,null,"#3c5551",width);
+  }
+  river([[891,746],[1050,786],[1109,771],[1183,797],[1282,804],[1333,836],[1510,844],[1626,872],[1746,805]],2.3,531);
+  paint(c,etch([[1286,606],[1304,614],[1337,619],[1353,641],[1331,628],[1296,625],[1286,606]],71,.34),"#384b46","#42322a",1.8);
+  // Fine tributaries and a pale waterline bind the close shot to the relief.
+  river([[1235,570],[1241,609],[1223,632],[1237,669],[1230,680]],1.15,891);
+  river([[1612,746],[1597,770],[1603,784],[1592,802],[1566,811],[1560,843]],1.3,827);
+  river([[1344,709],[1352,740],[1338,762],[1349,785],[1338,799]],1.2,684);
+  river([[1004,635],[1031,666],[1051,698],[1088,718]],1.3,726);
+  river(drava,3.7,43);
+  c.save();c.translate(0,1.7);paint(c,etch(drava,43,.26),null,"#a7b6a15e",.7);c.restore();
+  river([[287,874],[408,843],[507,872],[616,868],[732,895]],3,32);
+  // Broken washes of forest, topped with thousands of little engraved firs.
+  const trees=[],wood=surface(1550,1260);wood.translate(-190,80);
+  for(const [cx,cy,rx,ry] of [[1003,543,152,51],[1252,958,182,105],[1295,1106,94,55],
+    [1547,548,94,45],[1607,674,78,52],[1351,775,91,58],[1482,902,84,33],
+    [1412,621,51,32],[1562,817,55,33],[855,445,122,49],[1060,812,102,48],
+    [1156,650,81,56],[1420,1023,89,79],[461,225,114,135],[332,44,103,80]]){
+    for(let i=0;i<rx*ry*.43;i++){
+      const angle=TAU*r(),k=Math.sqrt(r()),x=cx+rx*k*cos(angle),y=cy+ry*k*sin(angle)+.19*(x-cx);
+      const field=noise2D(x*.026,y*.029,784)+.59*noise2D(x*.096,y*.111,177);
+      const index=Math.floor(x+bleedX)+W*Math.floor(y+bleedY);
+      if(field>k*k*.97-.34+r()*.32 && !distance[index] && d[4*index]>d[4*index+1])trees.push([x,y,1.6+r()*5.3]);
+    }
+  }
+  const firs=[];
+  for(let i=0;i<9;i++){
+    const fir=surface(28,34);
+    oval(fir,15,27,12,6,"#15090785");
+    paint(fir,"M11 2 L20 19 17 18 23 29 10 26 1 29 6 17 3 19Z","#1b1a0e");
+    paint(fir,"M11 3 L17 18 14 16 19 25 10 23 4 26 8 16 6 17Z",["#5c5827","#4c5026","#46401f"][i%3]);
+    paint(fir,"M11 4 L12 14 8 14 10 17 5 23Z",["#d2c666","#676624","#a29841","#786832"][i%4]);
+    firs.push(fir.canvas);
+  }
+  for(const [x,y,s] of trees.sort((a,b)=>a[1]-b[1])){
+    wood.drawImage(firs[Math.floor(r()*9)],x-s,y-s*2,s*2,s*2.45);
+  }
+  // Dry brush specks and short fibres break up the large pigment washes.
+  c.resetTransform();
+  for(let i=0;i<244000;i++){
+    const x=r()*W,y=r()*H;
+    if(distance[Math.floor(x)+Math.floor(y)*W]>75)continue;
+    c.fillStyle=r()<.6?"#15080638":"#f4d6ad22";
+    c.fillRect(x,y,.55+r()*2.8,.35+r()*1.6);
+  }
+  return {map:c.canvas,forests:wood.canvas};
+}
+const {map,forests}=atlas();
+
+// Hatch the shadow planes of the carved busts. Local coordinates are in die units.
+function bust(c,name) {
+  const beard=name==="BATO", young=name==="TIBERIUS";
+  const black=beard?"#161504":"#26100a", mid=beard?"#8b884d":"#b37c54";
+  const bone=beard?"#dcd9a4":"#efd39b", white="#fffedd";
+  const draw=(p,f,s,w)=>paint(c,p,f,s,w);
+  const line=(p,s=black,w=1)=>draw(p,null,s,w);
+  c.save(); c.lineJoin="round"; c.lineCap="round";
+  // A broad marble shoulder and a turned neck, with the clavicle left in shadow.
+  draw("M-85 151 Q-79 121 -41 116 L-22 111 -22 69 22 67 25 103 Q28 112 51 116 Q75 120 85 150Z",bone,black,3);
+  draw("M-24 78 L22 74 20 97 -6 126 -15 118Z M23 101 L14 124 5 130Z M-50 117 L-28 108 -18 126 -32 146 -54 145Z",black);
+  draw("M-25 87 L-12 108 3 109 -10 112 -3 124 -23 106Z M-19 122 Q-2 139 26 111 L12 129 0 136Z M31 115 L58 122 39 146 17 140Z",mid);
+  draw("M-85 148 Q-69 116 -41 118 L-54 127 -60 145Z M-41 115 L-26 111 Q-9 144 19 118 L27 96 26 111 Q7 155 -18 137Z M23 122 Q32 106 65 122 L54 123 26 151 14 148 39 124Z M59 126 Q74 122 84 148 H73Z",white);
+  draw("M-67 146 Q-60 125 -47 121 L-58 137 -61 146 M-48 146 Q-46 122 -37 117 L-42 139Z M30 144 L54 120 67 125 56 125 41 144Z M66 129 L82 147 74 146Z",black);
+  line("M-78 145 Q-62 117 -41 119 M-52 143 L-39 121 M-29 115 Q-10 144 13 130 M-17 136 L18 142 M46 124 L26 148 M60 128 L76 150",mid,1.45);
+  for(let j=0;j<9;j++)line("M"+(-33+j*3)+" "+(123+j*1.5)+" l-5 14",bone,.9);
+  for(const [a,f] of [[8,black],[6,bone],[4,mid],[2,white]])oval(c,46,128,a,a,f);
+
+  if(young){
+    // Tiberius in three-quarter view. The short brow turns around a lit Roman nose.
+    draw("M-74 141 Q-60 123 -33 113 L-14 111 Q-38 124 -19 144 L-35 145 -41 132 -54 146Z",white,black,1.6);
+    draw("M-20 98 L-13 118 14 105 27 83 23 100 -4 128 -21 111Z",mid);
+    draw("M-21 99 L-16 106 7 104 -13 113 -15 119 -22 110Z M-9 126 L18 101 6 123 19 116 -1 135Z",white);
+    c.translate(-4,0);c.rotate(-.056);
+    draw("M-36 42 Q-29 18 1 20 Q37 21 32 57 L25 76 20 88 -8 104 Q-24 110 -29 99 L-28 91 -31 86 -29 79 -33 75 -32 63 -35 55Z",bone,black,2.6);
+    draw("M-32 49 L-26 36 -8 34 8 38 22 34 10 49 5 45 -10 52 -20 51Z M-11 64 L-2 66 15 58 7 68 -5 74Z M-27 91 L-16 90 -8 93 -14 101 -26 100Z",white);
+    draw("M-34 45 L-30 53 -20 54 -27 64 -31 70 -34 59Z M13 43 L18 50 24 41 22 59 9 79 13 65 3 74 -8 81 -12 80 3 70 14 59Z M-31 79 L-24 77 -11 80 -23 83 -16 84 -30 88Z",mid);
+    draw("M-34 50 L-23 52 -22 59 -30 64 -34 58Z M-19 54 L-10 50 8 47 13 49 -1 62 -13 64Z M24 65 L18 85 -9 102 -21 105 4 90Z",black);
+    draw("M-33 56 L-26 56 -31 59Z M-14 57 Q-8 52 2 55 L-6 59 -12 59Z",white);
+    oval(c,-30,56,1.9,2,black);oval(c,-9,56,2.8,2.6,black);oval(c,-9.8,55.4,.85,.85,white);
+    draw("M-22 52 L-21 61 -14 73 -20 78 -28 74 -39 74 -28 62Z",white,black,1.25);
+    draw("M-23 57 L-21 63 -14 73 -21 76 -29 73 -22 72Z M-32 84 L-22 81 -12 83 -24 84Z M-29 88 L-15 87 -24 90Z",black);
+    line("M-28 45 L-16 47 1 42 M-20 42 L-6 41 M-13 66 Q-3 69 5 62 M9 56 L4 63 M-12 74 L-5 84 -9 90 M-7 79 L2 73 M-25 95 L-17 94 M-16 99 L-5 94",mid,1.16);
+    draw("M21 61 Q39 45 33 63 L26 75 20 74 17 69Z",bone,black,1.8);
+    line("M22 63 Q34 53 28 64 L23 70 22 67",black,2.1);
+    // Directional locks are swept down from the crown into the temple.
+    draw("M-35 50 Q-43 37 -30 29 Q-29 19 -14 20 Q-7 11 7 17 Q22 17 27 26 Q41 31 34 54 L25 57 20 67 15 48 22 38 3 44 9 38 -12 43 -9 37 -30 42Z",black,black,1.6);
+    draw("M-34 44 Q-43 27 -14 23 L-20 29 Q-5 14 11 20 L3 24 Q28 17 34 41 L25 33 29 42 15 31 6 36 8 31 -7 38 -5 32 -23 39 -20 34Z",bone);
+    draw("M-36 39 Q-34 23 -12 23 L-25 33 -18 31Z M-20 30 Q-7 13 8 19 L-2 25 9 22 -12 33 -8 27Z M7 24 Q22 21 29 33 L17 29 22 33 1 30Z M24 42 L31 47 21 56Z",white);
+    for(let k=0;k<6;k++)line("M"+(k*7-23)+" "+(23+Math.abs(3-k)*2)+" q-7 3 -11 12",mid,1);
+    line("M27 28 Q38 40 30 53 M21 32 L31 41 19 49 M20 55 L20 59",bone,1.5);
+    c.restore();return;
+  }
+  if(!beard){
+    // Caecina looks out of the map, with deep sockets and a narrow jaw.
+    c.save();c.translate(1,4);c.rotate(.035);c.scale(.94,1.05);
+    const shade="#873824";
+    draw("M-31 65 Q-40 40 -24 29 Q-5 9 19 24 Q40 35 32 61 L29 73 22 85 7 99 Q-2 104 -13 99 L-25 85Z",bone,black,2.2);
+    draw("M-31 51 L-24 39 -9 44 -13 53 -8 58 -11 72 -21 77 -12 85 -5 98 -13 98 -26 83Z",mid);
+    draw("M-27 47 L-21 36 -7 42 4 40 16 32 25 42 19 49 2 54 -4 56 -12 50Z M-3 55 L1 59 0 67 9 72 4 75 -4 72Z M21 63 L30 59 25 71 18 74 9 70Z M-8 76 L-2 76 6 80 1 83 -13 81Z M-8 86 L-2 84 6 87 20 73 16 84 8 92 -1 88 -9 92Z M-10 93 L0 90 7 94 0 98 -9 98Z",white);
+    draw("M-29 57 L-24 64 -18 67 -13 67 -20 73 -23 78 -27 72Z M-12 56 L-5 59 -9 68 -7 73 -13 74 -16 70Z M23 49 L30 45 32 64 25 65 28 55Z M-3 64 L3 68 5 72 12 76 19 74 10 81Z M4 92 L19 82 22 73 20 84 9 95 0 99Z",shade);
+    draw("M-29 53 L-21 50 -11 54 -7 57 -10 63 -20 65 -26 61Z M-2 56 L17 50 25 50 20 61 15 65 5 65 1 62Z M-8 64 L-9 72 -3 71 2 73 -4 77 -13 73Z M-16 83 L-9 81 -5 82 0 81 7 84 -6 83 -12 84Z M-11 87 L1 86 -4 89Z",black);
+    draw("M-24 58 Q-19 56 -13 60 L-19 61Z M4 59 Q10 54 18 57 L14 60 9 60Z",bone);
+    oval(c,-19,58.5,2.25,2.45,black);oval(c,10,58,2.75,2.5,black);
+    for(const x of [-20,9])oval(c,x,57.6,.78,.7,white);
+    line("M-26 48 L-17 49 -12 52 M-17 45 L-6 47 10 43 M-7 50 L-6 54 M1 52 L11 47 22 46 M2 64 Q9 70 16 65 M-26 63 L-21 67 -16 67 M-14 75 L-18 82 M3 75 L10 84 M16 80 L11 87 M-4 94 L2 94",shade,1.05);
+    draw("M28 59 C40 49 36 72 26 75 L24 71",bone,black,1.5);
+    line("M28 64 Q35 55 31 67 L27 68 28 70",shade,2);
+    // Irregular chisel strokes turn into curls on the rim of the hair.
+    const hair="M-31 56 Q-40 38 -22 24 Q-3 13 14 21 Q37 27 35 50 L29 59 23 44 14 37 9 43 -9 40 -17 32 -25 39Z";
+    draw(hair,shade,black,1.8);
+    c.save();c.clip(new Path2D(hair));
+    draw("M-35 52 Q-47 16 -3 15 Q27 10 40 36 L29 34 13 29 -1 38 -10 34 -6 41 -24 33Z",bone);
+    draw("M-34 44 Q-26 18 3 16 L29 21 27 27 21 25 -1 32 -12 29 -23 36 -23 30Z",white);
+    const r=createRng(name);
+    for(let i=0;i<36;i++){
+      const x=r()*72-36,y=r()*20+17+Math.abs(x)*.36;
+      line("M"+x+" "+y+" q6 3 -3 9",i%4?white:mid,.75+r()*1.2);
+    }
+    c.restore();
+    draw("M-31 55 L-18 59 -20 69 -11 76 -18 79 -7 99 -16 97 -25 84Z", "#ac492877");
+    line("M-23 48 L-15 46 M-10 51 L-15 43 M-3 51 L2 46 M-12 67 L-18 74 M-12 78 L-18 85 M17 62 L23 60 M12 68 L21 64 M6 73 L14 81 M-15 86 L-10 91",black,.86);
+    for(let i=0;i<7;i++)line("M"+(19+i)+" "+(70-i*.5)+" l-5 6",mid,.6);
+    c.restore();c.restore();return;
+  }
+  c.translate(-6,3); c.scale(1.04,1.03);
+  // Brow, cheek and jaw share one silhouette with a cut profile.
+  draw("M-31 62 C-40 28 -14 15 9 22 Q35 23 34 49 L35 56 33 61 41 73 34 76 35 80 33 83 34 87 30 89 Q34 99 24 100 L5 97 -12 86 -22 78 -30 76Z",bone,black,2.6);
+  draw("M-25 55 L-19 69 -14 61 -11 71 -7 75 -6 85 8 96 -10 88 -19 79 -29 76Z M-12 54 L10 57 7 66 -4 68 -10 64Z M20 55 L31 49 33 57 27 67Z M6 80 L16 74 23 79 14 81 7 89 -2 80Z",mid);
+  draw("M-13 49 Q4 29 29 42 L33 54 22 55 15 51 9 52 -1 49 -11 63Z M-6 70 L11 64 17 69 5 74 1 78Z M22 57 L26 58 39 72 29 71Z M21 76 L28 77 32 80 18 79Z M14 88 L27 87 30 94 21 97Z",white);
+  draw("M-13 52 L-3 54 7 54 17 58 11 59 13 62 6 65 0 64 -6 61 1 68 -9 61Z M24 57 L33 54 34 60 30 63 27 61 31 60Z M20 60 L23 68 19 73 27 74 23 77 16 74 20 72Z M29 74 L39 72 33 76Z M-6 80 L5 90 16 96 25 99 7 97Z",black);
+  draw("M-1 60 Q4 57 10 60 L6 62 3 62Z M28 59 L32 57 32 60Z",white);
+  oval(c,6,60,2.1,2.1,black); oval(c,31,59,1.45,1.7,black);
+  line("M-6 51 L1 52 12 53 M-4 47 Q9 45 20 49 M3 44 Q18 42 29 46 M-4 66 Q6 72 13 65 M13 62 L17 59 16 54 M12 70 L8 74 M19 76 L12 84 M13 89 L20 92",mid,.83);
+  line("M-12 57 L-2 55 14 58 M0 65 Q6 68 12 63 M24 54 L31 52 M18 82 L24 81 28 82 34 81 M23 86 L31 86 M14 76 L10 82 M-13 70 L-10 79",black,1.3);
+  draw("M-20 63 C-34 47 -37 75 -21 77 L-18 72",bone,black,1.6);
+  line("M-29 64 Q-26 59 -22 66 L-26 67 -23 73",black,1.8);
+  if(beard){
+    draw("M-18 68 Q-13 78 3 80 L15 74 21 76 32 77 37 84 24 81 18 84 26 87 34 87 Q39 104 24 116 L22 109 14 117 16 110 6 112 Q-16 100 -18 68Z",black,black,1.6);
+    draw("M-16 72 L-5 88 6 90 13 81 10 91 22 99 34 91 32 101 17 110 3 102 -8 98Z M-3 82 L14 74 22 77 13 78Z",bone);
+    for(let i=0;i<13;i++){
+      const x=-14+i*3.75, y=78+16*sin(i*.19);
+      line("M"+x+" "+y+" q4 8 "+(7-i*.7)+" 14",i%3?black:white,1.48);
+    }
+    line("M-3 84 Q21 68 34 81 M-9 78 L-1 85 M20 88 L30 89",white,1.4);
+  }
+  // Soft cap and ivory beard of the Breucian commander.
+  draw("M-29 55 Q-48 57 -33 95 L-26 84 -17 89 -18 69Z",mid,black,2);
+  line("M-31 67 Q-32 78 -33 86 M-26 72 L-24 80",bone,2);
+  draw("M-36 58 Q-42 32 -19 23 L-2 13 16 20 Q39 30 39 50 Q-3 33 -36 58Z",bone,black,2.2);
+  draw("M-25 39 Q-8 21 -1 18 Q24 21 34 43 Q6 27 -25 39Z",white);
+  draw("M-35 47 Q-3 27 37 42 L39 50 Q-6 35 -36 57Z",white,black,1.8);
+  draw("M-14 73 L-3 84 13 82 19 87 33 91 33 104 25 118 9 113 -5 103Z",bone);
+  draw("M-9 82 L-1 89 8 90 10 84 14 97 18 90 24 96 34 92 28 111 23 117 12 108 6 107Z",white);
+  for(let j=0;j<8;j++)line("M"+(-7+j*5)+" "+(86+j*.85)+" q-1 5 4 15",mid,.71);
+  line("M-10 30 L-5 25 9 28 M-31 43 L-19 34 M-29 53 L-26 43 M3 36 L12 38 M17 39 L26 43 M-32 75 L-29 87",mid,1);
+  c.restore();
+}
+function grain(c,w,h,seed,strength) {
+  const r=createRng(seed),img=c.getImageData(0,0,w,h);
+  for(let i=0;i<img.data.length;i+=4){
+    const n=(r()+r()-1)*strength;
+    for(let j=i;j<i+3;j++)img.data[j]+=n;
+  }
+  c.putImageData(img,0,0);
+}
+function die(name,colors){
+  const [dark,base,light,rim]=colors;
+  const c=surface(984,690), r=createRng(name);
+  c.translate(492,24); c.scale(3,3);
+  const brass=name==="BATO",edge=brass?"#ebe0a0":"#c48768";
+  const metal=gradient(c,-110,14,122,165,ink,rim,base,dark,edge,base,ink);
+  const pentagon="M0 0 L117 79 94 161 -94 161 -117 79Z";
+  paint(c,pentagon,gradient(c,-115,29,105,127,dark,base,light,base,dark),"#110805",7);
+  paint(c,pentagon,null,metal,3.4);
+  c.save();c.translate(0,7);c.scale(.945,.945);
+  paint(c,pentagon,null,dark,3);paint(c,pentagon,null,edge,.68);c.restore();
+  c.save();c.clip(new Path2D(pentagon));
+  // Hand-cut foliate tooling in the enamel, below the illuminated figure.
+  for(const side of [-1,1]){
+    c.save();c.scale(side,1);c.globalAlpha=.4;
+    for(let j=0;j<3;j++){
+      c.save();c.translate(57+j*17,64+j*12);c.rotate(.42*j);
+      paint(c,"M0 76 C-17 47 33 31 13 9 C-3 -11 -22 17 -6 23 Q6 28 7 13 Q8 34 -10 26 Q-25 19 -13 4 Q-3 -9 12 1 Q32 13 14 42Z",light,rim,.6);
+      for(let i=0;i<11;i++){
+        c.save();c.translate(2+sin(i*.23)*14,i*6);c.rotate(i*.25);
+        paint(c,"M1 0 Q13 -8 19 -2 Q9 -4 2 3",rim);c.restore();
+      }
+      c.restore();
+    }
+    c.restore();
+  }
+  c.restore();
+  const relief=surface(600,480);
+  relief.translate(300,0);relief.scale(3,3);bust(relief,name);
+  c.save();shadow(c,12,5);c.drawImage(relief.canvas,-100,0,200,160);c.restore();
+  const plate="M-149 145 H149 V206 H-149Z";
+  paint(c,plate,gradient(c,-110,210,112,144,light,base,dark,base,light,base),ink,5);
+  paint(c,plate,null,metal,3.6);
+  paint(c,"M-144 201 V150 H144",null,edge,1.5);
+  paint(c,"M144 150 V201 H-144",null,dark,2.4);
+  paint(c,"M-141 199 V153 H141",null,dark,1);
+  c.save();c.clip(new Path2D(plate));c.globalAlpha=.10;
+  for(const side of [-1,1]){
+    c.save();c.translate(132*side,186);
+    for(let i=0;i<28;i++){
+      c.rotate(TAU/28);paint(c,"M-1 0 L-2 -35 1 -29Z",rim);
+    }
+    c.restore();
+  }
+  c.restore();
+  // Broad dark stains in the lacquer underneath a fine engraved stipple.
+  const sheen=brass ? [19,19,9] : [9,2,0];
+  const image=c.getImageData(0,0,984,690),data=image.data;
+  for(let y=0;y<690;y++)for(let x=0;x<984;x++){
+    const i=4*(x+984*y);
+    if(!data[i+3])continue;
+    const n=noise2D(x*.028,y*.037,583)*22+noise2D(x*.108,y*.116,71)*19+(r()+r()-1)*50;
+    const gain=data[i]>177 ? .35 : 1;
+    for(let j=0;j<3;j++)data[i+j]+=(n+sheen[j])*gain;
+  }
+  c.putImageData(image,0,0);
+  return c.canvas;
+}
+const dies={TIBERIUS:die("TIBERIUS",red),CAECINA:die("CAECINA",red),BATO:die("BATO",olive)};
+
+// The date is a torn strip of vellum with stamped end ornaments.
+function calendar() {
+  const c=surface(600,164);
+  c.translate(300,82);
+  const paper=etch([[-275,-59],[-192,-55],[81,-60],[275,-54],[270,0],[277,56],
+    [95,54],[-79,60],[-275,55],[-270,-8],[-275,-59]],773,.28);
+  paint(c,paper,gradient(c,0,-56,0,55,"#8a6a56","#c8b8a9","#d1bca7","#c0a58b","#8a6853"),ink,5);
+  c.save();c.clip(paper);
+  const r=createRng(341);
+  for(let i=0;i<3600;i++){
+    const x=r()*550-275, y=r()*125-63;
+    c.fillStyle=Math.abs(x)>211?"#29190f6a":"#33130232";
+    c.fillRect(x,y,2+r()*6,r()*4);
+  }
+  for(const side of [-1,1]){
+    c.save();c.scale(side,1);
+    paint(c,"M190 -57 Q259 0 190 57 M176 -54 Q239 0 176 54 M236 -63 L251 61",null,ink,3);
+    for(let i=-3;i<=3;i++){
+      c.save();c.translate(228-2.1*i*i,i*16);c.rotate(i*.21);
+      paint(c,"M-5 1 Q0 -9 11 -6 Q1 7 -5 1",ink);c.restore();
+    }
+    c.restore();
+  }
+  c.restore();grain(c,600,164,561,66);return c.canvas;
+}
+const dateStrip=calendar();
+const serif='"Palatino Linotype", Palatino, "Book Antiqua", Georgia, "Times New Roman", serif';
+function legend(st,text,x,y,size,maxWidth,role,opts={}){
+  st.drawText(text,x,y,{align:"center",baseline:"middle",family:serif,
+    weight:700,letterSpacing:size*.057,size,maxWidth,role,color:gold,
+    strokeColor:"#230f09",strokeWidth:size*.116,shadowColor:"#160601",shadowBlur:4,...opts});
+}
+// Small capitals with the broad proportions of an inscription on a metal die.
+function inscription(st,text,x,y,size,width,role,opts={}){
+  const c=st.ctx;
+  c.save();c.translate(x,y);c.scale(1.16,1);
+  legend(st,text,0,0,size,width/1.16,role,{family:'Palatino, "Times New Roman", serif',
+    letterSpacing:.68,strokeWidth:size*.093,shadowBlur:3,...opts});
+  c.restore();
+}
+function date(st,year){
+  const c=st.ctx,x=st.safe.left+(st.isPortrait?132:109),y=st.safe.top+(st.isPortrait?46:22);
+  c.save();c.translate(x,y);
+  shadow(c,10,4); c.drawImage(dateStrip,-151,-53,302,106);
+  c.restore();
+  inscription(st,year+" AD",x,y+2,50,183,"year",
+    {color:"#32170c",letterSpacing:1.7,shadowBlur:0,strokeWidth:0});
+}
+function commander(st,name,x,y,s){
+  const c=st.ctx;c.save();c.translate(x,y);c.scale(s,s);
+  c.save();shadow(c,13,8);c.drawImage(dies[name],-164,-110,328,230);c.restore();
+  const gilt=gradient(c,0,55,0,87,"#f9d180","#fffbd0","#f4d693","#dda456");
+  if(name==="BATO"){
+    inscription(st,name,0,64,25,171,"commander",{color:gilt,letterSpacing:2.5});
+    inscription(st,"THE BREUCIAN",0,87,15,234,"epithet",{letterSpacing:1,color:ivory});
+  }else{
+    inscription(st,name,0,76,32,236,"commander",{color:gilt,letterSpacing:1.2});
+  }
+  c.restore();
+}
+function city(st,x,y,name,size=24,fort=false){
+  const c=st.ctx;c.save();c.translate(x,y);
+  const brass=gradient(c,-19,-12,20,1,"#a5682b","#ffedaa","#d19a4e","#ffe6a3","#ae773a");
+  c.save();c.scale(size/24,size/24);
+  shadow(c,4,2);
+  if(fort){
+    paint(c,"M-26 0 V-23 H-22 V-18 H-18 V-23 H-14 V-18 H-10 V-23 H-6 V-13 H6 V-23 H10 V-18 H14 V-23 H18 V-18 H22 V-23 H26 V0 H6 V-4 Q0 -16 -6 -4 V0Z",brass,ink,1.8);
+    paint(c,"M-18 -13 h4 v6 h-4Z M14 -13 h4 v6 h-4Z",ink);
+  }else{
+    paint(c,"M-21 -16 L0 -25 21 -16 V-13 H-21Z M-21 -3 H21 V1 H-21Z",brass,ink,1.5);
+    for(let i=-16;i<=16;i+=8)paint(c,"M"+(i-2)+" -13 h4 v10 h-4Z",brass,ink,.8);
+  }
+  c.restore();c.restore();
+  inscription(st,name,x,y+size*.65,size*.99,264,"city",{letterSpacing:-.1,strokeWidth:2.7,color:"#ffdf8f"});
+}
+// A standard pins the group to the map. The two insignia are an eagle and a sun wheel.
+function standard(c,x,y,s,roman,t){
+  const [dark,base,light,rim]=roman?red:green;
+  c.save();c.translate(x,y);c.scale(s,s);c.rotate(sin(t*3)*.022);
+  const brass=gradient(c,-6,0,7,0,"#623611","#fff0a8","#bc7937","#fff1b2","#784418");
+  c.save();shadow(c,6,5);
+  paint(c,"M-3 0 V-119 L0 -129 3 -119 V0Z M-44 -108 H44 V-102 H-44Z",brass,ink,1.5);
+  const shield="M-34 -104 H34 L32 -57 0 -35 -32 -57Z";
+  paint(c,shield,gradient(c,-34,-78,34,-78,dark,base,light,base,dark),ink,5);
+  c.restore();paint(c,shield,null,rim,2);
+  paint(c,"M-30 -99 H30 L28 -60 0 -41 -28 -60Z",null,brass,1.45);
+  paint(c,"M-18 -103 L-10 -50 -23 -59Z M5 -102 H10 L13 -54Z","#fff9b21e");
+  paint(c,"M-10 -11 Q0 -22 10 -11 L14 2 Q0 8 -14 2Z",gradient(c,-11,0,11,0,dark,rim,base,dark),ink,1.8);
+  const glow=c.createRadialGradient(0,-70,1,0,-70,31);
+  glow.addColorStop(0,"#fff89c");glow.addColorStop(.48,roman?"#ff9b5097":"#c2ef65a6");glow.addColorStop(1,"#fffd8100");
+  oval(c,0,-70,32,32,glow);
+  c.save();c.translate(0,-70);
+  if(roman){
+    paint(c,"M0 -8 L-4 -13 -1 -16 6 -14 3 -12 5 -6 23 -16 20 -8 13 -3 19 -5 15 1 6 4 12 8 4 7 9 16 0 13 -9 16 -4 7 -12 8 -6 4 -15 1 -19 -5 -13 -3 -20 -8 -23 -16 -5 -6Z",ivory,"#774812",1);
+  }else{
+    for(let i=0;i<8;i++){
+      c.rotate(PI/4);paint(c,"M-3 -5 L0 -22 3 -5Z",ivory);
+    }
+    oval(c,0,0,11,11,null,ivory,2);oval(c,0,0,6,6,gold);
+  }
+  c.restore();
+  for(const h of [29,19])oval(c,0,-h,h===29?5:9,4,brass,ink,1.2);
+  for(const u of [-42,42])oval(c,u,-105,4,4,gold,ink);
+  c.restore();
+}
+// Pre-ink each rank. At campaign scale the little standards read first. In
+// close-up, staggered shields, helmet highlights and gaps separate the ranks.
+function rank(roman,seed){
+  const [dark,base,light,rim]=roman?red:green,r=createRng(seed),c=surface(324,180);
+  c.translate(162,101);c.scale(3,3);
+  oval(c,1,6,50,19,"#18040552");
+  for(let j=-1;j<=1;j++)for(let i=-5;i<=5;i++){
+    const x=i*8.3+(j===0?1:0)+r()*1.8,y=j*10+r()*3-1.5;
+    c.save();c.translate(x,y);
+    oval(c,1,4,5,3,"#160704bf");
+    if(r()>.46)paint(c,"M3 -3 L4 -16 4 -6",null,"#dbbd7a",.78);
+    paint(c,"M-4 -4 Q0 -9 4 -4 L4 3 H-4Z",base,ink,1);
+    oval(c,0,-6,2.8,3,"#62503b",ink,.8);
+    oval(c,-.9,-7,1.6,1.2,r()>.54?ivory:"#c7ac78");
+    const p=roman?"M-4 -3 Q0 -5 3 -3 V4 Q0 6 -4 4Z":"M-4 0 Q-4 -5 0 -4 Q4 -4 3 1 Q3 6 -1 5 Q-4 5 -4 0";
+    paint(c,p,gradient(c,-4,-3,3,3,rim,light,base,dark),dark,.86);
+    paint(c,"M-3 0 H2 M-.5 -3 V4",null,rim,.58);
+    oval(c,-.4,.2,.95,.93,gold);c.restore();
+  }
+  return c.canvas;
+}
+const ranks=[rank(false,327),rank(true,162)];
+function cohort(c,x,y,s,roman,angle){
+  c.save();c.translate(x,y);c.rotate(angle);c.scale(s,s);
+  c.drawImage(ranks[+roman],-54,-34,108,60);c.restore();
+}
+function bivouac(c,x,y,t,seed){
+  const r=createRng(seed);
+  c.save();c.translate(x,y);
+  for(let j=-2;j<=2;j++){
+    const u=j*13+r()*9,v=r()*18-10;
+    c.save();c.translate(u,v);c.rotate(r()*.43);
+    paint(c,"M-9 3 L-2 -8 8 -5 13 5 -1 8Z","#b39f6a","#332412",1.3);
+    paint(c,"M-9 3 L-2 -8 -1 8Z M-1 8 L2 -4 4 7Z","#4d381a");
+    paint(c,"M-2 -8 L8 -5 13 5Z","#dfcd98");c.restore();
+  }
+  for(let j=0;j<9;j++){
+    const drift=(t*.32+j/9+r()*.06)%1;
+    const h=-drift*70;
+    oval(c,drift*(sin(t*.6+seed)*10-8)+r()*12-6,h,7+drift*15,10+drift*12,
+      "rgba(204,206,189,"+(.45*(1-drift))+")");
+  }
+  const f=10+sin(t*10+seed)*1.7,glow=c.createRadialGradient(0,0,1,0,0,f*2);
+  glow.addColorStop(0,"#ffffb8");glow.addColorStop(.31,"#fff566de");glow.addColorStop(1,"#fc8c0000");
+  oval(c,0,0,f*2,f*2,glow);
+  for(let j=0;j<6;j++){
+    const q=(t*1.2+j/6)%1;
+    oval(c,r()*16-8,-q*15,3*(1-q),6*(1-q),"#fffeac");
+  }
+  c.restore();
+}
+// Fill a growing tapered spline. Both sides of the ribbon are normal to the route.
+function arrow(c,points,p,w) {
+  if(p<.015)return;
+  const route=spline(points), L=route.getLength()*p,head=Math.min(L*.65,w*1.85);
+  const end=p*(1-head/L),b=route.getPointAt(p),a=route.getPointAt(0);
+  const path=new Path2D();
+  function edge(q,offset){
+    const v=route.getPointAt(q),d=route.getTangentAt(q);
+    path.lineTo(v.x-d.y*offset,v.y+d.x*offset);
+  }
+  path.moveTo(a.x,a.y);
+  for(let i=0;i<=28;i++)edge(end*i/28,w*(.12+.4*i/28));
+  edge(end,head*.58);path.lineTo(b.x,b.y);edge(end,-head*.58);
+  for(let i=28;i>=0;i--)edge(end*i/28,-w*(.12+.4*i/28));
+  path.closePath();
+  c.save();c.globalAlpha*=ease(0,.2,p);shadow(c,6,4);
+  paint(c,path,gradient(c,a.x,a.y,b.x,b.y,"#d6843111","#e4a64eb5","#ffde91","#fff4c2"),"#fce29664",1.2);
+  c.restore();
+}
+
+const towns={
+  DUROCORTORUM:[-37,343], AQUILEIA:[819,765], ROMA:[704,1290], SALONA:[1104,1014],
+  SISCIA:[1136,782], SIRMIUM:[1647,873], NAISSUS:[1887,1044], CARNUNTUM:[1207,504],
+  THESSALONICA:[1878,1384], EMONA:[906,758], TARENTUM:[1037,1423], POETOVIO:[1160,697]
+};
+function campaign(st,i,u,t,z){
+  const c=st.ctx,tall=st.isPortrait;
+  // Labels keep a constant optical size as the atlas passes beneath the lens.
+  function town(name,size=25,fort=false){
+    const [x,y]=towns[name];
+    c.save();c.translate(x,y);c.scale(1/z,1/z);
+    city(st,0,0,name,size*(tall?1.14:1),fort);c.restore();
+  }
+  const icon=(name,x,y,k)=>commander(st,name,x,y,k/z);
+  function camps(opacity){
+    c.save();c.globalAlpha*=opacity;
+    for(const [x,y,n] of [[1052,666,1],[1154,714,2],[1326,1053,3],[1513,977,4],[1401,918,5],[1290,987,6]]){
+      bivouac(c,x,y,t,n);
+    }
+    c.restore();
+  }
+  // A single sail gives the two Adriatic views a common point of scale.
+  if(!tall&&(i===1||i===2)){
+    const drift=t-4.6;
+    c.save();c.translate(871+drift*4,1045+drift*3);c.rotate(.065*sin(2*t));
+    oval(c,0,5,24,4,"#13202180");
+    paint(c,"M-18 1 L-39 -4 M-12 6 L-30 8 M-6 9 L17 8",null,"#d6ddbb7a",1.55);
+    paint(c,"M-18 -5 Q0 1 20 -6 L12 5 -12 5Z","#744528",ink,2);
+    paint(c,"M-17 -4 Q-1 2 19 -5",null,"#edc980",2.5);
+    paint(c,"M0 0 L0 -38 M-13 -31 L13 -31",null,ink,2.5);
+    paint(c,"M-11 -31 L11 -31 Q20 -18 12 -10 Q2 -14 -10 -10 Q-5 -21 -11 -31Z",
+      gradient(c,-10,0,15,0,"#90794e","#f7e7b7","#c0ae7d"),ink,1.6);
+    c.restore();
+  }
+  if(i===0){
+    const march=ease(.38,3.8,u);
+    if(tall){town("EMONA",24);town("POETOVIO",24,true);}
+    else {town("DUROCORTORUM",24);town("SALONA",22);}
+    // Only the arrows cross the frontier. Keep the tips clear of the nameplate.
+    for(let j=0;j<3;j++){
+      const x=664+j*226,y=534+j*36;
+      arrow(c,[[x,y],[x+110-j*69,y-85],[x+185-j*109,y-228-j*28]],
+        ease(.17+j*.28,1.46+j*.36,u),39);
+    }
+    icon("TIBERIUS",tall?991:295+58*march,tall?1104:716-31*march,tall?1.79:1.59);
+  }else if(i===1){
+    const march=ease(.28,4.36,u);
+    if(!tall){
+      town("ROMA",33);town("TARENTUM",23);town("THESSALONICA",22);
+    }else {town("CARNUNTUM",25,true);town("SISCIA",23);town("SIRMIUM",26);}
+    town("SALONA",24);
+    camps(.98);
+    const x=1250+94*march,y=981-179*march;
+    arrow(c,[[x+66,y-29],[x+90,y-69],[1426,729]],ease(.55,2.48,u),20);
+    for(let j=0;j<3;j++){
+      cohort(c,x-j*8,y+j*25,.54,false,.36);
+      cohort(c,1725-111*march+j*20,806-j*23-129*march,.56,true,-.14);
+    }
+    standard(c,x+7,y-32,1.05,false,t);
+    standard(c,1745-111*march,727-129*march,1,true,t);
+    icon("CAECINA",tall?1515:2245-97*march,tall?1295-50*march:969-44*march,tall?1.78:1.6);
+  }else if(i===2){
+    const march=ease(.4,4.23,u);
+    const left=1382+40*march,right=1594-70*march;
+    if(!tall){
+      town("SALONA",25);
+      c.save();c.globalAlpha=ease(2.9,3.56,u);town("SIRMIUM",24);c.restore();
+    }
+    camps(1-.85*march);
+    for(let j=0;j<3;j++){
+      cohort(c,left-45+j*52,820-march*40+j*6,.52,false,.07);
+      cohort(c,right-61+j*54,661+march*13+j*6,.54,true,.12);
+    }
+    // The leading standard, route and rear standard occupy separate lanes.
+    arrow(c,[[left+26,815-40*march],[left+30,760-32*march],[left+54,708]],
+      ease(.04,1.42,u),18);
+    standard(c,left-42,793-march*40,1.16-.28*march,false,t);
+    standard(c,right-5,631+march*13,1.09-.21*march,true,t);
+    icon("BATO",tall?1308:999+80*march,tall?370:615+94*march,tall?1.63:1.57);
+    icon("CAECINA",tall?1610:1945-38*march,tall?1099:742,tall?1.69:1.61);
+  }else if(i===3){
+    const push=ease(.15,2.28,u),fall=ease(2.3,4.95,u);
+    const x=1505-29*push-20*fall,y=674+30*push+30*fall;
+    const a=1445+29*push-56*fall,b=787-51*push+61*fall;
+    if(!tall)town("SIRMIUM",25,true);
+    c.save();c.globalAlpha=1-ease(1.1,2.19,u);
+    for(let j=-1;j<=1;j++)arrow(c,[[1445+52*j,776],[1452+53*j,738],[1474+55*j,703]],ease(0,.98,u),10);
+    c.restore();
+    for(let j=-1;j<=1;j++){
+      const lead=2*push*j*j;
+      cohort(c,x+j*53,y+6*j-lead,.51,true,.1+.08*j*fall);
+      cohort(c,x+j*53+4,y+6*j-23,.51,true,.1+.08*j*fall);
+      cohort(c,a+j*(53+14*fall),b+6*j+4*Math.abs(j),.51,false,.1+j*fall*.3);
+      cohort(c,a+j*(53+14*fall)-5,b+6*j+26,.51,false,.1+j*fall*.3);
+    }
+    standard(c,x+7,y-46,.5,true,t);
+    standard(c,a-121,b+20,.49,false,t);
+    if(fall>0){
+      arrow(c,[[x+104,690],[x+107,724],[x+79,761]],fall,11);
+      arrow(c,[[x-108,671],[x-126,701],[x-136,730]],fall,11);
+    }
+    const flash=Math.exp(-(((u-2.28)/.18)**2));
+    if(flash>.003){
+      c.save();c.globalAlpha=flash;c.globalCompositeOperation="lighter";
+      for(let j=-1;j<=1;j++){
+        const g=c.createRadialGradient(1476+j*53,720+j*6,0,1476+j*53,720+j*6,32);
+        g.addColorStop(0,"#ffeab4");g.addColorStop(1,"#e88e2000");
+        oval(c,1476+j*53,720+j*6,32,32,g);
+      }
+      c.restore();
+    }
+    if(!tall){
+      icon("BATO",1170-8*fall,709+42*fall,1.34);
+      icon("CAECINA",1846-72*push,665,1.39);
+    }
+  }else{
+    const pull=ease(0,4.37,u);
+    if(!tall){
+      // Each inscription develops only after its full line has entered the safe area.
+      c.save();
+      c.globalAlpha=ease(1.88,2.4,u);
+      town("SALONA",25);
+      c.globalAlpha=ease(2.27,2.85,u);
+      town("ROMA",34);
+      c.globalAlpha=ease(2.98,3.44,u);
+      town("TARENTUM",24);town("NAISSUS",22);
+      c.restore();
+    }else{
+      c.save();c.globalAlpha=ease(2.5,3.2,u);town("SALONA",26);c.restore();
+    }
+    town("SIRMIUM",26,true);
+    c.save();c.translate(1680,698);c.scale(1/z,1/z);c.rotate(.09);
+    legend(st,"DRAVA",0,0,tall?30:24,150,"river",{style:"italic",letterSpacing:3,color:"#efd4a0"});
+    c.restore();
+    const x=1456+47*pull,y=728-21*pull;
+    for(let j=-1;j<=1;j++){
+      cohort(c,x+j*63,y+j*5,.61,true,.06);
+      cohort(c,1418+j*66-148*pull,814+25*j+116*pull,.57,false,.27);
+    }
+    standard(c,x,y-26,.94,true,t);
+    standard(c,1260-135*pull,905+38*pull,.84,false,t);
+    icon("CAECINA",tall?1493:1075-515*pull,tall?448-71*pull:618+290*pull,1.71-.06*pull);
+  }
+}
+// Feathered black edges stay fixed to the lens. The date is printed above the vignette.
+function vignette(st,index) {
+  const c=st.ctx;
+  c.save();c.scale(st.W,st.H);
+  if(index>=3&&!st.isPortrait)c.globalAlpha=.78;
+  let g=c.createRadialGradient(.5,.506,.18,.5,.506,.657);
+  for(const [p,a] of [[0,0],[.41,.045],[.62,.26],[.8,.72],[1,1]])g.addColorStop(p,"rgba(0,0,0,"+a+")");
+  c.fillStyle=g;c.fillRect(0,0,1,1);
+  g=c.createLinearGradient(0,0,0,1);
+  for(const [p,a] of [[0,1],[.048,.57],[.155,.02],[.845,0],[.96,.55],[1,1]])g.addColorStop(p,"rgba(0,0,0,"+a+")");
+  c.fillStyle=g;c.fillRect(0,0,1,1);c.restore();
+}
+stage.start((t,st)=>{
+  const {scene,index,localT,progress}=resolveScene(t,shots);
+  const [x0,y0,z0,x1,y1,z1]=st.isPortrait?scene.tall:scene.wide;
+  // Carry a little velocity right up to each cut. Interpolate magnification
+  // logarithmically so a pullback does not accelerate in its last second.
+  const move=.32*progress+.68*ease(0,1,progress);
+  const z=z0*(z1/z0)**move;
+  const x=lerp(x0,x1,move), y=lerp(y0,y1,move);
+  const c=st.ctx;
+  c.fillStyle="#070604";c.fillRect(0,0,st.W,st.H);
+  st.useCamera({x:x-st.W/2,y:y-st.H/2,zoom:z,t},()=>{
+    c.drawImage(map,-bleedX,-bleedY);
+    // In the overview, hold back the forest ink. At the crossing it becomes
+    // full relief. Keep both plates registered in atlas space throughout.
+    c.save();c.globalAlpha=[.19,1,.98,.9,.8-.56*move][index];
+    c.drawImage(forests,190,-80);c.restore();
+    campaign(st,index,localT,t,z);
+  });
+  vignette(st,index);
+  date(st,index===0?5:6);
+  if(index===3){
+    const y=st.safe.top+(st.isPortrait?146:43);
+    legend(st,"BATTLE OF THE DRAVA",st.W/2,y,st.isPortrait?49:47,st.safe.w*.78,
+      "battle",{letterSpacing:4,color:"#fce4b3",strokeWidth:4});
+  }
+});
+</script>
+</body>
+</html>

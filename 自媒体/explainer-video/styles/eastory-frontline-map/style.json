@@ -1,0 +1,55 @@
+{
+  "id": "eastory-frontline-map",
+  "station": "05-finance-maps",
+  "stationTitleEn": "Business, Money & Global Maps",
+  "stationTitleZh": "商业拆解、财富逻辑与全球地图",
+  "titleEn": "Animated Frontline War Map",
+  "titleZh": "动态战线与兵团推进地图",
+  "taglineEn": "Follow a changing front day by day, from a continental atlas to individual counters on a relief map.",
+  "taglineZh": "从大陆地形图切入兵团沙盘，逐日追踪战线变化。",
+  "demoTitleEn": "The Eastern Front, 22 June – 13 July 1944",
+  "demoTitleZh": "东部战线，1944 年 6 月 22 日至 7 月 13 日",
+  "palette": [
+    "#736E5B",
+    "#B56548",
+    "#E9EDED",
+    "#557093",
+    "#D3675E",
+    "#E8B598",
+    "#742F28",
+    "#F3DF69"
+  ],
+  "bestForEn": [
+    "Historical campaign maps",
+    "Territorial change over time",
+    "Day-by-day documentary sequences"
+  ],
+  "bestForZh": [
+    "历史战役地图",
+    "区域变化演示",
+    "逐日推进的纪录片段落"
+  ],
+  "tech": [
+    "Canvas 2D",
+    "Natural Earth vectors",
+    "Keyframed front contours",
+    "Three.js orthographic projection"
+  ],
+  "duration": 24,
+  "fps": 30,
+  "bgm": "docu_drone",
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "benchmarkChannel": {
+    "name": "Eastory",
+    "handle": "@eastory",
+    "url": "https://www.youtube.com/@eastory",
+    "subscribers": null,
+    "subscribersDisplay": "",
+    "referenceVideo": "https://www.youtube.com/watch?v=cD2XpNWjjyo",
+    "referenceTitle": "Eastern front losses mapped"
+  },
+  "order": 82
+}

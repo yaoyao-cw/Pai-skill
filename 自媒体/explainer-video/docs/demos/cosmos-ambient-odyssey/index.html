@@ -1,0 +1,743 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Beyond the Observable Universe</title>
+  <script type="importmap">{"imports":{"three":"../../vendor/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from "three";
+import { ExplainerStage } from "../../runtime/stage.js";
+import { TAU, clamp, lerp, smoothstep, createRng, noise2D } from "../../runtime/motion.js";
+
+const captions = [
+  { start: 0, end: 4.15, text: "Beyond the Observable Universe" },
+  { start: 6.6, end: 10.8, text: "Spiral arm" },
+  { start: 13.7, end: 17, text: "Galaxy cluster" },
+  { start: 17, end: 19.8, text: "Cosmic void" },
+  { start: 20.85, end: 24, text: "The observable universe", scale: "≈ 93 billion light-years" },
+];
+const stage = new ExplainerStage({
+  id: "cosmos-ambient-odyssey", title: captions[0].text, duration: 24.0, fps: 30, bg: "#02040C",
+  chapters: [
+    { start: 0, title: "The horizon" }, { start: 5.5, title: "A spiral galaxy" },
+    { start: 13, title: "The cosmic web" }, { start: 20, title: "The observable universe" },
+  ],
+  captions,
+  events: [
+    { t: 0.1, sfx: "sub_drop", gain: 0.11, pan: 0 },
+    { t: 5.3, sfx: "whoosh", gain: 0.13, pan: 0.18 },
+    { t: 12.7, sfx: "whoosh", gain: 0.12, pan: -0.25 },
+    { t: 20.4, sfx: "chime", gain: 0.12, pan: 0 },
+  ],
+});
+const { sin, cos, exp, sqrt, PI, pow, abs } = Math;
+const ease = smoothstep;
+const rng = createRng("deep-field-134");
+const gaussian = () => sqrt(-2 * Math.log(1 - rng())) * cos(TAU * rng());
+const noCaptions = new URLSearchParams(location.search).get("nocap") === "1";
+const ctx = stage.ctx;
+
+function layer(w, h) {
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  return canvas.getContext("2d");
+}
+
+function halo(g, x, y, radius, rgb, intensity, falloff = 1) {
+  const grad = g.createRadialGradient(x, y, 0, x, y, radius);
+  for (const p of [0, .06, .14, .28, .48, .7, 1]) {
+    grad.addColorStop(p, 'rgba(' + rgb + ',' + intensity * pow(1 - p, falloff) + ')');
+  }
+  g.fillStyle = grad;
+  g.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+}
+
+// Bake a square deep field once. Two displaced noise coordinates fold the gas
+// into thin ridges, leaving the centre dark enough for the foreground disc.
+function makeSky() {
+  const n = 1400, g = layer(n, n), img = g.createImageData(n, n);
+  for (let i = 0; i < n * n; ++i) {
+    const x = (i % n) / n - .5, y = Math.floor(i / n) / n - .5;
+    const u = x * 5 + noise2D(x * 5, y * 4, 12) * .52;
+    const v = y * 6 + noise2D(x * 6, y * 5, 21) * .66;
+    let f = 0, amp = .52;
+    for (let k = 1; k <= 128; k *= 2) {
+      f += amp * noise2D(u * k, v * k, k + 79);
+      amp *= .62;
+    }
+    const gas = exp(-abs(v + .68 * u - .25 + f) * 1.95) * (.38 + abs(f));
+    const haze = exp(-abs(v + .42 * u + .27) * .88) * (.6 + f * .49);
+    const rose = ease(-.25, .32, x - y + .32 * f);
+    const dust = (rng() - .5) * 4;
+    img.data[4*i] = 2 + dust + (10 + 45 * rose) * gas + haze * 8;
+    img.data[4*i+1] = 4 + dust + (29 - 16 * rose) * gas + haze * 14;
+    img.data[4*i+2] = 10 + dust + (52 - 14 * rose) * gas + haze * 31;
+    img.data[4*i+3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  for (let i = 0; i < 12500; ++i) {
+    const x = n * rng(), y = n * rng(), a = rng() ** 4;
+    g.fillStyle = 'rgba(190,213,255,' + (.07 + a * .6) + ')';
+    g.fillRect(x, y, .53 + .61 * a, .53 + .61 * a);
+  }
+  return g.canvas;
+}
+const sky = makeSky();
+
+function star(x, y, r, rgb, spikes) {
+  halo(ctx, x, y, r * 8, rgb, .42, 4);
+  halo(ctx, x, y, r * 2, rgb, .94, 2);
+  halo(ctx, x, y, r, '255,250,236', 1);
+  if (!spikes) return;
+  ctx.save();
+  ctx.globalAlpha *= spikes;
+  ctx.translate(x, y);
+  ctx.rotate(.14);
+  for (let j = 0; j < 2; ++j) {
+    const d = r * (j ? 5 : 8);
+    const g = ctx.createLinearGradient(-d, 0, d, 0);
+    g.addColorStop(0, "transparent");
+    g.addColorStop(.5, "#e8f6ffcc");
+    g.addColorStop(1, "transparent");
+    ctx.fillStyle = g;
+    ctx.fillRect(-d, -.62, 2*d, 1.24);
+    ctx.rotate(PI / 2);
+  }
+  ctx.restore();
+}
+
+const foreground = Array.from({length: 2100}, () => ({
+  x: (rng() - .5) * 2.6, y: (rng() - .5) * 2.6, z: rng(),
+  size: .45 + rng() ** 6 * 2.7, warm: rng() < .21,
+}));
+function deepField(t, W, H, shell) {
+  ctx.fillStyle = "#010208";
+  ctx.fillRect(0, 0, W, H);
+  ctx.save();
+  const n = 2110 + 6 * t;
+  ctx.globalAlpha = .90 - .55 * shell;
+  ctx.drawImage(sky, W/2 - n/2 - 4*t, H/2 - n/2 + 3*t, n, n);
+  ctx.globalCompositeOperation = "lighter";
+  const travel = t * .014 + .26 * ease(3.8, 7, t) + .36 * ease(10, 14, t)
+               + .25 * ease(15, 20, t) - .24 * ease(19.6, 22.5, t);
+  for (const s of foreground) {
+    const z = (s.z + 2 - travel) % 1;
+    const k = 850 / (.12 + z);
+    const x = W/2 + (s.x + .13 * sin(.23*t)) * k, y = H/2 + (s.y + .005*t) * k;
+    if (x < -40 || y < -40 || x > W+40 || y > H+40) continue;
+    const r = s.size * (.68 + .35 / (.11 + z));
+    const alpha = (.79 - shell * .56) * ease(0,.15,z) * (1-ease(.8,1,z));
+    const resolve = ease(1.45,2.75,r);
+    if (resolve>0) {
+      ctx.globalAlpha = alpha*resolve;
+      star(x,y,r,s.warm ? "255,171,117" : "112,172,255",ease(4.5,5.9,r));
+    }
+    if (resolve<1) {
+      ctx.globalAlpha = alpha*(1-resolve);
+      ctx.fillStyle = s.warm ? "#ffc995" : "#c6ddff";
+      ctx.fillRect(x-r/2,y-r/2,r,r);
+    }
+  }
+  ctx.restore();
+}
+
+// A receding spacetime grid, locally pulled down by a travelling well.
+function fabric(ctx, t, W, H, p) {
+  const cx = W * (p ? .17 : .276) + 42 * sin(.38*t), cy = H * (p ? .80 : .73);
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  halo(ctx, cx, cy-65, 770, "14,81,160", .56, 2);
+  halo(ctx, cx, cy, 232, "20,113,255", .61, 3);
+  halo(ctx, cx+310, cy+306, 418, "180,114,23", .14, 2);
+  const fade = ctx.createRadialGradient(cx, cy, 0, cx, cy, 730);
+  fade.addColorStop(0, "#70dcff96");
+  fade.addColorStop(.23, "#388add50");
+  fade.addColorStop(.65, "#3271ba28");
+  fade.addColorStop(1, "#24468100");
+  ctx.strokeStyle = fade;
+  ctx.lineWidth = 1.12;
+  for (let axis = 0; axis < 2; axis++) {
+    ctx.beginPath();
+    for (let i = -84; i <= 56; ++i) {
+      for (let j = -168; j <= 112; ++j) {
+        const u = axis ? i * 30 : j * 15, v = axis ? j * 15 : i * 30;
+        const d = u*u + v*v, k = 1 / (1 - v/3900);
+        const x = cx + k * (u * (1 - .21*exp(-d/37000)) + .21*v + 36*sin(v*.004 + t*.19));
+        const y = cy - 115 + k * (.54*v + .08*u + 42*sin(u*.007+t*.29)
+                + 158 / (1 + d/29000) + 26*cos(v*.006 + t*.24));
+        if (j === -168) ctx.moveTo(x,y);
+        else ctx.lineTo(x,y);
+      }
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// Two translucent skins. Sample equal lengths along the parallels so the
+// poles don't accumulate thousands of glints at one projected point.
+const shellDots = [];
+const shellRng = createRng("copper-and-ice");
+for (const radius of [1, .81]) {
+  const rows = radius === 1 ? 39 : 25;
+  for (let i = 1-rows; i < rows; ++i) {
+    const b = i * PI / (2*rows), count = Math.ceil(134*radius*cos(b));
+    for (let j = 0; j < count; ++j) {
+      const a = TAU * (j + .12*shellRng()) / count + .34*b;
+      shellDots.push([cos(a)*cos(b), sin(b), sin(a)*cos(b), radius, shellRng(), shellRng()]);
+    }
+  }
+}
+
+function nucleus(ctx, x, y, r, warm) {
+  ctx.save();
+  ctx.globalCompositeOperation = "lighter";
+  ctx.translate(x, y);
+  if (warm) {
+    halo(ctx, 0, 0, r*4.8, "249,117,61", .39, 3);
+    halo(ctx, 0, 0, r*2.1, "255,168,95", .58, 2);
+    halo(ctx, 0, 0, r*1.05, "255,221,161", .8, 1.55);
+    halo(ctx, 0, 0, r*.48, "255,249,220", .95, 1.3);
+  } else {
+    halo(ctx, 0, 0, r*4.2, "87,67,184", .46, 3);
+    halo(ctx, 0, 0, r*2.46, "243,99,161", .48, 2.2);
+    halo(ctx, 0, 0, r*1.58, "255,219,120", .72, 1.65);
+    halo(ctx, 0, 0, r*.57, "255,248,197", .95, 1.45);
+    ctx.save();
+    ctx.scale(1,.52);
+    halo(ctx, -.46*r, 0, r*2.46, "197,151,255", .29, 2);
+    ctx.restore();
+    ctx.scale(1,.12);
+    halo(ctx, 0, 0, r*3.28, "255,159,116", .43, 3);
+  }
+  ctx.restore();
+}
+
+const dotColors = [[135,213,255], [127,125,246], [255,123,89], [229,95,154]];
+const glintColor = [0,0,0];
+
+// Rasterise a tilted point spread function in screen pixels. This keeps
+// subpixel edges soft without issuing a separate path fill per particle.
+function dash(x, y, a, b, angle, tint, energy) {
+  const {width, height, data} = image;
+  const c = cos(angle), s = sin(angle);
+  const rx = Math.hypot(a*c,b*s), ry = Math.hypot(a*s,b*c);
+  const x1 = Math.min(width-1, Math.floor(x+rx)), y1 = Math.min(height-1, Math.floor(y+ry));
+  const x0 = Math.max(0, Math.ceil(x-rx)), y0 = Math.max(0, Math.ceil(y-ry));
+  for (let j=y0; j<=y1; ++j) {
+    const dy = j-y;
+    for (let i=x0; i<=x1; ++i) {
+      const dx = i-x;
+      const u = (c*dx+s*dy)/a, v = (c*dy-s*dx)/b;
+      const d = 1-u*u-v*v;
+      if (d>0) deposit(data,(j*width+i)*4,energy*Math.min(1,2*d),tint[0],tint[1],tint[2]);
+    }
+  }
+}
+function horizon(ctx, t, x, y, r, opacity) {
+  allocateBuffers(stage);
+  new Uint32Array(image.data.buffer).fill(0xff000000);
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.scale(r, r);
+  const aura = ctx.createRadialGradient(0,-.085,.89,0,-.085,1.31);
+  aura.addColorStop(0, "#558cff69");
+  aura.addColorStop(.24, "#3066ed24");
+  aura.addColorStop(1, "#15257a00");
+  ctx.fillStyle = aura;
+  ctx.fillRect(-1.32,-1.4,2.64,2.64);
+  const sphere = ctx.createLinearGradient(0,-1,0,1);
+  for (const [at, color] of [[0,"#658eb8"],[.085,"#3c4e93"],[.32,"#19164a"],
+          [.54,"#0b061e"],[.76,"#040202"],[1,"#060100"]]) sphere.addColorStop(at,color);
+  ctx.fillStyle = sphere;
+  ctx.beginPath();
+  ctx.arc(0,0,1,0,TAU);
+  ctx.fill();
+  ctx.clip();
+  ctx.globalCompositeOperation = "lighter";
+  // Grazing light reaches the crown. Let the copper limb fall into shadow.
+  const edge = ctx.createRadialGradient(0,.053,.72,0,.053,1.06);
+  edge.addColorStop(0,"#25315900");
+  edge.addColorStop(.73,"#38468436");
+  edge.addColorStop(.94,"#458aff2d");
+  edge.addColorStop(1,"#bffaff8a");
+  ctx.fillStyle = edge;
+  ctx.fillRect(-1,-1,2,2);
+
+  const tilt = .31 + .13*sin(.52*t-.83), ct = cos(tilt), st = sin(tilt);
+  const bank = -.075 + .075*sin(.4*t), cb = cos(bank), sb = sin(bank);
+  const eye = .24 + .06*sin(.56*t);
+  const tangent = sqrt(1-eye*eye);
+  for (const [a,b,c,shell,l,s] of shellDots) {
+    const front = shell === 1;
+    const phase = (front ? .105 : -.069)*t + .18*sin(5*b+t*.25);
+    const u = a*cos(phase)-c*sin(phase), w = a*sin(phase)+c*cos(phase);
+    const v = b*ct+w*st, z = w*ct-b*st;
+    const k = tangent*shell/(1-eye*z*shell);
+    const X = k*(cb*u-sb*v), Y = k*(sb*u+cb*v);
+    // Project the local tangent as well as the position. Dashes rotate and
+    // shorten as the parallel bends away from the eye.
+    const dk = k*eye*u*ct;
+    const angle = bank + Math.atan2(u*st + v*dk, -w + u*dk);
+    const near = ease(-.18,.52,z-eye*shell);
+    const cold = dotColors[l>.6 ? 0 : 1], warm = dotColors[s>.16 ? 2 : 3];
+    const warmth = ease(-.28,.31,Y+.14-.31*s);
+    for (let i=0; i<3; ++i) glintColor[i] = lerp(cold[i],warm[i],warmth);
+    const glint = .66 + .34*cos(14*u + 6*v + t*.54);
+    const value = (.32+.89*l*l) * (.32+.68*near) * (front ? 1 : .54)
+                * glint * (1-.24*Y);
+    const width = r*k*(.009+.013*s)*(.44+.56*abs(w));
+    const height = r*k*(.0029+.0033*l)*(.64+.36*near);
+    const equator = exp(-26*Y*Y)*ease(.06,.32,abs(X));
+    if (equator>.01) {
+      dash(x+r*X,y+r*Y,width*1.73,height*3,angle,glintColor,value*equator*.23);
+    }
+    dash(x+r*X, y+r*Y, width, height, angle, glintColor, value);
+  }
+  frame.putImageData(image,0,0);
+  ctx.save();
+  ctx.setTransform(1,0,0,1,0,0);
+  ctx.drawImage(frame.canvas,0,0);
+  ctx.restore();
+
+  // Broken caustics refract the centre through the two moving skins.
+  // Taper both ends so no sharp circles read as a bullseye.
+  ctx.rotate(-.11+.08*sin(.45*t));
+  for (let i=0; i<65; ++i) {
+    const d = .11+.0098*i;
+    const a = i*2.4 + t*.24, span = 1.3+.61*sin(1.71*i);
+    const ry = d*(.74+.18*sin(d*7+t*.3));
+    const tint = i%3 ? "255,144,119" : "165,148,255";
+    const grad = ctx.createLinearGradient(d*cos(a-span),ry*sin(a-span),
+                                          d*cos(a+span),ry*sin(a+span));
+    grad.addColorStop(0,"rgba("+tint+",0)");
+    grad.addColorStop(.5,"rgba("+tint+",.86)");
+    grad.addColorStop(1,"rgba("+tint+",0)");
+    ctx.strokeStyle = grad;
+    ctx.globalAlpha = opacity * (.13+.31*cos(i*3.63)**2) * (1-ease(.32,.75,d));
+    ctx.lineWidth = .003 + .005*cos(i*1.43)**4;
+    ctx.beginPath();
+    ctx.ellipse(.055*sin(8*d+t*.3),.025*cos(12*d-t*.28),d,ry,.26*sin(10*d+t*.42),a-span,a+span);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = opacity;
+  nucleus(ctx,0,0,.291,false);
+  ctx.restore();
+}
+
+// Coordinates in each model's own units. Use Three's view matrix, then
+// splat into a Canvas pixel buffer so capture also works without a GPU.
+const camera = new THREE.PerspectiveCamera(48, 1, .05, 80);
+const model = new THREE.Object3D();
+const view = new THREE.Matrix4();
+const frame = layer(1, 1), mist = layer(1, 1);
+let image, fog, focal, ox, oy;
+function allocateBuffers(st) {
+  const { W, H } = st;
+  if (W !== frame.canvas.width || H !== frame.canvas.height) {
+    frame.canvas.width = W;
+    frame.canvas.height = H;
+    mist.canvas.width = W/4;
+    mist.canvas.height = H/4;
+    image = frame.createImageData(W,H);
+    fog = mist.createImageData(W/4,H/4);
+    for (let i = 3; i < image.data.length; i+=4) image.data[i] = 255;
+    for (let i = 3; i < fog.data.length; i+=4) fog.data[i] = 255;
+  }
+}
+
+function compose(st, depth, pitch, roll, turn, cx, cy, zoom) {
+  allocateBuffers(st);
+  const { W, H } = st;
+  camera.aspect = W/H;
+  camera.zoom = zoom * 1080/H;
+  camera.updateProjectionMatrix();
+  camera.position.set(0,0,depth);
+  camera.updateMatrixWorld();
+  model.rotation.set(pitch, turn, roll, "ZXY");
+  model.updateMatrixWorld();
+  view.multiplyMatrices(camera.matrixWorldInverse, model.matrixWorld);
+  focal = camera.projectionMatrix.elements[5]*H/2;
+  ox = cx;
+  oy = cy;
+}
+
+function project(x,y,z) {
+  const point = new THREE.Vector3(x,y,z).applyMatrix4(view);
+  const k = -focal / point.z;
+  return [ox + point.x*k, oy - point.y*k, k];
+}
+
+function field() {
+  const dots = [], embers = [];
+  return {
+    add(x,y,z,tint,lum,spark=0) {
+      dots.push(x,y,z,tint[0]*lum,tint[1]*lum,tint[2]*lum);
+      if (spark) embers.push([x,y,z,spark,tint[0]>tint[2]]);
+    },
+    finish() { return { dots: Float32Array.from(dots), embers }; },
+  };
+}
+
+const ice = [.27,.53,1], periwinkle = [.46,.34,1], blush = [1,.13,.33];
+const honey = [1,.54,.21], pearl = [1,.81,.61], white = [.77,.9,1];
+
+function spiral() {
+  const disk = field();
+  // Two long logarithmic arms with smaller, broken spurs.
+  function azimuth(r, arm) {
+    return 3.92 * Math.log(r + .48) + arm * PI + .085*sin(5*r + arm);
+  }
+  for (let i = 0; i < 188000; ++i) {
+    const r = .13 + 4.66*sqrt(rng()), arm = i%2;
+    const scatter = rng();
+    const a = azimuth(r,arm) + (scatter < .28 ? rng() * TAU :
+      gaussian()*(.105+.095/r) + (scatter > .75 ? .66 + .09*sin(6*r) : 0));
+    const x = cos(a)*r, y = sin(a)*r, z = gaussian() * (.044+.022*r);
+    const f = noise2D(x*2.4,y*2.4,71) + .53*noise2D(x*7,y*7,49);
+    const d = sin(2*(a-azimuth(r,arm)+.26+.11*f));
+    const dust = .22 + .78*ease(-.05,.35,abs(d));
+    const energy = (1 - ease(3.1,4.82,r)) * (.36 + .92*exp(-r*.5)) * dust
+                 * (.85+.54*f) * (scatter < .28 ? .46 : 1);
+    const tint = r < 1.6 + gaussian()*.39 ? (rng()<.6 ? honey : pearl)
+      : (rng()<.65 ? ice : (rng()<.63 ? white : periwinkle));
+    disk.add(x,y,z,tint,energy * (55 + 155 * rng()**3), rng()<.00077 ? 1+rng()*2 : 0);
+  }
+  // Star-forming regions come in clumps, with a few hot pink emission knots.
+  for (let i = 0; i < 1250; ++i) {
+    const r = .8 + 3.51*rng(), a = azimuth(r,i%2) + gaussian()*.13 + (i%5===0 ? .73 : 0);
+    const x = r*cos(a), y = r*sin(a), z = gaussian()*.09;
+    const tint = rng() < .2 ? blush : (rng()<.6 ? ice : white);
+    const width = .016 + .084 * rng();
+    for (let j = 0; j < 38; ++j) {
+      disk.add(x+gaussian()*width,y+gaussian()*width,z+gaussian()*.036,tint,
+               (tint===blush ? 2.65 : 1.2) * (19 + rng()*44), j===0 && i%9===0 ? 1.7 : 0);
+    }
+  }
+  for (let i = 0; i < 18500; ++i) {
+    const r = .46 + .53*rng();
+    disk.add(gaussian()*r, gaussian()*r, gaussian()*.23, rng()<.36 ? pearl : honey, 45*rng());
+  }
+  const radius = 2.66;
+  // A thin dust layer sits just above the luminous midplane. Each lane
+  // breaks into clouds, with the densest knots on the inside of the arm.
+  const lanes = [], random = createRng("molecular-clouds");
+  for (let i=0; i<3200; ++i) {
+    const r = .39 + 3.9*random();
+    const a = azimuth(r,i%2) + (i%3 ? .236 : -.29)
+            + .057*sin(13*r+i%2) + .12*(random()-.5);
+    const x = cos(a)*r, y = sin(a)*r;
+    const z = .065 + .018*cos(11*r) + .06*random();
+    const width = .018+.115*random()**2;
+    const depth = (.5+.5*noise2D(3*x,3*y,31)) * (1-ease(2.8,4.3,r)) * (i%3 ? 1 : .54);
+    for (let j=0; j<18; ++j) {
+      const u = width*(random()+random()-1), v = width*(random()+random()-1);
+      lanes.push(x+u, y+v, z+.034*(random()-.5), depth*r);
+    }
+  }
+  return { ...disk.finish(), lanes: Float32Array.from(lanes),
+    target: [radius*cos(azimuth(radius,0)), radius*sin(azimuth(radius,0)), 0] };
+}
+
+function web() {
+  const net = field();
+  // A deliberately empty central cell with a few massive junctions.
+  const nodes = [[-2.15,1.12,.95],[.27,2.4,-1.6],[2.4,1.54,.42],[2.48,-.8,-1.1],
+    [.68,-2.05,1.14],[-1.58,-1.86,-1.4],[-2.54,-.45,.48]];
+  for (let i=0; i<40; ++i) {
+    const a = TAU * i / 40, r = 3.7 + rng()*4.9;
+    nodes.push([r*cos(a), r*sin(a), (rng()-.5)*6.6]);
+  }
+  function filament(a,b,w) {
+    const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b);
+    const bend = new THREE.Vector3(gaussian(), gaussian(), gaussian()).multiplyScalar(.41);
+    const mid = A.clone().lerp(B,.5).add(bend);
+    const curve = new THREE.QuadraticBezierCurve3(A,mid,B);
+    for (let k=0; k<13; ++k) {
+      const phase = TAU*rng(), s = k<6 ? .06 : .29;
+      const delta = [gaussian()*s,gaussian()*s,gaussian()*s];
+      const tint = k%4===0 ? honey : (k%2===0 ? periwinkle : ice);
+      for (let j=0; j<172; ++j) {
+        const u = rng(), p = curve.getPoint(u), q = sin(PI*u);
+        const width = .009 + rng()**3*.10;
+        const drift = q * (.88 + .34*sin(12*u+phase)+.18*cos(23*u+phase));
+        p.x += q * (.058*sin(15*u+A.y) + .022*cos(31*u));
+        p.y += q * (.061*cos(12*u+B.x) + .019*sin(35*u+A.x));
+        const hot = (.84 + .36*cos(28*u+phase) + .26*sin(54*u) + .17*sin(83*u))
+                  * (.94 + .49*cos(11*u+A.x*6-B.y));
+        net.add(p.x+delta[0]*drift+width*gaussian(),p.y+delta[1]*drift+width*gaussian(),
+          p.z+delta[2]*drift+width*gaussian(), tint, w * hot * (k<6 ? 3.58 : 1.9) * (16 + rng()**3*84),
+          rng()<.00085 ? 1+rng()*1.6 : 0);
+      }
+    }
+  }
+  nodes.forEach((p,i) => {
+    if (i<7) filament(p,nodes[(i+1)%7],1.32);
+    const nearest = nodes.map((q,j) => ({ j, d: Math.hypot(p[0]-q[0], p[1]-q[1], .55*(p[2]-q[2])) }))
+      .filter(o=>o.j>=7 && o.j!==i).sort((a,b)=>a.d-b.d);
+    for (const {j} of nearest.slice(0,i<7 ? 3 : 4)) {
+      if (i<j) filament(p,nodes[j],.4 + rng()*.63);
+    }
+    const mass = i<7 ? [.98,.73,1.32,.77,1.11,.63,1][i] : .45 + rng()*.72;
+    for (let j=0; j<1800*mass; ++j) {
+      const w = (.038 + .32*rng()**3)*sqrt(mass);
+      net.add(p[0]+w*gaussian(),p[1]+w*gaussian(),p[2]+w*gaussian(),
+        rng()<.6 ? honey : white, mass * (16 + 59 * rng()**3), j===0 ? 4.8*mass : 0);
+    }
+  });
+  return { ...net.finish(), nodes };
+}
+const galaxy = spiral(), network = web();
+
+function response(light) {
+  return light < 145 ? light : 255-12100/(light-35);
+}
+function deposit(data, i, w, red, green, blue) {
+  // Roll off only the highlights. In dense junctions, adding straight to
+  // the clamped buffer used to bleach the whole filament to flat white.
+  data[i]   += (1-data[i]/255)   * response(w*red);
+  data[i+1] += (1-data[i+1]/255) * response(w*green);
+  data[i+2] += (1-data[i+2]/255) * response(w*blue);
+}
+function splat(buffer, width, x, y, r, g, b, weight) {
+  const ix = x|0, iy = y|0, u = x-ix, v = y-iy;
+  const i = (iy*width+ix)*4, j = i + width*4;
+  deposit(buffer,i,weight*(1-u)*(1-v),r,g,b);
+  deposit(buffer,i+4,weight*u*(1-v),r,g,b);
+  deposit(buffer,j,weight*(1-u)*v,r,g,b);
+  deposit(buffer,j+4,weight*u*v,r,g,b);
+}
+
+// Accumulate optical depth on the smaller buffer after the bloom pass.
+// Dust in front of the bulge obscures more of its light as we bank down.
+function dustLanes(lanes, alpha) {
+  const m = view.elements, {width:W,height:H,data} = fog;
+  new Uint32Array(data.buffer).fill(0x00070614);
+  for (let i=0; i<lanes.length; i+=4) {
+    const u=lanes[i], v=lanes[i+1], w=lanes[i+2];
+    const depth = -(m[2]*u + m[6]*v + m[10]*w + m[14]);
+    if (depth < .3) continue;
+    const k = focal/depth;
+    const x = (ox+(m[0]*u+m[4]*v+m[8]*w)*k)*.25;
+    const y = (oy-(m[1]*u+m[5]*v+m[9]*w)*k)*.25;
+    if (x<0 || y<0 || x>=W-1 || y>=H-1) continue;
+    const f = x-(x|0), g = y-(y|0), a = ((y|0)*W+(x|0))*4+3;
+    const opacity = lanes[i+3]*clamp(k*1.34,46,360)
+                  * (.44+.56*ease(-.3,.7,camera.position.z-depth));
+    data[a] += opacity*(1-f)*(1-g);
+    data[a+4] += opacity*f*(1-g);
+    data[a+W*4] += opacity*(1-f)*g;
+    data[a+W*4+4] += opacity*f*g;
+  }
+  mist.putImageData(fog,0,0);
+  ctx.save();
+  ctx.globalCompositeOperation = "source-over";
+  ctx.globalAlpha = alpha*.73;
+  ctx.filter = "blur(3px)";
+  ctx.drawImage(mist.canvas,-1.5,-1.5,stage.W,stage.H);
+  ctx.restore();
+}
+
+function expose({dots,embers,lanes}, alpha, intensity) {
+  const {width: W, height: H} = image, m = view.elements;
+  new Uint32Array(image.data.buffer).fill(0xff000000);
+  new Uint32Array(fog.data.buffer).fill(0xff000000);
+  for (let i=0; i<dots.length; i+=6) {
+    const u=dots[i], v=dots[i+1], w=dots[i+2];
+    const depth = -(m[2]*u + m[6]*v + m[10]*w + m[14]);
+    if (depth < .3) continue;
+    const k = focal/depth;
+    const x = ox+(m[0]*u+m[4]*v+m[8]*w)*k;
+    const y = oy-(m[1]*u+m[5]*v+m[9]*w)*k;
+    if (x<0 || y<0 || x>=W-1 || y>=H-1) continue;
+    const r=dots[i+3], g=dots[i+4], b=dots[i+5];
+    const light = intensity * clamp(k/144,.45,3.6) * ease(.3,1,depth);
+    splat(image.data,W,x,y,r,g,b,light);
+    if (x<W-4 && y<H-4) splat(fog.data,W/4,x*.25,y*.25,r,g,b,light*.18);
+  }
+  frame.putImageData(image,0,0);
+  mist.putImageData(fog,0,0);
+  ctx.save();
+  ctx.globalCompositeOperation = "screen";
+  ctx.globalAlpha = alpha*.92;
+  ctx.filter = "blur(12px)";
+  ctx.drawImage(mist.canvas,-1.5,-1.5,W,H);
+  ctx.filter = "blur(2px)";
+  ctx.globalAlpha = alpha*.68;
+  ctx.drawImage(mist.canvas,-1.5,-1.5,W,H);
+  ctx.filter = "none";
+  ctx.globalAlpha = alpha;
+  ctx.globalCompositeOperation = "lighter";
+  ctx.drawImage(frame.canvas,0,0);
+  if (lanes) {
+    ctx.save();
+    ctx.translate(ox,oy);
+    ctx.rotate(-model.rotation.z);
+    ctx.scale(1,.37+.58*cos(model.rotation.x));
+    nucleus(ctx,0,0, focal/camera.position.z*.56,true);
+    ctx.restore();
+    dustLanes(lanes,alpha);
+  }
+  ctx.globalCompositeOperation = "screen";
+  for (const [a,b,c,s,warm] of embers) {
+    const [x,y,k] = project(a,b,c);
+    if (k<=0 || x< -90 || x>W+90 || y< -90 || y>H+90) continue;
+    ctx.globalAlpha = alpha*ease(.3,1.4,focal/k);
+    const r = s*clamp(k/123,.6,3);
+    star(x,y,r,warm ? "255,165,87" : "122,182,255",ease(4,5.25,r));
+  }
+  ctx.restore();
+}
+
+const family = '"Avenir Next", "Arial Black", "Helvetica Neue", Arial, sans-serif';
+function title(st, t) {
+  const { safe, isPortrait: p } = st;
+  const alpha = 1-ease(3.22,4.15,t);
+  if (!alpha) return;
+  const size = p ? 143 : 131;
+  const lines = ["BEYOND THE","OBSERVABLE","UNIVERSE"];
+  const x = safe.left + 6, top = safe.top + (p ? 38 : 14);
+  for (const [i,line] of lines.entries()) {
+    st.drawText(line, x, top + size*.8 + i*(p ? 164 : 174), {
+      alpha, family, weight: 900, size, maxWidth: p ? safe.w-20 : 804,
+      color: "#fff", letterSpacing: 0, shadowBlur: 14, shadowColor: "#000", role: "title",
+    });
+  }
+}
+
+function label(st, t, cue, point, dx, dy) {
+  const reveal = ease(cue.start,cue.start+.46,t);
+  const fade = reveal*(1-ease(cue.end-.29,cue.end,t));
+  if (!fade) return;
+  const {safe, isPortrait:p} = st;
+  const [x,y,k] = point;
+  const side = Math.sign(dx), size = p ? 42 : 36;
+  const maxWidth = cue===captions[1] ? (p ? 225 : 198) : (p ? 314 : 268);
+  const tx = clamp(x+dx, safe.left+8+(side<0 ? maxWidth : 0),
+                        safe.right-8-(side>0 ? maxWidth : 0));
+  const ty = clamp(y+dy,safe.top+size+30,safe.bottom-24);
+  const {width} = st.drawText(cue.text, tx,ty-16,{
+    alpha:fade, align:side<0 ? "right" : "left", size,weight:600,maxWidth,
+    color:"#f6faff",shadowBlur:12,shadowColor:"#000",role:"caption"
+  });
+  // Keep the ring outside a bright cluster's bloom. The end of the leader
+  // tracks the measured type even if a different local font is selected.
+  const ring = cue===captions[2] ? clamp(k*.122,18,30) : 13;
+  ctx.save();
+  ctx.globalAlpha = fade;
+  ctx.shadowColor = "#020311";
+  ctx.shadowBlur = 5;
+  ctx.strokeStyle = "#d8effff0";
+  ctx.lineWidth = p ? 2.35 : 1.95;
+  ctx.lineJoin = "round";
+  ctx.beginPath();
+  ctx.arc(x,y,ring,0,TAU);
+  ctx.stroke();
+  ctx.beginPath();
+  const slope = Math.sign(tx-x);
+  const run = Math.min(abs(tx-x),ty-y-ring-12);
+  ctx.moveTo(x,y+ring);
+  ctx.lineTo(x,ty-run);
+  ctx.lineTo(x+slope*run,ty);
+  ctx.lineTo(tx+side*width*reveal,ty);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function diameter(st,t,x,y,r) {
+  const p = st.isPortrait, a = ease(captions[4].start,21.68,t);
+  if (!a) return;
+  const bar = y+r+(p ? 74 : 41);
+  const span = r*ease(20.85,21.59,t);
+  ctx.save();
+  ctx.globalAlpha = a;
+  ctx.strokeStyle = "#d8ebff";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(x-span,bar-10);
+  ctx.lineTo(x-span,bar+10);
+  ctx.moveTo(x-span,bar);
+  ctx.lineTo(x+span,bar);
+  ctx.moveTo(x+span,bar-10);
+  ctx.lineTo(x+span,bar+10);
+  ctx.stroke();
+  ctx.restore();
+  const opts = { align:"center", maxWidth:st.safe.w-28, alpha:a, shadowBlur:12, shadowColor:"#000" };
+  st.drawText(captions[4].text.toUpperCase(),x,y-r-(p ? 104 : 54), {
+    ...opts, family, weight:900, size:p ? 54 : 48, letterSpacing:2,role:"title"
+  });
+  st.drawText(captions[4].scale,x,bar+(p ? 88 : 61), {
+    ...opts, alpha:ease(21.56,22.02,t),weight:500,size:p ? 53 : 43, role:"scale"
+  });
+}
+
+function frameWeb(st,t) {
+  const u = (t-12.12)/8.73, dive = ease(16.1,20.85,t);
+  const depth = 11.75 - 5.54*u - 1.48*dive;
+  compose(st, depth, .19*sin(u*PI)-.1*dive, -.23+.39*u+.085*dive, -.39+.77*u,
+    st.W*(.527-.071*u+.058*dive), st.H*(.47+.052*u), st.isPortrait ? .88 : 1.24);
+}
+
+stage.start((t, st) => {
+  const { W, H, isPortrait:p } = st;
+  const enter = ease(5.02,6.02,t), webs = ease(12.12,13.58,t), back = ease(19.68,20.85,t);
+  const shell = 1-enter+back;
+  const drift = clamp((t-5.43)/8.32);
+  const coreX = W*(.5+.032*sin(drift*PI)), coreY = H*(.495-.034*sin(drift*PI));
+  deepField(t,W,H,shell);
+
+  if (shell>0) {
+    const closing = t>18;
+    const move = closing ? 1-ease(19.68,21.16,t) : ease(3.96,5.43,t);
+    const x = closing ? W/2 : lerp(W*(p ? .5 : .735), coreX, move);
+    const y = closing ? H*(p ? .49 : .476) : lerp(H*(p ? .614 : .5), coreY, move);
+    const radius = closing ? (p ? 440 : 318)+740*move**3 + (24-t)*3.8
+      : (p ? 449 : 469) + t*6.8 + 688*ease(4,6.42,t)**2;
+    ctx.save();
+    ctx.globalAlpha = shell * (closing ? .36 : .78);
+    fabric(ctx,t,W,H,p);
+    ctx.globalAlpha = shell;
+    horizon(ctx,t,x,y,radius,shell);
+    ctx.restore();
+    if (!noCaptions) {
+      if (closing) diameter(st,t,x,y,radius);
+      else title(st,t);
+    }
+  }
+  const diskAlpha = enter*(1-webs);
+  if (diskAlpha>0) {
+    // Enter almost face-on, bank over the near arm, then descend until the
+    // disc is a thin arc. Match its receding core to the incoming cluster.
+    const u = drift, swoop = ease(8.55,13.9,t);
+    let x = coreX, y = coreY;
+    if (t>9.55) {
+      frameWeb(st,t);
+      const [jx,jy] = project(...network.nodes[6]);
+      const lock = ease(9.55,12.62,t);
+      x = lerp(coreX,jx,lock);
+      y = lerp(coreY,jy,lock);
+    }
+    const pitch = .57+.47*u+.43*swoop;
+    const roll = (p ? .93 : .24) + .28*sin(u*PI) - .21*swoop;
+    compose(st, 9.48-3.1*u-4.35*swoop, pitch, roll, -.19+.41*u,
+            x,y,p ? .86 : 1.11);
+    expose(galaxy,diskAlpha,1.46);
+    if (!noCaptions) label(st,t,captions[1],project(...galaxy.target),p ? 82 : 190,p ? 275 : 153);
+  }
+  const netAlpha = webs*(1-back);
+  if (netAlpha>0) {
+    frameWeb(st,t);
+    expose(network,netAlpha,1.81);
+    if (!noCaptions) {
+      label(st,t,captions[2],project(...network.nodes[2]),p ? -126 : -172,p ? 175 : 184);
+      label(st,t,captions[3],project(-.72,.26,0),p ? 94 : 196,p ? 171 : 146);
+    }
+  }
+});
+</script>
+</body>
+</html>

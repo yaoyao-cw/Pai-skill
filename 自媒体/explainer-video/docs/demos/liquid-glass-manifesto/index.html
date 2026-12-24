@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Clarity · An Optical Mobile</title>
+  <script type="importmap">{"imports":{"three":"../../vendor/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+  import * as THREE from 'three';
+  import { RoomEnvironment } from '../../vendor/jsm/environments/RoomEnvironment.js';
+  import { ExplainerStage } from '../../runtime/stage.js';
+  import { createPhysicalWorld, PhysicalMaterials, drawMonumentType } from '../../runtime/physical-world.js';
+  import { lerp, smoothstep, TAU } from '../../runtime/motion.js';
+
+  const stage = new ExplainerStage({
+    id: 'liquid-glass-manifesto', title: 'Clarity · An Optical Mobile', duration: 20, fps: 30, bg: '#FBF9F5',
+    events: [{ t: 5, sfx: 'whoosh' }, { t: 15, sfx: 'chime' }],
+  });
+  stage.meta.narration = 'Clarity. Two colours hang in balance. As the lenses turn, their edges disappear. Less frame. Pure idea.';
+  stage.meta.bgm = 'minimal_pad';
+  const world = createPhysicalWorld('gallery-daylight', { fov: 31, shadowSpan: 7.2, floorColor: '#E6DECC' });
+  const { scene, camera } = world;
+  // Softboxes and dark studio returns give the polished surfaces reflected edges.
+  const studio = new RoomEnvironment();
+  const pmrem = new THREE.PMREMGenerator(world.renderer);
+  scene.environment.dispose();
+  scene.environment = pmrem.fromScene(studio, 0.025).texture;
+  scene.environmentIntensity = 0.78;
+  studio.dispose();
+  pmrem.dispose();
+  scene.background = new THREE.Color('#F5F1E9');
+  world.sun.position.set(-6.5, 9, 6);
+  world.hemi.intensity = 0.43;
+  const V = (x, y, z) => new THREE.Vector3(x, y, z);
+  const graphite = PhysicalMaterials.brushedMetal('#383B41', 0.76, 0.26);
+  const nickel = PhysicalMaterials.brushedMetal('#B5B9BE', 0.91, 0.19);
+  const alabaster = PhysicalMaterials.stone('#EBE4D5');
+  const crimson = PhysicalMaterials.matteCeramic('#BA052C');
+  crimson.roughness = 0.42;
+  const cobalt = PhysicalMaterials.matteCeramic('#123DAE');
+  const optic = PhysicalMaterials.glass('#F0F8FF', 1);
+  Object.assign(optic, { transmission: 0.98, thickness: 0.95, ior: 1.54, roughness: 0.035, attenuationDistance: 2.1 });
+  optic.attenuationColor.set('#B4D7EB');
+
+  function part(geometry, material, x, y, z, parent = scene) {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = mesh.receiveShadow = true;
+    parent.add(mesh);
+    return mesh;
+  }
+  function turned(profile, material, x, y, z, parent = scene) {
+    return part(new THREE.LatheGeometry(profile.map(([r, h]) => new THREE.Vector2(r, h)), 112), material, x, y, z, parent);
+  }
+  function rod(a, b, radius, material, parent = scene) {
+    const direction = b.clone().sub(a);
+    const mid = a.clone().lerp(b, 0.5);
+    const mesh = part(new THREE.CylinderGeometry(radius, radius, direction.length(), 24), material, mid.x, mid.y, mid.z, parent);
+    mesh.quaternion.setFromUnitVectors(V(0, 1, 0), direction.normalize());
+    return mesh;
+  }
+  function ball(r, material, x, y, z, parent) {
+    return part(new THREE.SphereGeometry(r, 72, 48), material, x, y, z, parent);
+  }
+
+  function contactShadow(x, y, z, width, depth, opacity) {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 128;
+    const g = canvas.getContext('2d');
+    const fade = g.createRadialGradient(64,64,0,64,64,64);
+    fade.addColorStop(0,'#27221E');
+    fade.addColorStop(0.59,'rgba(39,34,30,0.86)');
+    fade.addColorStop(0.87,'rgba(39,34,30,0.13)');
+    fade.addColorStop(1,'rgba(39,34,30,0)');
+    g.fillStyle = fade; g.fillRect(0,0,128,128);
+    const mat = new THREE.MeshBasicMaterial({ map:new THREE.CanvasTexture(canvas), transparent:true, depthWrite:false, opacity });
+    const shadow = new THREE.Mesh(new THREE.PlaneGeometry(width,depth), mat);
+    shadow.position.set(x,y,z); shadow.rotation.x = -Math.PI/2;
+    scene.add(shadow);
+  }
+  contactShadow(0, 0.006, 0, 4.8, 4.8, 0.36);
+
+  // Low drum, recessed foot, and a ground chamfer that catches the gallery window.
+  turned([[0,0], [1.40,0], [1.46,0.04], [1.46,0.17], [0,0.17]], graphite, 0, 0, 0);
+  turned([[0,0], [1.68,0], [1.74,0.05], [1.74,0.43], [1.70,0.47], [0,0.47]], alabaster, 0, 0.14, 0);
+  turned([[0,0], [0.32,0], [0.32,0.06], [0.21,0.10], [0.12,0.22], [0.095,1.56], [0.08,3.9], [0,3.9]], nickel, 0.18, 0.61, -0.31);
+  ball(0.15, graphite, 0.18, 4.51, -0.31);
+  const mobile = new THREE.Group();
+  mobile.position.set(0.18, 4.51, -0.31);
+  scene.add(mobile);
+  // A single sprung cantilever carries the red and blue counterweights, at different depths.
+  const endA = V(-1.86, -0.18, 0.02), endB = V(1.60, 0.19, -0.42);
+  rod(endA, endB, 0.045, graphite, mobile);
+  rod(endA, V(-1.86,-1.08,0.02), 0.023, nickel, mobile);
+  ball(0.72, crimson, -1.86,-1.57,0.02,mobile);
+  rod(endB, V(1.60,-1.11,-0.42), 0.023, nickel, mobile);
+  ball(0.49, cobalt, 1.60,-1.49,-0.42,mobile);
+
+  // Closed optical cross-sections. The first is a convex lens, the other two have open bores.
+  const profiles = [
+    [[0,-0.18],[0.27,-0.17],[0.56,-0.141],[0.80,-0.094],[0.97,-0.055],[1,-0.033],[1,0.033],[0.97,0.055],[0.80,0.094],[0.56,0.141],[0.27,0.17],[0,0.18]],
+    [[0.64,-0.045],[0.69,-0.12],[0.79,-0.17],[0.91,-0.14],[0.98,-0.072],[1,-0.03],[1,0.03],[0.98,0.072],[0.91,0.14],[0.79,0.17],[0.69,0.12],[0.64,0.045],[0.64,-0.045]],
+    [[0.34,-0.05],[0.40,-0.13],[0.67,-0.20],[0.86,-0.16],[0.98,-0.075],[1,-0.025],[1,0.025],[0.98,0.075],[0.86,0.16],[0.67,0.20],[0.40,0.13],[0.34,0.05],[0.34,-0.05]],
+  ];
+  const settings = [
+    { x:-0.92, y:2.70, z:0.83, r:1.32 },
+    { x:0.61, y:3.87, z:0.58, r:0.91 },
+    { x:1.37, y:1.89, z:0.57, r:0.80 },
+  ];
+  const lenses = settings.map(({x,y,z,r}, i) => {
+    const joint = new THREE.Group();
+    joint.position.set(x, y, z);
+    scene.add(joint);
+    const lens = turned(profiles[i], optic, 0, 0, 0, joint);
+    lens.scale.setScalar(r); lens.rotation.x = Math.PI / 2;
+    // A polished outer arris and a short black retaining clip reveal the edge-on glass.
+    part(new THREE.TorusGeometry(r * 0.991, 0.012, 10, 128), nickel, 0, 0, 0, joint);
+    const clip = part(new THREE.TorusGeometry(r, 0.031, 14, 28, 0.66), graphite, 0, 0, 0, joint);
+    clip.rotation.z = -Math.PI / 2 - 0.33;
+    rod(V(x,y-r,z), V(x,y-r-0.14,z), 0.046, nickel);
+    rod(V(0.18,y-r-0.36,-0.31), V(x,y-r-0.14,z), 0.032, graphite);
+    return joint;
+  });
+
+  // An out-of-frame clerestory throws three soft pools onto the plaster and the floor.
+  const windowMask = document.createElement('canvas');
+  windowMask.width = windowMask.height = 256;
+  const lightMap = windowMask.getContext('2d');
+  lightMap.fillStyle = '#000'; lightMap.fillRect(0,0,256,256);
+  lightMap.filter = 'blur(3px)'; lightMap.fillStyle = '#FFF';
+  for (const x of [29,98,167]) lightMap.fillRect(x,28,60,199);
+  const windowLight = new THREE.SpotLight(0xFFF2D9, 530, 40, 0.52, 0.45);
+  windowLight.position.set(-5.2,7.8,4.1);
+  windowLight.target.position.set(2.35,1.6,-6.8);
+  windowLight.map = new THREE.CanvasTexture(windowMask);
+  windowLight.castShadow = true;
+  windowLight.shadow.mapSize.set(1024,1024);
+  windowLight.shadow.bias = -0.0004;
+  scene.add(windowLight, windowLight.target);
+
+  const wall = part(new THREE.PlaneGeometry(82, 30), PhysicalMaterials.stone('#D4C8B6'), 0, 14.97, -6.8);
+  wall.castShadow = false;
+  for (const x of [-9.4, -7.0]) {
+    const jamb = part(new THREE.BoxGeometry(0.18, 11, 0.23), alabaster, x, 9.3, 4.9);
+    jamb.rotation.z = -0.24;
+  }
+
+  stage.start((t, st) => {
+    const phase = TAU * t / 20;
+    mobile.rotation.y = -0.30 + 0.69 * Math.sin(phase - 0.65);
+    mobile.rotation.z = 0.045 * Math.sin(phase + 0.65);
+    lenses.forEach((joint, i) => {
+      joint.rotation.y = [0.27, -0.37, 0.20][i] + [0.98, 1.15, 0.89][i] * Math.sin(phase + [0.34, 1.58, -1.12][i]);
+    });
+    const p = st.isPortrait;
+    const act = Math.min(3, Math.floor(t / 5)), u = (t - act * 5) / 5;
+    // The third study is a silent optical close-up. A longer lens restores the silhouette for the final line.
+    const shots = [
+      { a:-0.20, b:-0.09, d:p ? 16.3 : 10.9, h:3.56, y:2.40 },
+      { a:0.29, b:0.43, d:p ? 16.4 : 11.05, h:3.20, y:2.73 },
+      { a:-0.03, b:0.17, d:p ? 8.8 : 6.2, h:3.31, y:2.94 },
+      { a:0.17, b:-0.06, d:p ? 17.5 : 11.5, h:3.70, y:2.40 },
+    ];
+    const shot = shots[act], theta = lerp(shot.a, shot.b, u);
+    const cx = act === 2 ? -0.58 : -0.04;
+    camera.position.set(cx + shot.d * Math.sin(theta), shot.h + 0.13 * Math.cos(phase), shot.d * Math.cos(theta));
+    camera.lookAt(cx, shot.y, 0);
+    const shift = act === 2 ? 0 : (p ? 0 : 0.235);
+    camera.setViewOffset(st.W, st.H, -st.W * shift, -st.H * (p && act !== 2 ? 0.10 : 0.018), st.W, st.H);
+    world.renderToStage({ ctx: st.ctx, width: st.W, height: st.H });
+    if (act === 2) return;
+
+    const text = ['Clarity.', 'Less frame.', '', 'Pure idea.'][act];
+    drawMonumentType(st, {
+      text, serif: true, x: st.safe.left + 10, y: p ? st.safe.top + 50 : st.safe.top + st.safe.h * 0.31,
+      size: p ? 155 : 184, maxWidth: p ? st.safe.w - 20 : st.safe.w * 0.45,
+      color: '#14161C', alpha: (act === 0 ? 1 : smoothstep(0, 0.12, u)) * (act < 3 ? 1 - smoothstep(0.83, 1, u) : 1),
+    });
+  });
+</script>
+</body>
+</html>

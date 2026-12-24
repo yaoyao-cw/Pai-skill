@@ -1,0 +1,476 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The $400 cabin receipt</title>
+</head>
+<body>
+<script type="module">
+  import { ExplainerStage } from "../../runtime/stage.js";
+  import {
+    TAU, clamp, lerp, Easing, createRng, noise2D, withAlpha
+  } from "../../runtime/motion.js";
+  import {
+    resolveScene, drawCutTransition, drawStyledCaptions
+  } from "../../runtime/cinema.js";
+  import {
+    computeBeatCamera, drawSpotlightBackdrop, drawBokehDust,
+    drawLiquidGlassCard, drawEnergyConduit, drawImpactFlash
+  } from "../../runtime/cinema-fx.js";
+
+  // cinema-fx expects this easing on runtime versions that omit the sine curve.
+  Easing.easeOutSine ??= u => Math.sin(clamp(u) * Math.PI / 2);
+
+  const SCENES = [
+    {"id":"The quote","start":0,"end":4},
+    {"id":"Booking fee","start":4,"end":8},
+    {"id":"Linen fee","start":8,"end":12},
+    {"id":"Cleaning fee","start":12,"end":16},
+    {"id":"The markup","start":16,"end":20}
+  ];
+  const CUTS = SCENES.slice(1).map(scene => scene.start);
+  const CAPTIONS = [
+    {"start":0.2,"end":3.85,"text":"The cabin was listed at four hundred dollars."},
+    {"start":4.2,"end":11.75,"text":"Booking added forty-eight. Linen added one twenty."},
+    {"start":12.2,"end":15.85,"text":"Then came a three-forty cleaning fee."},
+    {"start":16.2,"end":19.8,"text":"The fees alone cost more than the stay."}
+  ];
+  const EVENTS = [
+    {"t":0.2,"sfx":"shutter"},
+    {"t":2.4,"sfx":"ping"},
+    {"t":4,"sfx":"pop"},
+    {"t":8,"sfx":"whoosh"},
+    {"t":12,"sfx":"sub_hit"},
+    {"t":12.45,"sfx":"impact"},
+    {"t":15.55,"sfx":"riser"},
+    {"t":16,"sfx":"chime"}
+  ];
+
+  const [ink, hot, cool, white, muted] = [
+    "#211D22",
+    "#FF5C68",
+    "#EABB84",
+    "#FFF0CE",
+    "#75696C"
+  ];
+  const MONO = 'Menlo, Consolas, monospace';
+  const DISPLAY = "'Courier New', monospace";
+  const seed = 7178;
+  const stage = new ExplainerStage({
+    id: "receipt-expose-scroll",
+    title: "The $400 cabin receipt",
+    bg: ink,
+    duration: 20,
+    fps: 30,
+    chapters: SCENES.map(({ start, end, id }) => ({ start, end, title: id })),
+    // Translate the editorial cue names into the offline mixer's patch names.
+    events: EVENTS.map(({ t, sfx }) => ({
+      t,
+      sfx: ({ sub_hit: "sub_drop", ping: "radar_ping" })[sfx] ?? sfx,
+    })),
+    captions: CAPTIONS,
+  });
+  stage.meta.narration = CAPTIONS.map(cue => cue.text).join(" ");
+  stage.meta.bgm = "editorial_pulse";
+
+  const { ctx, W, H, safe, isPortrait } = stage;
+  const page = {
+    left: safe.left + 32,
+    top: safe.top + 28,
+    right: safe.right - 32,
+    bottom: H * (isPortrait ? 0.75 : 0.77) - 20,
+  };
+  page.w = page.right - page.left;
+  page.h = page.bottom - page.top;
+
+  function words(value, x, y, size, maxWidth, options = {}) {
+    stage.drawText(value, x, y, {
+      size,
+      maxWidth,
+      color: white,
+      family: DISPLAY,
+      weight: 700,
+      baseline: "middle",
+      align: "center",
+      ...options,
+    });
+  }
+
+  function line(points, color, width = 2, close = false) {
+    ctx.beginPath();
+    points.forEach(([x, y], i) => {
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    if (close) ctx.closePath();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+    ctx.stroke();
+  }
+
+  function face(points, color) {
+    ctx.beginPath();
+    points.forEach(([x, y], i) => {
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+
+  function disc(x, y, radius, color) {
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, TAU);
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+
+  function glass(x, y, w, h, t, accent = hot) {
+    drawLiquidGlassCard(ctx, x, y, w, h, {
+      accent,
+      tintTop: withAlpha(ink, 0.95),
+      tintBottom: withAlpha(ink, 0.99),
+      radius: 18,
+      shadowBlur: 18,
+      borderAlpha: 0.64,
+      sheenTime: t,
+      glow: true,
+    });
+  }
+
+  // Keep a prop's aspect ratio while independently composing each orientation.
+  function place(x, y, scale, draw) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(scale, scale);
+    draw();
+    ctx.restore();
+  }
+
+  const BASE_PRICE = 400;
+  const FEES = [
+    { name: "Booking", amount: 48 },
+    { name: "Linen", amount: 120 },
+    { name: "Cleaning", amount: 340 },
+  ];
+  const ITEMS = [
+    { name: "Cabin / 2 nights", amount: BASE_PRICE },
+    ...FEES,
+  ];
+  const extra = FEES.reduce((sum,fee) => sum+fee.amount,0);
+  const total = BASE_PRICE+extra;
+  const rng = createRng(seed);
+  const flecks = Array.from({ length: 290 }, () => ({
+    u: rng(), v: rng(), tilt: rng()-0.5, length: 1+rng()*4,
+  }));
+  const bars = Array.from({length:43}, () => rng()>0.57?3:1.3);
+
+  function atmosphere(t, { index }) {
+    // Ghosts of the feed wheels cast long shadows across the workbench.
+    const cx = W * (isPortrait ? 0.20 : 0.15);
+    const cy = H * 0.70;
+    for (let i = 0; i < 3; i++) {
+      const x = cx + i*W*0.46;
+      const r = H*(0.16+i*0.03);
+      ctx.strokeStyle = withAlpha(muted,0.20);
+      ctx.lineWidth = r*0.12;
+      ctx.beginPath();
+      ctx.arc(x,cy,r,0,TAU);
+      ctx.stroke();
+      for (let n = 0; n < 24; n++) {
+        const a = n/24*TAU+t*0.11;
+        line([
+          [x+Math.cos(a)*r,cy+Math.sin(a)*r],
+          [x+Math.cos(a)*(r+9),cy+Math.sin(a)*(r+9)],
+        ],withAlpha(muted,0.20),5);
+      }
+    }
+    const origin = -H*0.30;
+    for (let i = 0; i < 15; i++) {
+      const x = origin + i*W/9;
+      const drift = (t*17)%50;
+      line([[x+drift,0],[x+H*0.48+drift,H]],withAlpha(cool,0.045),2);
+    }
+    const scan = (t*0.14)%1;
+    const at = H*scan;
+    line([[0,at],[W,at+24]],withAlpha(index===4?hot:cool,0.06),4);
+  }
+
+  // Feed coordinates live on the roll. Projection widens toward its free edge.
+  const ROLL_W = 380;
+  const ROLL_H = 352;
+  function onRoll(u,v) {
+    const z = v/ROLL_H;
+    const magnification = 0.83 + z*0.17;
+    return [
+      u*magnification + 14*Math.sin(z*Math.PI),
+      v-ROLL_H/2+4*Math.sin(z*TAU),
+    ];
+  }
+
+  function outline() {
+    const edge = [];
+    for (let j=0;j<=22;j++) edge.push(onRoll(-ROLL_W/2,j*ROLL_H/22));
+    for (let j=0;j<=42;j++) {
+      const u = -ROLL_W/2+j*ROLL_W/42;
+      edge.push(onRoll(u,ROLL_H+(j%2? -5:0)));
+    }
+    for (let j=22;j>=0;j--) edge.push(onRoll(ROLL_W/2,j*ROLL_H/22));
+    return edge;
+  }
+
+  function thermalStock(travel) {
+    const edge = outline();
+    ctx.save();
+    ctx.translate(8,10);
+    face(edge,withAlpha(ink,0.82));
+    ctx.restore();
+    face(edge,white);
+    ctx.save();
+    ctx.clip();
+    const shade = ctx.createLinearGradient(0,-ROLL_H/2,0,ROLL_H/2);
+    shade.addColorStop(0,"#AE947F");
+    shade.addColorStop(0.15,"#EFE1C8");
+    shade.addColorStop(0.31,white);
+    shade.addColorStop(0.79,"#F0DDBA");
+    shade.addColorStop(0.95,"#FFF2DB");
+    shade.addColorStop(1,"#CDB698");
+    ctx.fillStyle = shade;
+    ctx.fillRect(-220,-ROLL_H/2,440,ROLL_H+4);
+    for (const f of flecks) {
+      const v = ((f.v*ROLL_H-travel/3)%ROLL_H+ROLL_H)%ROLL_H;
+      const [x,y] = onRoll((f.u-0.5)*ROLL_W,v);
+      line([[x,y],[x+f.length,y+f.tilt]],withAlpha(ink,0.13),0.7);
+    }
+    // The perforated margins travel with the stock.
+    for (let i=0;i<17;i++) {
+      const v = (i*24+576-(travel%24))%384;
+      for (const side of [-1,1]) {
+        const [x,y] = onRoll(side*(ROLL_W/2-10),v);
+        disc(x,y,2.4,muted);
+      }
+    }
+    ctx.restore();
+    line(edge,withAlpha(ink,0.38),1.5,true);
+  }
+
+  function roller(t, travel) {
+    const y = -ROLL_H/2-13;
+    const grad = ctx.createLinearGradient(0,y-9,0,y+12);
+    grad.addColorStop(0, "#AD9C93");
+    grad.addColorStop(0.30, "#EBD7CB");
+    grad.addColorStop(0.54, "#72696E");
+    grad.addColorStop(1, "#363137");
+    ctx.beginPath();
+    ctx.roundRect(-183,y-10,366,22,9);
+    ctx.fillStyle = grad;
+    ctx.fill();
+    for (let x=-170; x<166; x+=11) {
+      const shift = (travel*0.32)%9;
+      line([[x+shift,y-7],[x+shift+4,y+8]],withAlpha(ink,0.33),1);
+    }
+    for (const s of [-1,1]) {
+      disc(s*187,y,14,ink);
+      disc(s*187,y,8,muted);
+      const a = t*1.7;
+      line([
+        [s*187-Math.cos(a)*5,y-Math.sin(a)*5],
+        [s*187+Math.cos(a)*5,y+Math.sin(a)*5],
+      ],white,1.5);
+    }
+  }
+
+  function codeStrip(v) {
+    let x = -75;
+    for (const b of bars) {
+      const [px,py] = onRoll(x,v);
+      ctx.fillStyle = ink;
+      ctx.fillRect(px,py,b,15);
+      x += b+1.2;
+    }
+  }
+
+  function printLine(value, u, v, size, max, align = "center") {
+    const [x,y] = onRoll(u,v);
+    words(value,x,y,size,max,{family:MONO,color:ink,align});
+  }
+
+  function marker(v, localT) {
+    const [cx,cy] = onRoll(98,v);
+    const pct = Easing.easeOutCubic((localT-0.20)/1.05);
+    if (pct<=0) return;
+    const points = [];
+    for (let i=0;i<=68;i++) {
+      const a = (-0.16+i/68*pct*1.12)*TAU;
+      points.push([
+        cx+Math.cos(a)*(59+1.8*Math.sin(a*3)),
+        cy+Math.sin(a)*23-3*Math.cos(a),
+      ]);
+    }
+    line(points,withAlpha("#BC2336",0.91),3.8);
+    if (pct<1) {
+      const [x,y] = points[points.length-1];
+      place(x,y,0.90, () => {
+        ctx.rotate(-0.56);
+        face([[-4,-4],[4,0],[7,-13],[-7,-13]],ink);
+        face([[-7,-13],[7,-13],[7,-64],[-7,-64]],hot);
+        line([[-5,-56],[5,-56]],white,3);
+      });
+    }
+  }
+
+  function receipt(x,y,s,angle,t,index,localT) {
+    place(x,y,s, () => {
+      ctx.rotate(angle+0.006*Math.sin(localT*1.3));
+      const current = Math.min(index,3);
+      const settle = Easing.easeInOutCubic(localT/0.85);
+      const row = index===0?0:lerp(Math.max(0,current-1),current,settle);
+      const travel = index===4?3*85+settle*76:row*85;
+      thermalStock(travel);
+      const header = 78-travel;
+      if (header>24) printLine("NORTH CABIN",0,header,29,280);
+      if (header>41) {
+        const [ax,ay] = onRoll(-135,header+31);
+        const [bx,by] = onRoll(135,header+31);
+        line([[ax,ay],[bx,by]],ink,1.3);
+      }
+      ITEMS.forEach((item,i) => {
+        if (i>current) return;
+        const v = 166+i*85-travel;
+        if (v<26 || v>ROLL_H-27) return;
+        const prefix = i===0?"$":"+$";
+        printLine(item.name,-150,v,20,161,"left");
+        printLine(prefix+item.amount,146,v,24,110,"right");
+        if (i===current && index>0 && index<4) marker(v,localT);
+      });
+      const totalY = 166+4*85-travel;
+      if (index===4 && totalY<ROLL_H-24 && totalY>16) {
+        printLine("TOTAL",-147,totalY,23,130,"left");
+        printLine("$"+total,146,totalY,27,125,"right");
+        if (totalY+58<ROLL_H) codeStrip(totalY+39);
+      }
+      roller(t,travel);
+    });
+  }
+
+  function markupScale(x,y,w,t,p) {
+    const values = [BASE_PRICE,...FEES.map(f=>f.amount)];
+    const colors = [cool,"#FEA8A5","#F58287",hot];
+    let start = x;
+    for (let i=0;i<values.length;i++) {
+      const part = w*values[i]/total;
+      const visible = clamp(w*p-(start-x),0,part);
+      ctx.fillStyle = colors[i];
+      ctx.fillRect(start,y,Math.max(0,visible-3),20);
+      start += part;
+    }
+    const boundary = x + w*BASE_PRICE/total;
+    line([[boundary,y-7],[boundary,y+28]],white,2);
+    drawEnergyConduit(ctx,[[boundary,y+39],[x+w,y+39]],t,{
+      color:hot,progress:p,width:2,pulses:1,
+    });
+  }
+
+  function counter(x,y,w,h,t,index,localT) {
+    glass(x,y,w,h,t,index===0?cool:hot);
+    const sum = BASE_PRICE + FEES.slice(0,index).reduce((a,f)=>a+f.amount,0);
+    const fee = FEES[index-1];
+    const final = index===4;
+    const label = final?"MARKUP ON BASE PRICE":(fee?fee.name.toUpperCase()+" FEE":"ADVERTISED STAY");
+    words(label,x+w/2,y+h*0.16,21,w-56,{family:MONO,color:final?hot:cool});
+    const p = Easing.easeOutCubic(localT/0.9);
+    const value = final
+      ? "+"+Math.round(100*extra/BASE_PRICE*p)+"%"
+      : (fee?"+$":"$")+Math.round((fee?fee.amount:BASE_PRICE)*p);
+    words(value,x+w/2,y+h*0.44,final?Math.min(164,h*0.32):101,w-50,{
+      color:final?hot:white,role:"headline",shadowBlur:final?13:0,shadowColor:withAlpha(hot,0.5),
+    });
+    const breakdown = final?"$400 STAY + $"+extra+" FEES":"RUNNING TOTAL   $"+sum;
+    words(breakdown,x+w/2,y+h*0.71,25,w-50,{family:MONO,color:white});
+    if (final) {
+      markupScale(x+40,y+h*0.82,w-80,t,p);
+    } else {
+      const track = [[x+40,y+h*0.86],[x+w-40,y+h*0.86]];
+      drawEnergyConduit(ctx,track,t,{
+        color:fee?hot:cool,progress:sum/total,width:3,pulses:1,
+      });
+    }
+  }
+
+  function compose(t, { index, localT }) {
+    const final = index===4;
+    const reverse = index===2 || final;
+    const rollX = reverse ? (final?0.80:0.73) : 0.27;
+    const x = page.left+page.w*(isPortrait?0.5:rollX);
+    const y = page.top+page.h*(isPortrait?(final?0.29:0.34):0.53);
+    const lens = [0.90,1.0,0.93,1.03,0.82][index];
+    const s = (isPortrait?1.74:1.57)*lens;
+    const angle = [0.018,-0.026,0.042,-0.015,0.05][index];
+    receipt(x,y,s,angle,t,index,localT);
+    const w = page.w*(isPortrait?0.89:(final?0.56:0.46));
+    const h = final?(isPortrait?520:514):(isPortrait?353:408);
+    const left = isPortrait?(W-w)/2:(reverse?page.left+12:page.right-w-12);
+    const top = isPortrait?page.bottom-h-12:y-h/2;
+    counter(left,top,w,h,t,index,localT);
+  }
+
+  stage.start(t => {
+    const shot = resolveScene(t, SCENES);
+    const camera = computeBeatCamera(t, CUTS, {
+      seed,
+      pushZoom: 0.057,
+      punchZoom: 0.036,
+      driftX: 7,
+      driftY: 5,
+      punchShake: 2,
+    });
+    drawSpotlightBackdrop(ctx, W, H, t, {
+      bgTop: ink,
+      bgBottom: "#090C10",
+      primaryGlow: hot,
+      secondaryGlow: cool,
+      glowAlpha: 0.18,
+      coneAlpha: 0.035,
+      gridAlpha: 0,
+    });
+    stage.useCamera({ ...camera, rotate: camera.angle }, () => {
+      atmosphere(t, shot);
+      drawBokehDust(ctx, W, H, t, {
+        seed,
+        count: 34,
+        color: white,
+        accent: cool,
+        alpha: 0.22,
+      });
+    });
+
+    // Objects move less than the tunnel or set behind them at the cut.
+    stage.useCamera({
+      zoom: 1 + (camera.zoom - 1) * 0.34,
+      x: camera.x * 0.3,
+      y: camera.y * 0.3,
+      rotate: camera.angle * 0.37,
+    }, () => compose(t, shot));
+    drawImpactFlash(stage, t, CUTS, {
+      color: white,
+      strength: 0.23,
+      window: 0.16,
+    });
+    drawCutTransition(stage, t, CUTS, "paper", {
+      color: hot,
+      secondary: ink,
+      window: 0.13,
+    });
+    drawStyledCaptions(stage, t, CAPTIONS, "cinema_yellow", {
+      size: isPortrait ? 31 : 30,
+      color: white,
+      y: isPortrait ? H - 320 : H - 125,
+    });
+  });
+</script>
+</body>
+</html>

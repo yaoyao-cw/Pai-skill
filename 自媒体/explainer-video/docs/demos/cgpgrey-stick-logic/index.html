@@ -1,0 +1,729 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Who Gets the Hat? · CGP Grey Monochrome Stick Logic</title>
+  <script type="importmap">{"imports":{"three":"../../vendor/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import { ExplainerStage } from "../../runtime/stage.js";
+import { clamp, lerp, createRng, smoothstep, Easing, TAU } from "../../runtime/motion.js";
+import { resolveScene } from "../../runtime/cinema.js";
+
+const scenes = [
+  { start: 0,    end: 4.5,  title: "The vacancy", draw: vacancy },
+  { start: 4.5,  end: 9,    title: "Nine pirates", draw: vote },
+  { start: 9,    end: 14,   title: "The count", draw: count },
+  { start: 14,   end: 19,   title: "The objection", draw: objection },
+  { start: 19,   end: 24,   title: "The captain", draw: captain }
+];
+// A ballot's index identifies its owner through the three middle shots.
+const votes = [0, 1, 2, 0, 1, 0, 2, 1, 0];
+// Integer landing frames also drive the sound cues. Subtracting scene start
+// from 9.6s, for example, can leave the clock just shy of frame 18.
+const fps=30;
+const landingFrame=index=>18+9*index;
+const events = [
+  [0.4, "pop"], [1.4, "whoosh"], [2.2, "click"], [2.5, "click"], [2.8, "click"],
+  [4.5, "shutter"], [5.03, "pop"],
+  ...votes.map((_, i) => [5.4 + i * .3, "paper_flip", .4]),
+  ...votes.map((_, i) => [9 + landingFrame(i)/fps, "data_tick", .56]),
+  [12.6, "stamp"], [14, "whoosh"], [14.5, "pop"], [16.2, "marker"],
+  [19.2, "pop"], [21.1, "stamp"], [21.17, "whoosh"], [22.17, "whoosh"], [23.17, "whoosh"]
+].map(([t,sfx,gain=.7]) => ({t,sfx,gain}));
+const stage = new ExplainerStage({
+  id: "cgpgrey-stick-logic", title: "Who Gets the Hat?", duration: 24, fps,
+  chapters: scenes.map(({start,end,title}) => ({start,end,title})), events, bg: "#B4B4B4"
+});
+
+const c = stage.ctx;
+const ink = "#050505", face = "#D4D4D4", white = "#FFFFFF", gold = "#F9CE49";
+const navy = "#182338", wood = "#604635", leather = "#40291F";
+const teams = ["#183998", "#C21223", "#087458"];
+const {sin, cos, PI} = Math;
+const ramp = (t,start,len) => smoothstep(start,start+len,t);
+const snap = (t,start,len=.22) => Easing.easeOutBack((t-start)/len,1.15);
+
+function at(x,y,scale,angle,draw) {
+  c.save();
+  c.translate(x,y);
+  c.rotate(angle);
+  c.scale(scale,scale);
+  draw();
+  c.restore();
+}
+function paint(p,fill,stroke,width) {
+  if (fill) { c.fillStyle=fill; c.fill(p); }
+  if (stroke && width) { c.lineWidth=width; c.strokeStyle=stroke; c.stroke(p); }
+}
+function path(d,fill=null,width=4,stroke=ink) {
+  paint(new Path2D(d),fill,stroke,width);
+}
+function line(points,width=10,color=ink) {
+  const p=new Path2D();
+  p.moveTo(points[0],points[1]);
+  for(let i=2;i<points.length;i+=2) p.lineTo(points[i],points[i+1]);
+  paint(p,null,color,width);
+}
+function oval(x,y,rx,ry,fill=ink,width=0,stroke=ink) {
+  const p=new Path2D();
+  p.ellipse(x,y,rx,ry,0,0,TAU);
+  paint(p,fill,stroke,width);
+}
+function box(x,y,w,h,fill,width=0,r=0,stroke=ink) {
+  const p=new Path2D();
+  p.roundRect(x,y,w,h,r);
+  paint(p,fill,stroke,width);
+}
+
+// Grain is fixed to the cel. A repeating tile avoids any per-frame pixel loop.
+const paper=document.createElement("canvas");
+paper.width=paper.height=256;
+const g=paper.getContext("2d"), noise=g.createImageData(256,256), rng=createRng(4829);
+for(let i=0;i<noise.data.length;i+=4) {
+  const v=rng()<.5 ? 0 : 255;
+  noise.data.set([v,v,v,Math.floor(rng()*10)],i);
+}
+g.putImageData(noise,0,0);
+const grain=c.createPattern(paper,"repeat");
+
+// Flat ink and paper. Reveal complete words on the speaker's accents.
+const lettering='"Comic Sans MS", "Chalkboard SE", "Trebuchet MS", sans-serif';
+function balloon(st,text,x,y,w,h,tipX,tipY,age) {
+  const tail=clamp(tipX-x+(tipX<x+w/2?38:-38),83,w-83);
+  at(x,y,1,0,()=>{
+    const d=`M32 0 H${w-32} Q${w} 0 ${w} 32 V${h-32} Q${w} ${h} ${w-32} ${h}
+      H${tail+40} L${tipX-x} ${tipY-y} L${tail-40} ${h} H32 Q0 ${h} 0 ${h-32} V32 Q0 0 32 0 Z`;
+    c.save();
+    c.shadowOffsetY=5; c.shadowBlur=6; c.shadowColor="#0003";
+    path(d,white,0);
+    c.restore();
+    path(d,null,5.5);
+    const words=text.split(" "), line=words.slice(0,1+Math.floor(age/.095)).join(" ");
+    const pad=st.isPortrait?31:43, em=st.isPortrait?63:67;
+    c.font=`bold ${em}px ${lettering}`;
+    const size=em*Math.min(1,(w-pad*2)/c.measureText(text).width);
+    c.translate(pad,h*.53);
+    c.scale(1,.86);
+    st.drawText(line,0,0,{size,weight:700,family:lettering,letterSpacing:-1.25,
+      baseline:"middle",align:"left",maxWidth:w-pad*2,color:ink,role:"dialogue"});
+  });
+}
+
+// Each faction keeps the same heraldic mark even when the picture loses colour.
+function mark(team,x,y,size) {
+  at(x,y,size,0,()=>{
+    if(team===0) oval(0,0,1,1,white);
+    if(team===1) path("M0 -1.15 L1.15 .9 H-1.15 Z",white,0);
+    if(team===2) path("M0 -1.25 L1.12 0 L0 1.25 L-1.12 0 Z",white,0);
+  });
+}
+function ballot(team,x,y,scale,angle) {
+  at(x,y,scale,angle,()=>{
+    box(-30,-35,60,70,teams[team],5,5,white);
+    mark(team,0,0,17);
+  });
+}
+
+function tricorn() {
+  // A low leather brim, folded crown and a feather curling past the ear.
+  path("M-25 -68 C-50 -100 -115 -100 -122 -48 Q-110 -62 -102 -61 L-104 -54 Q-92 -67 -82 -63 L-84 -56 Q-64 -66 -44 -55Z","#CB1423",4);
+  path("M-112 -63 Q-80 -98 -34 -63 M-86 -77 l-9 0 M-63 -76 l-7 -7",null,2.5,"#761622");
+  path("M-47 -55 L-34 -92 Q-13 -100 34 -89 L45 -50Z","#483628",4);
+  path("M-40 -75 Q-5 -82 38 -71 L40 -62 Q4 -72 -42 -63Z","#1D1815",2.5);
+  path("M-53 -19 C-80 -22 -115 -61 -80 -65 Q-65 -65 -48 -57 Q-9 -78 40 -58 C65 -58 78 -72 93 -57 Q106 -38 54 -19 Q6 -38 -53 -19Z","#352A22",5);
+  path("M-83 -56 Q-66 -55 -48 -49 Q-5 -69 39 -51 Q74 -60 81 -55 M-57 -27 Q-2 -43 54 -27",null,2.6,"#D6AC59");
+  for(const dir of [-1,1]){
+    line([-15*dir,-54,15*dir,-37],3,white);
+    for(const y of [-54,-37]) oval(15*dir,y,2.6,2.6,white);
+  }
+  path("M-6 -44 C-24 -57 -4 -70 8 -61 Q20 -52 6 -44 V-40 H-6Z",white,1.6);
+  oval(-4,-53,3,3.2); oval(4,-53,3,3.2);
+  path("M-2 -48 L0 -51 L2 -48Z",ink,0);
+  line([0,-43,0,-40],1.5);
+}
+function kerchief(color) {
+  path("M48 -22 Q87 -33 91 -4 L67 -13 Q90 -3 78 12 L49 -10Z",color,3.5);
+  path("M-63 -17 Q-67 -34 -43 -42 Q-29 -63 13 -57 Q54 -51 64 -17 Q-3 -30 -63 -17Z",color,4);
+  path("M-60 -22 Q-7 -35 57 -23 M21 -47 L54 -28 M-24 -51 L-39 -43",null,2.3,"#0007");
+  oval(60,-20,10,8,color,3);
+}
+function officer(color) {
+  path("M-48 -29 Q-99 -59 -50 -67 C-6 -76 31 -53 62 -49 Q87 -46 53 -29Z",color,4);
+  path("M-48 -28 Q-1 -39 55 -30 Q99 -23 59 -18 L-50 -22Z","#171923",3);
+  path("M-55 -34 Q-3 -47 57 -34 L54 -24 Q6 -35 -55 -24Z","#F6C94C",3);
+  for(let i=-46;i<51;i+=15) {
+    const y=-34+i*i*.002;
+    line([i-4,y+4,i+4,y-5],2.1,"#5E4122");
+  }
+  for(const d of [-1,1]){
+    c.save();c.scale(d,1);
+    path("M0 -51 L27 -55 L21 -49 H17 L14 -46 L3 -45Z",gold,1.4);
+    c.restore();
+  }
+  oval(0,-49,6,6,gold,1.6);
+  oval(0,-49,2.5,2.5,color);
+}
+function bow(color) {
+  for(const d of [-1,1]) {
+    at(44*d,-34,.79,.47*d,()=>{
+      path("M0 0 Q-30 -25 -24 -1 Q-25 20 0 0 Q24 20 21 -4 Q22 -24 0 0",color,4);
+      line([-13,-3,-5,1,13,-3],2,"#0006");
+      oval(0,0,6,6,color,3);
+    });
+  }
+}
+function beanie(color) {
+  path("M-56 -26 Q-55 -73 8 -58 Q54 -52 56 -21Z",color,4);
+  path("M-61 -26 Q0 -40 60 -25 L60 -13 Q0 -25 -61 -12Z",color,4);
+  path("M-27 -35 Q-23 -51 -12 -58 M28 -36 Q27 -49 15 -55",null,2,"#0006");
+}
+
+// Ship's chart. The red candidate keeps it in the same hand while pointing.
+function chart() {
+  path("M-46 -27 Q-4 -19 43 -28 L49 25 Q13 34 -51 24Z","#E4D2AC",2.3);
+  path("M-40 -10 L-31 -16 L-24 -11 L-12 -14 L-6 -8 L-13 -3 L-29 -5 L-28 5 L-39 3Z M-2 -12 L16 -16 L31 -13 L26 0 L9 -5Z","#B4AA82",1.2,"#A89975");
+  c.save();
+  c.setLineDash([3,3]);
+  path("M-32 15 C-34 4 -3 17 -1 4 S4 3 19 10",null,1.7,"#826243");
+  c.restore();
+  path("M14 6 L28 17 M27 4 L16 18",null,3,"#98453B");
+  line([-39,-24,-39,-31,-35,-26],1.5,"#6A5A3D");
+}
+
+function compass() {
+  oval(0,-21,5,6,null,2.6);
+  oval(0,0,17,17,"#AE844B",3);
+  oval(0,0,13,13,"#DBD1AE",2);
+  for(let i=0;i<8;i++){
+    const a=i*PI/4;
+    line([9*cos(a),9*sin(a),12*cos(a),12*sin(a)],1.2);
+  }
+  path("M-3 0 L0 -11 L3 0Z","#9D1322",.6);
+  path("M-3 0 L0 11 L3 0Z",ink,.6);
+}
+
+// Common rig in head units. Keep feet planted while the torso leans.
+function pirate(t,x,y,s,opts={}) {
+  const {id=0,team,look=0,gazeY=0,tilt=0,mood="flat",hat=false,bare=false,arms,card,raise=0,
+         skirt=false,hair=ink,stance=0,prop}=opts;
+  const blink=(t*1.17+id*1.83+9)%3.9<.085;
+  const limb=pts=>line(pts,8.7);
+  at(x,y,s,0,()=>{
+    limb([0,37,0,149]);
+    limb(skirt ? [-24,231,-24,185,24,185,24,231] : [-37-stance,231,0,145,36-stance,231]);
+    if(skirt) {
+      const cloth=teams[team] || (id===6?"#22758A":"#2D3964");
+      path("M0 134 L-47 205 H47Z",cloth,6.5);
+      path("M0 143 L-22 176 L0 171 L21 176Z","#111929",0);
+      line([-34,195,34,195],5,team!=null?white:gold);
+      if(team!=null) mark(team,0,177,11);
+      else {
+        oval(0,177,11,11,cloth,2,white);
+        for(let j=0;j<6;j++) {
+          const a=TAU*j/6;
+          line([0,177,12*cos(a),177+12*sin(a)],1.9,gold);
+        }
+        oval(0,177,3,3,white);
+      }
+    }
+    if(team!=null && !skirt) {
+      path("M-15 54 L1 51 L21 148 L5 151Z",teams[team],3);
+      line([-10,60,7,143],1.7,"#FFFFFF94");
+      at(3,102,1,-.19,()=>{
+        box(-14,-15,28,30,teams[team],2.8,3);
+        mark(team,0,0,9);
+      });
+    }
+    if(!skirt) at(0,145,1,-.12,()=>{
+      box(-20,-7,40,14,leather,3,2);
+      box(-10,-8,20,16,"#473226",2.6,2,"#C7A471");
+      line([3,0,10,0],1.8,"#DAB974");
+    });
+    const hands=arms || [[-34,100,-60,145],[35,102,63,145]];
+    limb([0,64,...hands[0]]);
+    if(card!=null) {
+      const hx=lerp(49,82,raise), hy=lerp(152,76,raise);
+      limb([0,64,36+5*raise,105-7*raise,hx,hy]);
+      at(hx,hy,1,lerp(.28,-.29,raise),()=>{
+        ballot(card,13,-10,.88,0);
+        line([-14,0,-6,-3],5);
+      });
+    } else limb([0,64,...hands[1]]);
+    if(prop==="compass") at(hands[0][2],hands[0][3]-7,1,-.38,compass);
+    if(prop==="chart") at(hands[0][2]-36,hands[0][3]-6,.93,-.09,chart);
+    at(0,0,1,tilt,()=>{
+      if(skirt) for(const d of [-1,1]) {
+        c.save();
+        c.scale(d*(card!=null ? .69 : 1),card!=null ? .59 : 1);
+        path("M35 -36 C100 -27 53 55 97 49 C115 47 108 31 104 29",null,7.3,hair);
+        c.restore();
+      }
+      oval(0,0,62,48,face,9.8);
+      if(id===1 || id===5) {
+        for(let i=0;i<23;i++){
+          const a=.22+(i%12)*.245+(i>=12 ? .1 : 0);
+          oval(cos(a)*(i<12?52:46),sin(a)*(i<12?40:34)+.6,1.8,1.55);
+        }
+      }
+      const eyeY=-8+gazeY*4;
+      for(const d of [-1,1]) {
+        const ex=d*22+look*10;
+        if(blink) line([ex-7,eyeY,ex+7,eyeY],5.3);
+        else oval(ex,eyeY,9.2,7);
+        if(mood==="angry") line([ex-d*10,-14,ex+d*12,-22],4.8);
+        if(mood==="doubt" && d===1) line([ex-11,-21,ex+9,-16],4.2);
+      }
+      if(id===4 || id===7) {
+        line([-50,-25,-18,-5,50,-24],3.5);
+        oval(-20,-6,16,13);
+      }
+      if(id===3) {
+        for(const d of [-1,1]) oval(d*23,-6,19,14,"#FFFFFF26",2.6);
+        line([-4,-7,4,-7],2);
+      }
+      at(look*9,17,1,0,()=>{
+        if(mood==="smug") path("M-24 -6 Q-10 17 23 -6",null,6);
+        else if(mood==="laugh") path("M-28 -8 Q0 30 28 -8Z",ink,4);
+        else if(mood==="talk" || mood==="angry") path("M-21 7 Q-7 -21 15 -8 L21 7Z",ink,3);
+        else if(mood==="sad") path("M-16 6 Q0 -7 16 5",null,5.5);
+        else if(mood==="o") oval(0,2,9,11);
+        else line([-15,2,15,mood==="doubt"?-4:2],5.6);
+      });
+      if(bare && !hat) return;
+      if(hat) tricorn();
+      else if(id===0 || id===8 || id===6) officer(id===0?teams[0]:id===6?"#267FA9":navy);
+      else if(skirt) bow(teams[team] || "#A32D58");
+      else if(id===3 || id===9) beanie(id===3?"#DD941D":"#137077");
+      else if(id!==7) kerchief(id===1?teams[1]:id===4?"#68513D":id===5?"#612D52":"#A62725");
+    });
+  });
+}
+
+// The horizon stays straight while the deck and the hanging line move independently.
+function sea(st,t,horizon,coast=false) {
+  const W=st.W,H=st.H;
+  const sky=c.createLinearGradient(0,0,0,horizon);
+  sky.addColorStop(0,coast?"#57B4BD":"#85AADA");
+  sky.addColorStop(1,coast?"#C5EDF2":"#D6F2FD");
+  box(-500,-480,W+1000,H+1000,sky);
+  for(const [u,v,k] of [[-.09,.8,1],[.69,.34,1.37],[.27,.77,1.52],[.08,.56,.53]]) {
+    at(W*u+t*12,horizon*v,k*(st.isPortrait ? .78 : 1),0,()=>{
+      path("M-135 0 L-53 -6 Q-37 -35 -2 -29 C2 -72 59 -101 98 -77 Q125 -65 116 -36 Q180 -54 194 -19 Q231 -35 262 -11 L388 0Z",white,0);
+      path("M216 12 L394 8 L437 12Z",white,0);
+    });
+  }
+  if(coast) {
+    at(W,horizon,st.isPortrait ? .68 : 1,0,()=>{
+      path("M-1440 0 L-1250 -22 L-1180 -12 L-984 -63 L-835 -40 L-640 -102 L-480 -80 L0 -60 V0Z","#77A4AA",0);
+      path("M-584 0 Q-560 -60 -518 -47 Q-470 -101 -422 -61 L-201 -122 L85 -80 V0Z","#406B61",0);
+      // A weathered arch on the headland, cut through to the sky.
+      path("M-344 -66 L-333 -151 Q-297 -244 -203 -212 L-184 -218 L-155 -155 L-142 -81 L-194 -82 L-218 -155 Q-260 -201 -296 -145 L-300 -71Z","#333C42",0);
+      path("M-345 -64 L-341 -120 L-329 -154 L-306 -190 L-292 -185 L-289 -203 L-249 -218 L-234 -210 L-242 -193 L-263 -192 Q-325 -166 -314 -70Z","#878775",0);
+      path("M-344 -106 l27 -2 M-337 -135 l20 3 M-324 -162 l18 9 M-280 -202 l7 10",null,3,"#494F4E");
+      path("M-278 -211 L-238 -226 L-207 -215 L-164 -218 L-155 -193 L-195 -197 L-208 -193 L-212 -207Z","#508329",0);
+      path("M-470 1 L-413 -42 L-350 -55 L-270 -94 L-173 -88 L-130 -123 L-80 -116 L-35 -139 L350 -123 V1Z","#487A32",0);
+      path("M-485 0 L-439 -33 L-356 -41 L-303 -70 L-239 -65 L-219 -79 L-166 -77 L-76 -109 L29 -98 L68 0Z","#273F42",0);
+      path("M-369 -38 L-308 -74 L-230 -69 L-284 -50Z M-158 -78 L-90 -115 L0 -113 L-97 -92Z","#73954D",0);
+      path("M-463 -1 l44 -24 l61 -8 l-32 16 l-30 2 l-8 14 M-285 -34 l86 -28 l-21 22 l-94 22Z","#646F69",0);
+    });
+  }
+  box(-500,horizon,W+1000,H+500,"#487EA4");
+  line([-500,horizon,W+500,horizon],3,"#3D6E91");
+  const r=createRng(154);
+  for(let i=0;i<36;i++) {
+    const x=r()*(W+400)-200+sin(t*1.6+i)*13, y=horizon+r()*(H-horizon);
+    line([x,y,x+12+r()*77,y],2+r()*2,i%2?"#C0E7F528":"#143B5919");
+  }
+}
+function rope(x1,y1,x2,y2,w) {
+  const len=Math.hypot(x2-x1,y2-y1);
+  at(x1,y1,1,Math.atan2(y2-y1,x2-x1),()=>{
+    line([0,0,len,0],w+6);
+    line([0,0,len,0],w,"#665849");
+    for(let i=0;i<len-w*.6;i+=w) line([i,-w/2,i+w*.55,w/2],2.4,"#211D18");
+  });
+}
+function stays(x,y,width,spread,rungs) {
+  for(let i=0;i<3;i++) rope(x+i*width-spread,-120,x+i*width,y,14);
+  for(const v of rungs) {
+    const left=x-spread*(y-v)/(y+120);
+    rope(left-34,v,left+width*2+34,v-5,11);
+    for(let i=0;i<3;i++) at(left+width*i,v-i*2.5,1,-.17,()=>{
+      box(-18,-20,36,40,"#392D24",5,10);
+      for(let j=-1;j<=1;j++) line([-15,9*j-2,15,9*j+2],5,"#7D6B53");
+      line([-22,12,-25,32],6);
+    });
+  }
+}
+function rig(st,t,horizon,floor) {
+  const W=st.W,p=st.isPortrait;
+  sea(st,t,horizon);
+  if(p) stays(995,floor,140,193,[265,524,787]);
+  else stays(1326,floor,228,137,[261,716]);
+  box(-400,floor,W+800,700,"#493B31",8);
+  for(let i=-9;i<=9;i++) {
+    const x=W/2+i*143;
+    line([x,floor,x+165*i,floor+650],5,"#27201D");
+    line([x+8,floor,x+8+165*i,floor+650],2.6,"#765C44");
+    oval(x+17+i*7,floor+21,5,3,"#251F1C");
+    line([x+54,floor+10,x+49+i*12,floor+58],3,"#352A21");
+  }
+  for(let y=floor+82;y<st.H+180;y+=108) line([-400,y,W+400,y],4,"#342923");
+  box(-400,floor-84,W+800,80,"#372E28",7);
+  for(let i=0;i<5;i++) {
+    const x=W*(i+.5)/5;
+    box(x-13,floor-156,26,155,"#514032",6);
+    oval(x,floor-29,5,5,"#AF9362",2);
+  }
+  box(-400,floor-175,W+800,27,"#544233",8,9);
+  line([-400,floor-167,W+400,floor-167],4,"#83654B");
+  for(const side of [0,1]) {
+    c.save();
+    if(side){c.translate(W,0);c.scale(-1,1);}
+    at(0,floor,1,0,()=>{
+      path("M-90 -427 H22 V-325 Q22 -165 151 -152 Q105 -92 210 -82 H312 V0 H-90Z","#382E28",8);
+      path("M-8 -399 Q-28 -232 76 -172 L104 -150 Q71 -91 164 -80",null,7,"#685340");
+      path("M-101 -436 H67 Q94 -435 104 -410 Q100 -382 75 -388 L61 -405 H-100Z","#584531",6);
+      oval(89,-401,12,12,leather,4);
+    });
+    c.restore();
+  }
+}
+function emphasis(x,y,scale,t) {
+  if(t<=0) return;
+  at(x,y,scale,0,()=>{
+    for(const d of [-1,1]) for(const j of [-1,0,1]) {
+      const radius=d<0?150:127;
+      line([radius*d,30*j,(radius+24*t)*d,(30+9*t)*j],5);
+    }
+  });
+}
+
+// On the narrow deck the third actor stands on a coopered rum barrel.
+function barrel(x,y,height) {
+  at(x,y,1,0,()=>{
+    path(`M-127 0 Q-175 ${height/2} -127 ${height} Q0 ${height+33} 127 ${height} Q175 ${height/2} 127 0Z`,wood,8);
+    for(let i=-2;i<=2;i++) {
+      line([i*47,0,i*54,height*.49,i*47,height+9],4,leather);
+      line([i*47+12,26,i*54+12,height*.43],3,"#997152");
+    }
+    for(const v of [.13,.83]){
+      const h=v*height;
+      path(`M-140 ${h} Q0 ${h+29} 140 ${h} v30 q-140 29 -280 0Z`,"#676A6A",5);
+      for(let i=-2;i<=2;i++) oval(i*55,h+28-i*i*2,5,5,"#BABAB2",2);
+    }
+    oval(0,0,128,21,"#A37C53",7);
+    oval(0,0,106,12,wood,3);
+  });
+}
+
+function vacancy(t,st) {
+  const p=st.isPortrait, mid=st.W/2, safe=st.safe;
+  const floor=p?1455:880, head=p?725:542;
+  const punch=ramp(t,1.39,.27)-ramp(t,1.78,.29);
+  const tug=ramp(t,1.36,.28);
+  st.useCamera({zoom:1+(p ? .06 : .078)*punch,y:-(p?42:11)*punch},()=>{
+    rig(st,t,p?916:382,floor);
+    if(p) barrel(mid,1100,415);
+    const hatY=(p?540:311)-tug*56+sin(t*3)*6;
+    const hatS=p?1.91:1.7;
+    const hatX=mid+sin(t*3.1)*20;
+    rope(mid,-140,hatX,hatY-hatS*83,11);
+    emphasis(hatX,hatY-hatS*57,hatS*.89,ramp(t,1.47,.13)-ramp(t,2.05,.15));
+    at(hatX,hatY,hatS,.056*sin(t*3.1),tricorn);
+    for(const [i,side] of [[0,0],[1,-1],[2,1]]) {
+      const s=p?(i===0?1.6:1.93):1.74;
+      const u=snap(t,2.2+.3*i), react=ramp(t,3.21+i*.13,.18);
+      const x=mid+side*(p?266:541), y=p&&i!==0?1152:head;
+      const reach=ramp(t,1.48,.19)*(1-u);
+      const hand=i===1?[-49,102,p?-12:-55,107+6*u]:
+                 i===0?[-45,101,-74,76+7*react]:[-47,98,-12,126];
+      const point=i===2?[45,101,56-48*u,140-66*u]:
+                  i===1?[42,83,71-64*u,77-7*u]:[48,103-20*reach,60-53*u+28*reach,138-66*u-86*reach];
+      const talking=i===(p?0:1) && t>.4 && t<1.45;
+      pirate(t,x,y,s,{id:i,team:i,skirt:i===2,prop:i===1?"chart":i===0?"compass":null,
+        look:lerp(-side,i===0?-1:-side,react),gazeY:-1+u,stance:side*7,
+        tilt:-side*.09-.15*u+.17*react,
+        mood:i===0&&reach>.36?"talk":talking?(Math.floor(t*9)%3?"talk":"o"):react>.4?(i?"doubt":"flat"):u>.4?"smug":"flat",
+        arms:[hand,point]});
+    }
+  });
+  if(t>.4 && t<1.36) {
+    if(p) balloon(st,"Who gets the hat?",mid-393,safe.top+26,786,117,mid-68,327,t-.4);
+    else balloon(st,"Who gets the hat?",safe.x+4,safe.top+20,606,113,426,413,t-.4);
+  }
+}
+
+const crew=[3,4,6,8,5,7,9,10,11];
+const hairColor=index=>index===7?"#DDAF24":"#211D1F";
+function vote(t,st) {
+  const p=st.isPortrait, mid=st.W/2;
+  const pull=1-ramp(t,.06,.52);
+  st.useCamera({zoom:1+pull*(p ? .055 : .064),y:pull*(p?-26:0)},()=>{
+    box(-100,-100,st.W+200,st.H+200,"#6C8F59");
+    const r=createRng(72);
+    for(let i=0;i<(p?148:106);i++) {
+      const x=r()*st.W,y=r()*st.H, w=10+r()*26;
+      const color=i%4?"#324A3260":"#C1C49060";
+      line([x,y,x+w*.52,y-3,x+w,y-1],2.3,color);
+      if(i%6===0) line([x-4,y+6,x+w*.27,y+4,x+w*.48,y+6],2,color);
+    }
+    // Stagger the back rank and let the eye follow each handoff.
+    votes.forEach((team,i)=>{
+      const row=p?Math.floor(i/3):Number(i>=4);
+      const s=p?1.32+(i%3-1)*.052:(row?1.28:1.14)+[.03,-.04,.07,0,.04,-.01,.06,-.07,.02][i];
+      const x=p?mid+(i%3-1)*320-28:[346,712,1095,1462,194,548,909,1280,1635][i];
+      const feet=(p?770+row*461:row?989:570)+[6,-4,10,-13,-9,15,-3,4,-11][i];
+      const u=snap(t,.9+.3*i), turn=ramp(t,3.48+i*.063,.18);
+      const call=i===1 && t>.52 && t<1.39;
+      const gesture=[[-42,101,-7,126],[-32,108,-56,147],[-45,85,-23,40]][i%3];
+      pirate(t,x,feet-231*s,s,{
+        id:crew[i],skirt:i===2 || i===7,hair:hairColor(i),stance:(i%4-2)*5,
+        look:turn?-.6:u>.4?(i%2?1:-.4):1,gazeY:turn,
+        tilt:(i%3-1)*.084-.16*u+.22*turn,
+        mood:call?(Math.floor(t*9)%2?"talk":"o"):turn>.5?"flat":u>.45?(i%3?"smug":"flat"):"doubt",
+        card:team,raise:u-.22*turn,arms:[gesture]
+      });
+    });
+  });
+  if(t>.52) balloon(st,"One pirate, one vote.",mid-(p?413:571),st.safe.top+7,
+                    p?826:795,p?123:104,p?mid-34:711,p?351:221,t-.52);
+}
+
+// Each landing changes one count. Keep its numeral next to the actual papers.
+const piles=teams.map((_,team)=>votes.flatMap((v,i)=>v===team?[i]:[]));
+function count(t,st) {
+  const p=st.isPortrait, mid=st.W/2;
+  box(0,0,st.W,st.H,"#B4B4B4");
+  const frame=Math.floor(t*fps+1e-7);
+  const verdict=ramp(t,3.27,.33);
+  const zoom=ramp(t,3.55,.25);
+  st.useCamera({zoom:1+.046*zoom,x:p?0:-27*zoom,y:p?-34*zoom:0},()=>{
+    piles.forEach((papers,team)=>{
+      const x=p?247:mid+(team-1)*545-111;
+      const y=p?337+team*518:491;
+      const s=p?1.49:1.93;
+      const total=papers.filter(i=>frame>=landingFrame(i)).length;
+      const win=team===0 && verdict===1;
+      const hit=total?sin(PI*clamp((t-landingFrame(papers[total-1])/fps)/.22)):0;
+      // The winner points to the four, then lowers his arm as the others turn.
+      const point=team===0 ? ramp(t,3.58,.43)-ramp(t,4.38,.53) : 0;
+      const watch=team===0?ramp(t,4.09,.25):-1;
+      const turn=team===0?0:ramp(t,4.27+.16*team,.29);
+      pirate(t,x,y,s,{id:team,team,skirt:team===2,hat:win,bare:team===0 && verdict>.5,
+        look:lerp(1,watch,verdict),gazeY:.58*ramp(t,0,.28)-hit-.58*verdict-.75*point,
+        tilt:.09+.045*hit-(win ? .18 : .13*verdict)-.13*turn,mood:win?(t<4.1?"laugh":"smug"):verdict>0?"sad":"flat",
+        arms:[team===2?[-41,107,-59,149]:[-47,103,-5,124],
+              [43,98+6*hit-17*point,71+10*point,114-24*hit-72*point]]});
+      if(team===0 && verdict>0 && !win) {
+        const drop=lerp(p?178:239,y,verdict);
+        at(x,drop,s*(.67+.33*verdict),-.09,tricorn);
+      }
+      const pileX=x+(p?531:282), base=y+(p?264:382);
+      papers.forEach((index,j)=>{
+        const u=clamp(1+(t-landingFrame(index)/fps)/.35);
+        if(!u) return;
+        const dx=[-65,60,8,-16][j], dy=[0,3,-28,-92][j];
+        const fall=(1-u*u)*(p?264:base+dy-424);
+        const angle=[-.47,.56,-.11,.32][j]+(1-u)*2.7;
+        const fan=ramp(u,.64,.36);
+        ballot(team,pileX+lerp(p?0:-16,dx,fan),base+dy-fall,1.24+.37*fan,angle);
+      });
+      // Offset the totals out of the flight path. The figure leans in on the tick.
+      const nx=p?504:pileX, ny=p?y+89:y-256;
+      const size=(p?139:148)*(1+.1*hit);
+      at(nx,ny,1,(team-1)*.072-.065*hit,()=>{
+        st.drawText(String(total),0,0,{
+          family:'"Arial Black", "Arial", sans-serif',weight:900,size,align:"center",baseline:"middle",
+          color:teams[team],strokeColor:white,strokeWidth:12,role:"tally"
+        });
+        if(win) {
+          for(const d of [-1,1]) for(let j=-1;j<=1;j++) {
+            const dx=j*34, dy=d*88;
+            line([dx,dy,dx*1.26,dy*1.2],5);
+          }
+        }
+      });
+    });
+  });
+}
+
+const dissenters=votes.flatMap((v,i)=>v!==0?[i]:[]);
+function objection(t,st) {
+  const p=st.isPortrait, mid=st.W/2;
+  box(0,0,st.W,st.H,"#D4D4D4");
+  const focus=ramp(t,2.1,.34);
+  st.useCamera({zoom:1+(p ? .024 : .031)*focus,x:p?0:28*focus,y:p?-29*focus:0},()=>{
+    dissenters.forEach((index,i)=>{
+      const row=i<2?0:1;
+      const s=p?1.11:[1.45,1.59,1.46,1.48,1.69][i];
+      const x=p?mid-28+(i-(row?3:.5))*312:175+i*259;
+      const y=p?431+row*380:919-s*231;
+      const u=snap(t,.34+i*.105), voice=i===(p?0:4);
+      const talk=voice&&t>.5&&t<2.06;
+      const mouth=["angry","o","talk","flat"][Math.floor(t*9)%4];
+      const exchange=ramp(t,3.58+.14*i,.17);
+      const pose=[[-48,100,-7,129],[-39,100,-21,137],[-39,81,-25,43]][i%3];
+      pirate(t,x,y,s,{
+        id:crew[index],skirt:index===2||index===7,hair:hairColor(index),
+        mood:talk?mouth:u>.5?(i===2?"doubt":"sad"):"flat",
+        look:exchange&&i%2===0?-1:p ? .4 : 1,gazeY:p ? .9 : 0,tilt:.09*u-.15*focus+.14*exchange,stance:(i-2)*4,
+        card:votes[index],raise:u*(voice?1:.61+.32*(i%2))-.14*focus-.44*exchange,arms:[pose]
+      });
+    });
+    const x=p?mid:1670, y=p?1323:488;
+    const consider=ramp(t,2.5,.56), answer=ramp(t,3.17,.15);
+    // Lead the cut into the four cards with his eyes and empty hand.
+    const prepare=ramp(t,4.36,.55);
+    pirate(t,x,y,p?1.56:1.83,{team:0,hat:true,look:-1+answer-prepare,
+      gazeY:(p?-.95+answer:0)+.72*prepare,
+      mood:answer>.45?"smug":focus>.5?"doubt":"flat",tilt:.15*focus-.1*consider-.13*answer,
+      arms:[[-51,106,-8,133-10*prepare],[53,103,57-50*focus,149-21*focus]]});
+    if(focus>0) {
+      at(p?mid-384:1387,p?1161:548,focus*(p?1:.86),p ? .61 : -.26,()=>{
+        path("M0 -10 L118 -13 L117 -37 L174 0 L117 36 L118 12 L0 10Z","#B51522",3.2);
+      });
+    }
+  });
+  if(t>.5)balloon(st,"Five of us picked someone else!",p?mid-452:258,st.safe.top+14,
+                 p?904:1240,p?124:137,p?362:1192,p?324:404,t-.5);
+}
+
+function oar(x,y,dir,angle,length) {
+  at(x,y,1,0,()=>{
+    c.scale(dir,1);
+    c.rotate(angle);
+    line([-114,0,length,0],24);
+    line([-114,0,length,0],15,"#9B693B");
+    at(length,0,1,0,()=>{
+      path("M-137 -8 L-91 -29 L10 -29 Q28 0 10 29 L-91 29 L-137 8Z","#A36F40",5);
+      line([-106,-1,3,-1],3,"#714625");
+    });
+  });
+}
+
+function gunwale(beam,pivot,angle,length,wide) {
+  path(`M${-beam} 0 H${beam} Q${beam-58} 224 ${beam-236} 253 H${236-beam} Q${58-beam} 224 ${-beam} 0Z`,wood,9);
+  for(let i=1;i<4;i++) {
+    const w=beam-i*25-i*i*6;
+    line([-w,i*56,w,i*56],5,"#342117");
+    line([-w+9,i*56+5,w-9,i*56+5],2,"#775743");
+    for(let k=-2;k<=2;k++) oval(w*k*.45,i*56-9,4.5,4,"#2F231C");
+  }
+  box(-beam-18,-27,beam*2+36,46,"#352820",8,12);
+  line([-beam,-16,beam,-16],5,"#977451");
+  for(let j=-1;j<=1;j++){
+    const x=j*beam*.395;
+    oval(x,105,48,48,"#AE8B50",7);
+    oval(x,105,35,35,"#1C242E",5);
+    path(`M${x-22} 105 q0 -20 21 -21`,null,5,"#4B5667");
+    for(let k=0;k<8;k++) oval(x+41*cos(k*PI/4),105+41*sin(k*PI/4),3,3);
+  }
+  if(!wide) return;
+  for(const side of [-1,1]){
+    const x=side*pivot;
+    oar(x,-16,side,angle,length);
+    oval(x,-16,20,20,"#C1994F",5);
+    oval(x,-16,8,8,leather);
+  }
+}
+
+function captain(t,st) {
+  const p=st.isPortrait, mid=st.W/2;
+  // Cut on the hand dropping, then pull back the last few percent for the order.
+  const wide=t>=1.82;
+  const reveal=ramp(t,1.82,.28);
+  const phase=TAU*(t-2.16);
+  const angle=(p?1.26:.78)+(p ? .275 : .245)*sin(phase)*reveal;
+  const pivot=p?325:546, length=p?251:317;
+  const y=p?758:483, hull=p?1378:761, surface=hull+201;
+  const zoom=wide?1+.043*(1-reveal):p?1.46:1.76;
+  st.useCamera({zoom,x:!wide&&p?-61:0,y:wide?0:y-st.H/2+(p?38:-47)},()=>{
+    sea(st,t,p?914:420,true);
+    const bob=sin(t*3.4)*8;
+    const roll=.012*sin(t*2.7);
+    at(mid,bob,1,roll,()=>{
+      const beam=p?497:763;
+      if(p) barrel(0,1275,190);
+      const show=ramp(t,.14,.23)-ramp(t,1.53,.24);
+      const handX=lerp(-8,p?-96:-111,show), handY=lerp(123,114,show);
+      const speech=t>.2&&t<.98 || t>2.08&&t<2.5;
+      const mood=speech?(Math.floor(t*8)%2?"talk":"laugh"):t<.2?"flat":t<2.08?"smug":"laugh";
+      const s=p?2.24:1.89;
+      pirate(t,0,y,s,{team:0,hat:true,tilt:-.08+.12*reveal,look:t<.87?-1:reveal,
+        mood,arms:[[-53,108,handX,handY],[48,101,7+80*reveal,128-89*reveal]]});
+      // The captain has exactly the four papers that just won the hat.
+      if(show>0) at(handX*s,y+handY*s,s*show*(p ? .82 : 1),-.03,()=>{
+        for(let i=0;i<piles[0].length;i++) at(0,0,1,(i-1.5)*.72,()=>ballot(0,0,-54,.69,0));
+        line([-19,-13,0,0,19,-13],8.7);
+        line([-10,-31,0,0,10,-31],7.5);
+      });
+      if(wide) for(const side of [-1,1]){
+        const x=side*(p?292:459);
+        const rowY=hull-(p?235:233);
+        const pull=cos(phase)*reveal, dy=sin(phase)*13*reveal;
+        const scale=p?1.56:1.68;
+        // Both grips follow the same shaft as it turns in the oarlock.
+        const actorX=x+side*pull*23;
+        const grip=distance=>[
+          (side*(pivot-distance*cos(angle))-actorX)/scale,
+          (hull-16-distance*sin(angle)-rowY-dy)/scale
+        ];
+        pirate(t,actorX,rowY+dy,scale,{id:side<0?1:2,team:side<0?1:2,
+          skirt:side>0,mood:t>2.44?"sad":"doubt",look:-side,tilt:side*(.11+pull*.16),
+          arms:[[-side*20,98,...grip(103)],[side*57,91,...grip(63)]]});
+      }
+      at(0,hull,1,0,()=>gunwale(beam,pivot,angle,length,wide));
+    });
+    // The blade meets a horizontal surface even as the hull rolls.
+    box(-400,surface,st.W+800,st.H,"#40759B");
+    for(const dir of [-1,1]) {
+      const a=angle+dir*roll;
+      const pinX=mid+dir*pivot*cos(roll)-(hull-16)*sin(roll);
+      const pinY=bob+dir*pivot*sin(roll)+(hull-16)*cos(roll);
+      const reach=(surface-pinY)/sin(a);
+      const splash=reveal*clamp((length+15-reach)/48)*(.68+.32*cos(phase));
+      if(splash>0)at(pinX+dir*reach*cos(a),surface,splash,0,()=>{
+        path("M-69 0 Q-85 -35 -30 -16 Q-51 -86 -4 -33 Q39 -90 22 -18 Q69 -53 64 0Z","#D2E6F0",0);
+        oval(-60,-50,6,10,white);
+        oval(45,-60,6,8,white);
+      });
+    }
+    const r=createRng(49);
+    for(let i=0;i<25;i++) {
+      const x=r()*st.W+13*sin(i+phase), w=45+r()*164, v=surface+r()*(st.H-surface);
+      line([x,v,x+w,v],r()*4+2,i%3?"#32668D":"#93BBD0");
+    }
+    for(let i=-2;i<10;i++){
+      const x=i*231+t*19;
+      path(`M${x} ${surface} q46 -23 94 -4 q36 10 75 3 l62 1 v28 h-231Z`,"#40759B",0);
+      path(`M${x} ${surface} q46 -23 94 -4 q36 10 75 3`,null,4,"#B3DCE8");
+    }
+  });
+  if(t>.2 && (t<=1.76 || t>=2.1)) {
+    const order=t>=2.1;
+    const w=order?392:(p?696:645);
+    const top=st.safe.top+(p?77:17);
+    const h=p?133:115;
+    balloon(st,order?"Now row.":"Four picked me.",mid-w/2-(p?0:order?82:154),top,w,h,
+            mid-(order?55:119),top+h+(p?149:49),t-(order?2.1:.2));
+  }
+}
+
+stage.start((t,st)=>{
+  const {scene,localT}=resolveScene(t,scenes);
+  c.save();
+  c.lineCap="round";
+  c.lineJoin="round";
+  scene.draw(localT,st);
+  c.globalAlpha=.42;
+  c.fillStyle=grain;
+  c.fillRect(0,0,st.W,st.H);
+  c.restore();
+});
+</script>
+</body>
+</html>

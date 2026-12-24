@@ -1,0 +1,51 @@
+{
+  "id": "canon-ship-turntable",
+  "station": "06-science-3d",
+  "stationTitleEn": "How Things Work & 3D Cutaways",
+  "stationTitleZh": "万物原理与三维视觉奇观",
+  "order": 115,
+  "titleEn": "Cinematic Ship Turntable",
+  "titleZh": "影视舰船美学转台拆解",
+  "taglineEn": "Orbit a weathered cargo tug, duck beneath its hull and measure the gap that makes the whole design work.",
+  "taglineZh": "环绕一艘漆面斑驳的货运飞船，钻到船腹下，量一量高脚起落架给货舱留了多少空间。",
+  "palette": [
+    "#101722",
+    "#718499",
+    "#D5D2BF",
+    "#EB4828",
+    "#FFC256"
+  ],
+  "bgm": "editorial_pulse",
+  "demoTitleEn": "Why Does the Magpie Have Such Long Legs?",
+  "demoTitleZh": "喜鹊号的腿为什么这么长？",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js section-lofted hull and telescoping landing gear",
+    "Procedural PMREM hangar lighting, panel wear and shadow mapping",
+    "Perspective orbit and orthographic clearance grid",
+    "Depth-layered Canvas scenery and silhouette wipes"
+  ],
+  "bestForEn": [
+    "Fictional spacecraft design critiques",
+    "Vehicle scale comparisons",
+    "Science fiction production design"
+  ],
+  "bestForZh": [
+    "虚构舰船设计点评",
+    "载具尺度对比",
+    "科幻影视美术解析"
+  ],
+  "benchmarkChannel": {
+    "name": "EC Henry",
+    "handle": "@ECHenry",
+    "url": "https://www.youtube.com/@ECHenry",
+    "subscribers": 246000,
+    "subscribersDisplay": "246K",
+    "referenceVideo": "https://www.youtube.com/watch?v=77bTJiaAeW4",
+    "referenceTitle": "Why Walkers Exist in Star Wars"
+  }
+}

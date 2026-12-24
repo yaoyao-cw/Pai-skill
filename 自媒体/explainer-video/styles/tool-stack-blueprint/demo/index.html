@@ -1,0 +1,463 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Anatomy of a one-person studio</title>
+</head>
+<body>
+<script type="module">
+import { ExplainerStage } from "/core/runtime/stage.js";
+import {
+  TAU, lerp, smoothstep, createRng, noise2D, withAlpha, Easing,
+} from "/core/runtime/motion.js";
+import {
+  resolveScene, drawCutTransition, drawStyledCaptions,
+} from "/core/runtime/cinema.js";
+import {
+  computeBeatCamera, drawSpotlightBackdrop, drawBokehDust,
+  drawLiquidGlassCard, drawEnergyConduit, drawImpactFlash,
+} from "/core/runtime/cinema-fx.js";
+import { drawIsoPrism } from "/core/runtime/primitives.js";
+
+const SHOTS = [
+  {
+    "start": 0,
+    "end": 4,
+    "heading": "One studio.",
+    "detail": "Four working layers",
+    "readout": "ASSEMBLY   /   FOUR-LAYER STACK"
+  },
+  {
+    "start": 4,
+    "end": 8,
+    "heading": "Research",
+    "detail": "Collect three sources",
+    "readout": "INPUT   /   SOURCE NOTES"
+  },
+  {
+    "start": 8,
+    "end": 12,
+    "heading": "Writing",
+    "detail": "Resolve one argument",
+    "readout": "HANDOFF   /   SCRIPT"
+  },
+  {
+    "start": 12,
+    "end": 16,
+    "heading": "Pure-Code Motion",
+    "detail": "Compile the frames",
+    "readout": "BUILD   /   FRAME SEQUENCE"
+  },
+  {
+    "start": 16,
+    "end": 20,
+    "heading": "Distribution",
+    "detail": "Route one master",
+    "readout": "OUTPUT   /   WIDE + VERTICAL"
+  }
+];
+// cinema-fx expects the half-sine ease on this runtime's easing table.
+Easing.easeOutSine ??= u => Math.sin(u * Math.PI / 2);
+const CUTS = SHOTS.slice(1).map(shot => shot.start);
+const CAPTIONS = [
+  {
+    "start": 0.18,
+    "end": 3.85,
+    "text": "One idea enters a four-layer studio."
+  },
+  {
+    "start": 4.12,
+    "end": 9.72,
+    "text": "Research gives the writer something to test."
+  },
+  {
+    "start": 9.94,
+    "end": 15.83,
+    "text": "The script sets the timing. Code draws the frames."
+  },
+  {
+    "start": 16.12,
+    "end": 19.88,
+    "text": "One master leaves in two formats."
+  }
+];
+const EVENTS = [
+  { t: 0.1, sfx: "riser" },
+  { t: 1.1, sfx: "sub_hit" },
+  { t: 4, sfx: "shutter" },
+  { t: 5.5, sfx: "ping" },
+  { t: 8, sfx: "pop" },
+  { t: 10.1, sfx: "shutter" },
+  { t: 12, sfx: "impact" },
+  { t: 14.6, sfx: "whoosh" },
+  { t: 16, sfx: "whoosh" },
+  { t: 18.4, sfx: "chime" }
+];
+
+const stage = new ExplainerStage({
+  id: "tool-stack-blueprint",
+  title: "Anatomy of a one-person studio",
+  duration: 20,
+  fps: 30,
+  bg: "#0B1832",
+  captions: CAPTIONS,
+  events: EVENTS,
+});
+stage.meta.narration = CAPTIONS.map(cue => cue.text).join(" ");
+stage.meta.bgm = "cyber_grid";
+
+const { ctx } = stage;
+const PAPER = "#EFF7FC";
+const INK = "#0B1832";
+const ACCENT = "#7DE7FF";
+const TYPE = "'Arial', sans-serif";
+const MONO = "Menlo, Consolas, monospace";
+
+function line(points, color, width = 1) {
+  ctx.beginPath();
+  for (const [i, [x, y]] of points.entries()) {
+    if (i === 0) ctx.moveTo(x, y);
+    else ctx.lineTo(x, y);
+  }
+  ctx.lineWidth = width;
+  ctx.strokeStyle = color;
+  ctx.stroke();
+}
+
+function disc(x, y, radius, color) {
+  ctx.beginPath();
+  ctx.arc(x, y, radius, 0, TAU);
+  ctx.fillStyle = color;
+  ctx.fill();
+}
+
+function layout() {
+  const { W, H, safe, isPortrait } = stage;
+  const left = safe.left + 24;
+  const right = safe.right - 24;
+  const top = safe.top + 28;
+  const bottom = H * (isPortrait ? 0.75 : 0.77) - 14;
+  const width = right - left;
+  const art = isPortrait
+    ? { x: left + 4, y: top + 270, w: width - 8, h: bottom - top - 395 }
+    : { x: left + width * 0.33, y: top + 42, w: width * 0.67, h: bottom - top - 151 };
+  return { left, right, top, bottom, width, art, isPortrait };
+}
+
+function label(text, x, y, size, maxWidth, opts = {}) {
+  stage.drawText(text, x, y, {
+    size,
+    maxWidth,
+    weight: 600,
+    color: PAPER,
+    family: TYPE,
+    baseline: "middle",
+    ...opts,
+  });
+}
+
+const LAYERS = [
+  { name: "Research", rim: "#7DE7FF", glass: "#204B68" },
+  { name: "Writing", rim: "#AC9FFF", glass: "#3E3967" },
+  { name: "Pure-Code Motion", rim: "#C8FF7A", glass: "#364E40" },
+  { name: "Distribution", rim: "#EFF7FC", glass: "#30485B" },
+];
+const rng = createRng("studio-board");
+const registration = Array.from({ length: 24 }, () => ({
+  x: rng() * 150 - 75,
+  y: rng() * 150 - 75,
+}));
+
+function accentFor(index) {
+  return LAYERS[Math.max(0, index - 1)].rim;
+}
+
+function rectangle(x, y, w, h, fill, edge) {
+  ctx.fillStyle = fill;
+  ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = edge;
+  ctx.lineWidth = 1.8;
+  ctx.strokeRect(x, y, w, h);
+}
+
+function researchFace(t, rim) {
+  // Three source slips slide across the glass under a scanning lens.
+  for (let sheet = 0; sheet < 3; sheet++) {
+    const x = -53 + sheet * 20;
+    const y = -47 + sheet * 13;
+    rectangle(x, y, 58, 67, INK, rim);
+    for (let row = 0; row < 4; row++) {
+      const length = row === 3 ? 18 : 38;
+      line([[x + 8, y + 13 + row * 9], [x + 8 + length, y + 13 + row * 9]], rim, 2);
+    }
+  }
+  const scan = 22 * Math.sin(t * 1.4);
+  ctx.beginPath();
+  ctx.arc(scan, -4, 22, 0, TAU);
+  ctx.fillStyle = withAlpha(rim, 0.25);
+  ctx.fill();
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = PAPER;
+  ctx.stroke();
+  line([[scan + 16, 12], [scan + 39, 35]], PAPER, 5);
+}
+
+function writingFace(t, rim) {
+  rectangle(-59, -56, 108, 107, INK, rim);
+  line([[-48, -38], [5, -38]], PAPER, 4);
+  const phase = (t * 0.55) % 1;
+  for (let row = 0; row < 6; row++) {
+    const y = -22 + row * 10;
+    const length = row === 5 ? 54 * phase : 70 - (row % 3) * 8;
+    line([[-47, y], [-47 + length, y]], rim, row === 5 ? 3 : 2);
+  }
+  const nib = -47 + 54 * phase;
+  line([[nib, 29], [nib + 21, 8], [nib + 25, 13], [nib, 29]], PAPER, 3);
+}
+
+function motionFace(t, rim) {
+  rectangle(-72, -42, 144, 85, INK, rim);
+  const u = (t * 0.64) % 1;
+  for (let k = 0; k < 3; k++) {
+    const x = -63 + k * 43;
+    rectangle(x, -26, 39, 47, withAlpha(rim, 0.09), rim);
+    const p = (u + k / 3) % 1;
+    disc(x + 6 + p * 26, 10 - Math.sin(p * Math.PI) * 24, 5, PAPER);
+  }
+  for (let x = -63; x < 66; x += 11) {
+    ctx.fillStyle = rim;
+    ctx.fillRect(x, 30, 6, 5);
+    ctx.fillRect(x, -37, 6, 5);
+  }
+}
+
+function distributionFace(t, rim) {
+  rectangle(-62, -11, 37, 30, INK, rim);
+  const wide = [[-25, 4], [-5, 4], [-5, -31], [18, -31]];
+  const tall = [[-25, 4], [-5, 4], [-5, 37], [32, 37]];
+  for (const path of [wide, tall]) {
+    drawEnergyConduit(ctx, path, t, { color: rim, width: 2, pulses: 1, speed: 0.75 });
+  }
+  rectangle(18, -48, 53, 30, INK, rim);
+  rectangle(32, 14, 23, 46, INK, rim);
+  for (const [x, y] of [[43, -33], [43, 36]]) {
+    line([[x - 3, y - 6], [x + 5, y], [x - 3, y + 6], [x - 3, y - 6]], PAPER, 2);
+  }
+}
+
+const engraving = [researchFace, writingFace, motionFace, distributionFace];
+
+function engrave(index, t, rim) {
+  ctx.save();
+  // The two basis vectors follow the adjacent edges of the top diamond.
+  ctx.transform(1, 0.34, -1, 0.34, 0, -10);
+  ctx.strokeStyle = withAlpha(rim, 0.42);
+  ctx.lineWidth = 1;
+  ctx.strokeRect(-80, -80, 160, 160);
+  for (const pin of registration) {
+    disc(pin.x, pin.y, 1.4, withAlpha(rim, 0.7));
+  }
+  engraving[index](t, rim);
+  ctx.restore();
+}
+
+function platePose(i, t, shot) {
+  const active = shot.index - 1;
+  const expanded = shot.index === 0
+    ? smoothstep(0.16, 0.88, shot.progress)
+    : 1;
+  const lift = active === i ? 13 * smoothstep(0, 0.32, shot.progress) : 0;
+  const gap = lerp(24, 77, expanded);
+  const extend = smoothstep(0, 0.37, shot.progress);
+  const slide = active === i ? lerp(46, 154, extend) : 0;
+  return {
+    x: (1.5 - i) * 16 + slide,
+    y: (i - 1.5) * gap - lift + 2 * Math.sin(t * 1.7 + i),
+    active: active === i,
+  };
+}
+
+function drawPlate(i, position, t) {
+  const spec = LAYERS[i];
+  ctx.save();
+  ctx.translate(position.x, position.y);
+  drawIsoPrism(ctx, 0, 0, 181, 62, 10, {
+    topColor: spec.glass,
+    leftColor: "#16243E",
+    rightColor: "#233958",
+    stroke: spec.rim,
+  });
+  engrave(i, t, spec.rim);
+  for (const side of [-1, 1]) {
+    const pinX = side * 136;
+    disc(pinX, 5, 2.8, PAPER);
+    line([[pinX, 5], [side * 155, -2]], spec.rim, 1.4);
+  }
+  if (position.active) {
+    line([[-181, -10], [0, 52], [181, -10]], spec.rim, 3);
+  }
+  ctx.restore();
+}
+
+function interconnect(upper, lower, i, t) {
+  for (const side of [-1, 1]) {
+    const x1 = upper.x + side * 136;
+    const x2 = lower.x + side * 136;
+    const middle = (upper.y + lower.y) / 2;
+    const path = [
+      [x1, upper.y + 5],
+      [x1, middle],
+      [x2, middle + 8],
+      [x2, lower.y - 7],
+    ];
+    drawEnergyConduit(ctx, path, t + i * 0.29, {
+      color: LAYERS[i].rim,
+      pulses: 2,
+      speed: 0.64,
+      width: upper.active ? 3.2 : 1.5,
+    });
+  }
+}
+
+function projectionFootprint(t, position) {
+  // The dashed assembly datum stays on the bench when a layer slides out.
+  const floor = position.y + 67;
+  ctx.save();
+  ctx.setLineDash([4, 8]);
+  const rim = withAlpha(PAPER, 0.27);
+  line([[0, floor - 65], [190, floor], [0, floor + 65], [-190, floor], [0, floor - 65]], rim);
+  ctx.setLineDash([]);
+  const phase = (t * 0.38) % 1;
+  const from = [-190, floor];
+  const to = [0, floor + 65];
+  const x = lerp(from[0], to[0], phase);
+  const y = lerp(from[1], to[1], phase);
+  disc(x, y, 2.1, PAPER);
+  for (const side of [-1, 1]) {
+    const pin = side * 190;
+    line([[pin - 6, floor], [pin + 6, floor]], rim);
+    line([[pin, floor - 5], [pin, floor + 5]], rim);
+  }
+  ctx.restore();
+}
+
+function drawIllustration(t, shot) {
+  const focus = shot.index - 1;
+  const poses = LAYERS.map((_, i) => platePose(i, t, shot));
+  const scale = [1.24, 1.56, 1.53, 1.56, 1.54][shot.index];
+  ctx.scale(scale, scale);
+  const targetY = focus < 0 ? 0 : poses[focus].y;
+  const focusX = focus < 0 ? 0 : poses[focus].x * 0.68;
+  ctx.translate(-focusX, -targetY * 0.78 + noise2D(t * 0.36, 3, 82) * 2);
+  projectionFootprint(t, poses[3]);
+  // Paint from the floor upward so nearer upper faces occlude the through-beams.
+  for (let i = LAYERS.length - 1; i >= 0; i--) {
+    drawPlate(i, poses[i], t);
+    if (i > 0) interconnect(poses[i - 1], poses[i], i - 1, t);
+  }
+}
+
+function drawTitles(frame, shot, t) {
+  const { left, top, width, bottom, isPortrait } = frame;
+  const textWidth = isPortrait ? width : width * 0.32 - 18;
+  const titleY = isPortrait ? top + 112 : top + (bottom - top) * 0.38;
+  const ink = accentFor(shot.index);
+  label("STUDIO / EXPLODED VIEW", left, top + 17, 21, width - 60, {
+    family: MONO,
+    color: ink,
+    letterSpacing: 2,
+  });
+  const settle = smoothstep(0, 0.55, shot.localT);
+  label(shot.scene.heading, left, titleY + (1 - settle) * 12,
+    isPortrait ? 86 : 78, textWidth, {
+      weight: 800,
+      letterSpacing: -2,
+    });
+  label(shot.scene.detail, left, titleY + (isPortrait ? 98 : 94),
+    isPortrait ? 35 : 29, textWidth, {
+      weight: 500,
+      color: PAPER,
+    });
+  const stripY = bottom - 66;
+  drawLiquidGlassCard(ctx, left, stripY, width, 64, {
+    accent: ink,
+    radius: 12,
+    sheenTime: t,
+    glow: true,
+    shadowBlur: 8,
+    tintTop: withAlpha(INK, 0.90),
+    tintBottom: withAlpha(INK, 0.98),
+  });
+  label(shot.scene.readout, left + 23, stripY + 32,
+    isPortrait ? 26 : 24, width - 155, {
+      family: MONO,
+      color: ink,
+      letterSpacing: 0.7,
+    });
+  for (let i = 0; i < SHOTS.length; i++) {
+    const amount = i < shot.index ? 1 : i === shot.index ? shot.progress : 0;
+    const x = frame.right - 104 + i * 16;
+    ctx.fillStyle = withAlpha(ink, 0.18);
+    ctx.fillRect(x, stripY + 23, 8, 18);
+    ctx.fillStyle = ink;
+    ctx.fillRect(x, stripY + 41 - 18 * amount, 8, 18 * amount);
+  }
+}
+
+stage.start(t => {
+  const { W, H } = stage;
+  const frame = layout();
+  const shot = resolveScene(t, SHOTS);
+  const ink = accentFor(shot.index);
+  drawSpotlightBackdrop(ctx, W, H, t, {
+    bgTop: INK,
+    bgBottom: "#080F25",
+    primaryGlow: ink,
+    secondaryGlow: "#AC9FFF",
+    glowAlpha: 0.13,
+    gridSpacing: 48,
+    gridAlpha: 0.062,
+    coneAlpha: 0.035,
+  });
+  drawBokehDust(ctx, W, H, t, {
+    seed: 82,
+    count: 30,
+    color: PAPER,
+    accent: ink,
+    alpha: 0.16,
+  });
+
+  // Only the illustration moves through the lens. Type is set on the film plane.
+  const camera = computeBeatCamera(t, CUTS, {
+    seed: 82,
+    pushZoom: 0.034,
+    punchZoom: 0.028,
+    driftX: 4,
+    driftY: 3,
+    punchShake: 1.5,
+  });
+  const art = frame.art;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(art.x, art.y, art.w, art.h);
+  ctx.clip();
+  stage.useCamera({ ...camera, rotate: camera.angle }, () => {
+    const scale = Math.min(art.w / 880, art.h / 540);
+    ctx.translate(art.x + art.w / 2, art.y + art.h / 2);
+    ctx.scale(scale, scale);
+    drawIllustration(t, shot);
+  });
+  ctx.restore();
+  drawTitles(frame, shot, t);
+  drawImpactFlash(stage, t, CUTS, { color: ink, strength: 0.19, window: 0.12 });
+  drawCutTransition(stage, t, CUTS, "shutter", { window: 0.11, color: INK });
+  drawStyledCaptions(stage, t, CAPTIONS, "glass_spatial", {
+    y: stage.safe.bottom - 48,
+    size: stage.isPortrait ? 30 : 28,
+    color: PAPER,
+  });
+});
+</script>
+</body>
+</html>

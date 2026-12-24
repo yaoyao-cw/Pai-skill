@@ -1,0 +1,42 @@
+{
+  "id": "kinetic-stomp-drums",
+  "station": "02-viral-shorts",
+  "stationTitleEn": "Viral Shorts & Countdowns",
+  "stationTitleZh": "爆款短视频与盘点打榜",
+  "order": 11,
+  "titleEn": "Percussion Type Stomp",
+  "titleZh": "节奏撞色满版字卡",
+  "taglineEn": "Full-bleed color inversions and beat-synced typographic slams built for fast-paced teasers.",
+  "taglineZh": "随节拍切换的高饱和撞色背景与满屏动态排印，适合快节奏概念预告。",
+  "palette": [
+    "#BEF264",
+    "#09090B",
+    "#2563EB",
+    "#FB7185",
+    "#FFFFFF"
+  ],
+  "bgm": "kinetic_drums",
+  "bestForEn": [
+    "High-voltage product teasers & sizzle openers",
+    "Thumb-stopping X, TikTok & Shorts launch ads",
+    "Keynote hype reels & bold creator manifestos"
+  ],
+  "bestForZh": [
+    "高燃产品快闪预告片与开场热场片",
+    "X / 抖音 / 视频号黄金前 3 秒停滑广告",
+    "苹果风发布会节奏字卡与品牌宣言"
+  ],
+  "demoTitleEn": "Stop Scrolling. Write One Prompt. Own Your Studio.",
+  "demoTitleZh": "停止划走！写下一句提示词，拥有你的 60 帧片场",
+  "duration": 18,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Beat Color Inversion",
+    "Spring Type Slam",
+    "Kinetic Sunburst",
+    "Percussion Camera"
+  ]
+}

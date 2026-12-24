@@ -1,0 +1,56 @@
+{
+  "id": "cellular-bio-3d",
+  "station": "06-science-3d",
+  "stationTitleEn": "How Things Work & 3D Cutaways",
+  "stationTitleZh": "万物原理与三维视觉奇观",
+  "order": 97,
+  "titleEn": "Bioluminescent Microscopic 3D Biology",
+  "titleZh": "微距三维细胞与分子生命世界",
+  "taglineEn": "Travel from a capillary bed through a translucent cell to the rotating machinery of a mitochondrial membrane.",
+  "taglineZh": "从毛细血管穿入半透明细胞，沿线粒体内膜追踪旋转的分子马达。",
+  "palette": [
+    "#4F0A1E",
+    "#E7C1C3",
+    "#032B34",
+    "#176864",
+    "#95C9C2",
+    "#C8ECF4",
+    "#29424E",
+    "#628997",
+    "#183643"
+  ],
+  "bestForEn": [
+    "Cell biology",
+    "Molecular mechanisms of action",
+    "Biomedical animation"
+  ],
+  "bestForZh": [
+    "细胞生物学",
+    "分子作用机制",
+    "生物医学动画"
+  ],
+  "demoTitleEn": "Inside a Cell • The ATP Motor",
+  "demoTitleZh": "细胞深处的 ATP 马达",
+  "duration": 24,
+  "fps": 30,
+  "bgm": "minimal_pad",
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js",
+    "Refractive membranes",
+    "Instanced phospholipids",
+    "Depth of field"
+  ],
+  "benchmarkChannel": {
+    "name": "Cortical Studios",
+    "handle": "@corticalstudios",
+    "url": "https://www.youtube.com/@corticalstudios",
+    "subscribers": 119000,
+    "subscribersDisplay": "119K",
+    "referenceVideo": "https://www.youtube.com/watch?v=aoeC0XF2rW0",
+    "referenceTitle": "Showreel 2025 - Cortical Studios | MoA animations"
+  }
+}

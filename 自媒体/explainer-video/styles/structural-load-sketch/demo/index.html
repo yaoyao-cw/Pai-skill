@@ -1,0 +1,653 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>What Keeps a Retaining Wall Upright?</title>
+  <script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import { Matrix4, Vector3 } from "three";
+import { ExplainerStage } from "/core/runtime/stage.js";
+import { createRng, lerp, smoothstep, TAU } from "/core/runtime/motion.js";
+import { resolveScene } from "/core/runtime/cinema.js";
+
+const chapters = [
+  ["RETAINING", "WALLS", "What keeps a retaining wall upright?"],
+  ["LATERAL", "PRESSURE", "Soil pushes harder as depth increases."],
+  ["SHEAR &", "MOMENT", "Shear and bending moment peak at the base."],
+  ["SLIDING", "FAILURE", "If resistance falls short, the wall slides."],
+  ["OVERTURNING", "", "The wall can also tip about its toe."],
+  ["SOIL", "WEIGHT", "Soil on the heel helps hold the wall down."]
+].map(([a,b,text],i) => ({
+  lines: b ? [a,b] : [a], title: [a,b].join(" ").trim(), text, start: 4*i, end: 4*i+4
+}));
+const captions = chapters.map(({start,end,text}) => ({start:start+.12, end:end-.08, text}));
+const events = [
+  [0.12,"marker",.44], [1.12,"click",.26], [2.34,"marker",.3],
+  [4,"paper_flip",.4], [4.35,"marker",.5], [6.22,"click",.42],
+  [8,"paper_flip",.45], [8.32,"marker",.42], [10.95,"data_tick",.34],
+  [12,"whoosh",.32], [13.42,"riser",.22], [14.65,"sub_drop",.32],
+  [16,"paper_flip",.38], [16.52,"click",.33], [17.15,"riser",.22],
+  [20,"whoosh",.35], [21.45,"stamp",.28], [22.68,"chime",.32]
+].map(([t,sfx,gain]) => ({t,sfx,gain}));
+const stage = new ExplainerStage({
+  id:"structural-load-sketch", title:"What Keeps a Retaining Wall Upright?",
+  duration:24, fps:30, chapters, captions, events, bg:"#0B4067"
+});
+stage.meta.narration = captions.map(c => c.text).join(" ");
+stage.meta.bgm = "editorial_pulse";
+const c = stage.ctx;
+const white = "#FAFDFF", ice = "#BDE8FA", ink = "#082E49", yellow = "#FFE451";
+const red = "#FF493C", green = "#79F591", blue = "#66DDFB";
+const noCaptions = new URLSearchParams(location.search).get("nocap")==="1";
+
+function placed(x,y,scale,draw) {
+  c.save();
+  c.translate(x,y);
+  c.scale(scale,scale);
+  draw();
+  c.restore();
+}
+function fade(a,draw) {
+  if (a<=0) return;
+  c.save();
+  c.globalAlpha *= a;
+  draw();
+  c.restore();
+}
+function path(points,fill,stroke,width=2,dash=[]) {
+  c.beginPath();
+  points.forEach(([x,y],i) => i ? c.lineTo(x,y) : c.moveTo(x,y));
+  if (fill) {
+    c.closePath();
+    c.fillStyle=fill;
+    c.fill();
+  }
+  if (stroke) {
+    c.lineWidth=width;
+    c.strokeStyle=stroke;
+    c.setLineDash(dash);
+    c.stroke();
+    c.setLineDash([]);
+  }
+}
+function line(points,color,w,dash) { path(points,null,color,w,dash); }
+function dot(x,y,r,color,edge=null,w=2) {
+  c.beginPath();
+  c.arc(x,y,r,0,TAU);
+  c.fillStyle=color;
+  c.fill();
+  if (edge) { c.strokeStyle=edge; c.lineWidth=w; c.stroke(); }
+}
+function ramp(x0,y0,x1,y1,...colors) {
+  const g=c.createLinearGradient(x0,y0,x1,y1);
+  colors.forEach((color,i)=>g.addColorStop(i/(colors.length-1),color));
+  return g;
+}
+const wash=(y0,y1,...colors)=>ramp(0,y0,0,y1,...colors);
+function label(text,x,y,size,maxWidth,color=white,role="label",align="center") {
+  stage.drawText(text,x,y,{
+    role, align, size, maxWidth, color, baseline:"middle",
+    family:'Arial, Helvetica, sans-serif', weight:700, letterSpacing:role==="title"?-1.4:0,
+    strokeColor:"rgba(6,36,55,.86)", strokeWidth:role==="title"? 2:4,
+    shadowBlur:role==="title"? 3:0
+  });
+}
+function head(x,y,a,h,color) {
+  c.save();
+  c.translate(x,y);
+  c.rotate(a);
+  path([[0,0],[-h,h*.48],[-h*.8,0],[-h,-h*.48]],color,"#351B2280",1.1);
+  c.restore();
+}
+function arrow(x,y,X,Y,color,w=6) {
+  const len=Math.hypot(X-x,Y-y);
+  if (len<3) return;
+  const h=Math.min(len*.52,3.1*w);
+  c.save();
+  c.translate(x,y);
+  c.rotate(Math.atan2(Y-y,X-x));
+  line([[0,0],[len-h*.64,0]],"#401F21AA",w+3);
+  line([[0,0],[len-h*.64,0]],color,w);
+  head(len,0,0,h,color);
+  c.restore();
+}
+function torque(x,y,r,a,b,color) {
+  const sweep=b-a, sign=Math.sign(sweep);
+  if (Math.abs(sweep)<.09) return;
+  // Stop the shaft inside the head. Aim along the final chord of the arc.
+  const h=Math.min(29,Math.abs(sweep)*r*.55);
+  const points=Array.from({length:41},(_,i)=>{
+    const q=lerp(a,b-sign*h*.66/r,i/40);
+    return [x+r*Math.cos(q),y+r*Math.sin(q)];
+  });
+  line(points,"#381D2466",11);
+  line(points,color,7);
+  head(x+r*Math.cos(b),y+r*Math.sin(b),b+sign*(Math.PI/2-h/(2*r)),h,color);
+}
+function leader(text,x,y,width,points,color=white) {
+  line(points,ink,5);
+  line(points,color,2.5);
+  dot(...points.at(-1),5,color,ink);
+  label(text,x,y,35,width,color);
+}
+function dimension(x,top,bottom,text,side=1) {
+  for (const y of [top,bottom]) {
+    line([[x-15,y],[x+15,y]],white,2.5);
+    line([[x-7,y+7],[x+7,y-7]],white,3);
+  }
+  line([[x,top],[x,bottom]],white,2.5);
+  label(text,x+side*21,(top+bottom)/2,34,92,white,"dimension",side>0?"left":"right");
+}
+
+// A single sheet at each resolution. Finer lines carry the scale between cuts.
+const sheets=new Map();
+function paper({W,H}) {
+  if (!sheets.has(W)) {
+    const sheet=document.createElement("canvas");
+    sheet.width=W; sheet.height=H;
+    const g=sheet.getContext("2d");
+    const halo=g.createRadialGradient(W*.51,H*.42,12,W*.5,H*.47,Math.max(W,H)*.62);
+    halo.addColorStop(0,"#216E9B"); halo.addColorStop(.56,"#155885"); halo.addColorStop(1,"#093653");
+    g.fillStyle=halo;
+    g.fillRect(0,0,W,H);
+    for (let k=0;k<2;k++) {
+      g.beginPath();
+      const step=k?120:24;
+      for (let x=0;x<W;x+=step) {g.moveTo(x+.5,0);g.lineTo(x+.5,H);}
+      for (let y=0;y<H;y+=step) {g.moveTo(0,y+.5);g.lineTo(W,y+.5);}
+      g.strokeStyle=k?"#9CDAFF22":"#9CDAFF0D"; g.stroke();
+    }
+    const rng=createRng(127);
+    for (let i=0;i<52000;i++) {
+      g.fillStyle=i%2?"#FFFFFF0A":"#031B3614";
+      g.fillRect(rng()*W,rng()*H,1.5,1.5);
+    }
+    sheets.set(W,sheet);
+  }
+  c.drawImage(sheets.get(W),0,0);
+}
+
+// Section coordinates. The stem height is measured from the top of the footing.
+const top=76, base=568, bottom=654, H=base-top, toe=204, heel=789, back=407;
+const outline=[[toe,bottom],[toe,base],[312,base],[354,top],[back,top],
+  [back,base],[heel,base],[heel,bottom]];
+const strata=[
+  [[0,76],[1040,76],[1040,237],[924,253],[830,231],[708,246],[541,208],[0,266]],
+  [[0,221],[529,206],[694,238],[819,222],[935,242],[1040,225],[1040,436],
+    [825,422],[708,453],[489,389],[0,450]],
+  [[0,398],[454,379],[713,438],[840,411],[1040,424],[1040,605],[0,589]],
+  [[0,559],[247,571],[582,515],[792,560],[929,538],[1040,556],[1040,740],[0,740]]
+];
+function aggregate(seed,count,w,h,size,colors) {
+  const rng=createRng(seed);
+  return Array.from({length:count},()=>{
+    const x=rng()*w, y=rng()*h, r=1+size*rng()**4;
+    const poly=Array.from({length:6},(_,j)=>{
+      const a=(j+rng()*.56)*TAU/6;
+      return [x+r*Math.cos(a),y+.66*r*Math.sin(a)];
+    });
+    return [poly,colors[Math.floor(rng()*colors.length)]];
+  });
+}
+const rocks=aggregate(112,1470,1040,740,12,["#38170F50","#FFC08732","#401B1938","#F2A97930"]);
+const chips=aggregate(23,2100,790,660,4.5,["#52586A60","#FFFFFF88","#52596B52"]);
+// Recess only the visible cut edges. The measured face stays in true elevation.
+const recess=([x,y])=>[x-31,y-15];
+function turf(x,X,y) {
+  const rng=createRng(81);
+  const a=[x,y], b=[X,y];
+  path([a,b,recess(b),recess(a)],wash(y-15,y,"#79AC3C","#B5D95B"),"#3E6639",1);
+  path([a,b,[X,y+9],[x,y+9]],wash(y,y+9,"#82BF39","#47752A"));
+  line([a,b],"#D0ED76",2);
+  for (let i=x+2;i<X-6;i+=3+rng()*12) {
+    const v=rng();
+    line([[i-23*v,y-11*v],[i-23*v+rng()*6-3,y-11*v-2-rng()*6]],
+         rng()>.45?"#D0EB68":"#6D9B32",1.6);
+  }
+}
+function intersectY([x,y],[X,Y],level) {
+  return [lerp(x,X,(level-y)/(Y-y)),level];
+}
+function earth(map) {
+  const front=intersectY(map(354,top),map(312,base),461);
+  const rear=intersectY(map(back,top),map(back,base),top);
+  const edge=map(heel,base), corner=map(heel,bottom), pivot=map(toe,bottom);
+  const rim=[front,map(312,base),map(toe,base),pivot,[corner[0],bottom],
+             corner,edge,map(back,base),rear];
+  const soil=[[0,461],...rim,[1040,top],[1040,740],[0,740]];
+  path([[0,461],[-31,446],[-31,725],[0,740]],wash(446,740,"#592B17","#361910"));
+  for (const y of [470,514,613,691]) line([[0,y],[-31,y-15]],"#BD714333",4);
+  // Air gap left by the lifting heel, measured from the original bearing surface.
+  if (corner[1]<bottom) {
+    path([pivot,corner,[corner[0],bottom]],wash(corner[1],bottom,"#071C31","#124369"));
+    line([pivot,corner],"#081D2C",7);
+  }
+  c.save();
+  path(soil,"#74351F");
+  c.clip();
+  const bands=[["#B66C35","#A25A2D"],["#9D4E27","#88401F"],
+    ["#834026","#71301A"],["#69321E","#451D14"]];
+  strata.forEach((p,i)=>path(p,wash(75+155*i,240+155*i,...bands[i])));
+  for (const [poly,color] of rocks) path(poly,color);
+  path([[0,461],front,[front[0],493],[98,487],[0,499]],"#4C24199B");
+  path([rear,[1040,top],[1040,103],[946,96],[894,112],[758,95],[618,110],[rear[0],99]],"#5E311BCE");
+  path(soil,ramp(510,130,1040,580,"#FFCE7E12","#56271800","#39131030"));
+  for (const [width,a] of [[46,"14"],[24,"24"],[10,"55"]]) line(rim,"#301211"+a,width);
+  c.restore();
+  turf(0,front[0],461);
+  turf(rear[0],1040,top);
+  const crown=map(354,top), lip=map(back,top);
+  path([front,recess(front),recess(crown),crown],wash(crown[1],461,"#A5B4BF","#596979"),ink,2);
+  path([crown,lip,recess(lip),recess(crown)],"#FFFCED",ink,2);
+  line([recess(crown),crown,lip],white,2);
+  line([[0,740],[1040,740]],"#321C18",3);
+}
+function concrete() {
+  path(outline,wash(top,bottom,"#F3F4EE","#D3D8D8","#B2BBC6"),ink,4);
+  c.save(); c.clip();
+  path([[toe,base],[heel,base],[heel,bottom],[toe,bottom]],
+       wash(base,bottom,"#E1E5E5","#BCC5CE","#99A6B4"));
+  path([[312,base],[354,top],[back,top],[back,base]],
+       ramp(328,base,407,base,"#F9FCFF37","#505D7929"));
+  for (const [poly,color] of chips) path(poly,color);
+  line([[354,top],[312,base],[toe,base],[toe,bottom]],"#FFFFFFBD",11);
+  line([[back,top],[back,base]],"#34446152",15);
+  line([[back,base],[heel,base]],"#FFFFFFAC",8);
+  line([[toe,bottom],[heel,bottom],[heel,base]],"#3948688A",13);
+  c.restore();
+  line(outline.slice(1,-1),"#F6FFFB",2);
+}
+function steel(project=(x,y)=>[x,y],width=4) {
+  const bars=[
+    [[368,94],[389,94],[389,591],[395,600],[762,600],[762,631]],
+    [[367,98],[332,612],[324,626],[225,626],[225,591]],
+    [[226,588],[300,588],[314,597],[316,616]],
+    [[245,637],[766,637],[772,631],[772,588],[423,588]]
+  ];
+  for (const bar of bars) {
+    const pts=bar.map(p=>project(...p));
+    line(pts,ink,width+4);
+    line(pts,yellow,width);
+  }
+  for (let i=0;i<9;i++) {
+    dot(...project(380,117+53*i),width+1,ink);
+    dot(...project(374-i*4,117+53*i),width*.72,"#FAFFFF",ink);
+  }
+  for (let i=0;i<11;i++) dot(...project(244+i*49,615),width+1,ink);
+}
+
+// One set of timings drives the elevation, plotted ordinates and rotating study.
+const depthAt=t=>.07+.93*smoothstep(.1,3.32,t);
+const loadAt=t=>.12+.88*smoothstep(0,1.24,t);
+const combineAt=t=>smoothstep(1.24,1.88,t);
+const third=base-H/3;
+function pose(i,t) {
+  const slip=i===3 ? smoothstep(1.04,2.78,t):0;
+  const tilt=i===4 ? smoothstep(.64,3.38,t):0;
+  const settle=i===5 ? smoothstep(.12,1.55,t):0;
+  return {slip,tilt,settle,shift:-94*slip,a:-.18*tilt};
+}
+function pressure(depth,opacity=1,x=back+9,w=222,surface=top) {
+  const height=base-surface, y=surface+height*depth;
+  fade(opacity,()=>{
+    const tri=[[x,surface],[x+w*depth,y],[x,y]];
+    path(tri,ramp(x,surface,x+w,surface,"#8C160E9E","#EC2C1555"),"#5F1A19",6);
+    path(tri,"#FF2A1411",red,3);
+    for (let i=1;i<=9;i++) {
+      const u=i/9;
+      if (u<=depth+.001) arrow(x+w*u,surface+height*u,x,surface+height*u,red,5.5);
+    }
+  });
+}
+function centroid(x,y,t) {
+  // One matching pencil circle on the two sections at the 6.22 s cue.
+  const u=smoothstep(2.2,2.94,t);
+  fade(Math.sin(Math.PI*u),()=>dot(x,y,10+16*u,"transparent",white,2.8));
+  dot(x,y,7,white,ink);
+}
+function resistance(u) {
+  for (let i=0;i<4;i++) {
+    const x=toe+42+i*132;
+    arrow(x,bottom+19,x+101*u,bottom+19,green,6);
+  }
+}
+function weightStudy(i,t,settle) {
+  // For global equilibrium the soil over the heel moves with the wall.
+  // Draw external pressure at the virtual plane through the heel.
+  const prism=[[414,87],[heel,87],[heel,560],[414,560]];
+  const show=i===0?smoothstep(.36,1.65,t):1;
+  fade(show,()=>{
+    path(prism,"rgba(255,215,40,"+(.06+.14*settle)+")","#502E19AA",5,[11,7]);
+    line([...prism,prism[0]],yellow,3,[11,7]);
+  });
+  pressure(i===0?.34+.66*show:1,1-.2*settle,heel+13,194);
+  const down=show*(1+.035*Math.sin(3*t));
+  arrow(370,300,370,300+115*down,yellow,6);
+  arrow(598,226+42*settle,598,226+42*settle+(183+52*settle)*down,yellow,10);
+  resistance(show);
+  leader("Backfill",552,23,174,[[641,23],[681,23],[718,142]]);
+  if (i===0) {
+    leader("Stem",108,220,135,[[174,220],[226,220],[354,268]]);
+    fade(smoothstep(.65,1.1,t),()=>leader("Toe",86,520,104,[[129,520],[169,520],[248,598]]));
+  } else {
+    leader("Toe",79,639,110,[[124,639],[156,639],[toe,bottom]]);
+    dot(toe,bottom,10,yellow,ink,4);
+    torque(toe,bottom,133,3.76,3.76+1.67*smoothstep(.95,2.95,t),yellow);
+    fade(settle,()=>{
+      for (const x of [480,716]) arrow(x,268,x,268+235*down*settle,yellow,9);
+      label("Weight",598,199,40,172,yellow);
+    });
+  }
+  fade(i===0?smoothstep(1.46,1.86,t):1,()=>{
+    leader("Heel",929,627,120,[[870,627],[829,627],[744,605]],i===0?white:yellow);
+  });
+}
+function section(i,t,poseNow) {
+  const {slip,tilt,settle,shift,a}=poseNow;
+  const map=(x,y)=>[toe+shift+Math.cos(a)*(x-toe)-Math.sin(a)*(y-bottom),
+                    bottom+Math.sin(a)*(x-toe)+Math.cos(a)*(y-bottom)];
+  // Invert the rotated height at the load axis. The top of the stem can
+  // rise above grade, but the unloaded portion cannot carry soil pressure.
+  const surface=top+(top-map(back+9,top)[1])/Math.cos(a);
+  earth(map);
+  c.save();
+  c.translate(toe+shift,bottom);
+  c.rotate(a);
+  c.translate(-toe,-bottom);
+  concrete();
+  if (i===2) {
+    steel();
+    pressure(1,.33);
+    pressure(depthAt(t));
+  }
+  if (i===3 || i===4) {
+    pressure(1,.62,back+9,222*(base-surface)/H,surface);
+    if (i===3) resistance(1-.53*smoothstep(.56,1.4,t));
+  }
+  c.restore();
+  // Ink the original profile in sheet coordinates, below the moving thrust
+  // vector. Its dark keyline keeps the dashes legible over pale concrete.
+  if (i===3 || i===4) {
+    fade(smoothstep(0,.24,slip+tilt),()=>{
+      const witness=[...outline,outline[0]];
+      line(witness,"#183047B0",5,[12,10]);
+      line(witness,white,2.7,[12,10]);
+    });
+    const y=base-(base-surface)/3;
+    arrow(...map(back+319*(.66+.34*smoothstep(.1,1.23,t)),y),...map(back,y),red,13);
+  }
+
+  if (i===0 || i===5) {
+    weightStudy(i,t,settle);
+  } else if (i===1) {
+    const k=combineAt(t);
+    pressure(loadAt(t),1-.4*k);
+    arrow(back+319*k,third,back,third,red,13);
+    for (const y of [top,base]) line([[141,y],[309,y]],ice,2,[8,6]);
+    dimension(143,top,base,"H",-1);
+    label("Dry backfill",776,23,36,288);
+    fade(smoothstep(1.51,1.88,t),()=>{
+      centroid(back+9+222/3,third,t);
+      label("Resultant",694,350,37,207);
+      for (const y of [third,base]) line([[747,y],[895,y]],white,2,[7,6]);
+      dimension(890,third,base,"H/3");
+    });
+  } else if (i===2) {
+    const y=top+H*depthAt(t), x=231;
+    line([[x,top],[310,top]],ice,2,[8,6]);
+    line([[x,top],[x,y]],blue,3);
+    for (const Y of [top,y]) line([[x-8,Y+8],[x+8,Y-8]],blue,3);
+    label("Depth z",131,(top+y)/2,35,164,blue);
+    line([[x,y],[695,y]],ink,5);
+    line([[x,y],[695,y]],blue,3,[15,8]);
+    dot(390,y,8,blue,ink,3);
+    fade(smoothstep(197,245,y),()=>{
+      leader("Rebar",736,169,165,[[662,169],[604,169],[390,140]],yellow);
+    });
+    label("p = kz",712,23,36,274);
+  } else if (i===3) {
+    arrow(278+shift,228,103+shift*.8,228,red,11);
+    label("Sliding",183+shift*.75,161,39,202);
+    label("Friction",852,679,35,198,green);
+    label("Thrust",821+shift*.86,third,37,177);
+  } else {
+    torque(toe,bottom,163,4.97,4.19-.54*tilt,red);
+    leader("Pivot",85,608,130,[[142,608],[166,608],[toe,bottom]],yellow);
+    dot(toe,bottom,14,yellow,ink,4);
+    dot(toe,bottom,4,ink);
+    const [X,Y]=map(heel,bottom);
+    fade(smoothstep(.08,.38,tilt),()=>{
+      for (const h of [Y,bottom]) line([[X+6,h],[859,h]],yellow,2.5,[7,6]);
+      arrow(848,bottom,848,Y,yellow,7.5);
+      label("Heel lift",946,(bottom+Y)/2,34,147,yellow);
+    });
+  }
+}
+
+// Orthographic model. Use the section itself as the profile at both ends
+// of a concrete extrusion. Positive Z is the exposed rebar cut.
+function model(i,t,{slip,tilt,settle,shift,a}) {
+  // Orbit into the cut on the opening. Lower the eye to reveal the lifting
+  // heel, then crane up to see the footprint of the returning backfill.
+  const sweep=smoothstep(-.3,4.3,t);
+  const yaw=i===0?lerp(.28,.95,sweep):i===5?lerp(.87,.48,sweep):lerp(.82,.41,sweep);
+  const pitch=i===0?lerp(.24,.39,sweep):i===5?lerp(.27,.43,sweep):lerp(.36,.22,sweep);
+  const m=new Matrix4().makeRotationX(pitch).multiply(new Matrix4().makeRotationY(-yaw));
+  const z=227, rise=76*(1-settle);
+  const axis=new Vector3(0,0,1);
+  function project(x,y,d=z,fixed=false) {
+    const v=new Vector3(x-toe,bottom-y,d);
+    if (!fixed) v.applyAxisAngle(axis,-a);
+    v.x+=toe-488+(fixed?0:shift);
+    v.y-=295;
+    v.applyMatrix4(m);
+    return [v.x,-v.y];
+  }
+  const face=(points,fill,stroke="#254359")=>path(points.map(p=>project(...p)),fill,stroke,2.6);
+  const depthFace=(A,B,color)=>face([[...A,-z],[...B,-z],[...B,z],[...A,z]],color);
+  // Project a linear light falloff normal to the receding edge of a face.
+  // This keeps both ends of each construction joint at the same brightness.
+  function shade(A,B,...stops) {
+    const [x,y]=project(...A), [X,Y]=project(...A,-z), [u,v]=project(...B);
+    const nx=y-Y, ny=X-x;
+    const f=((u-x)*nx+(v-y)*ny)/(nx*nx+ny*ny);
+    return ramp(x,y,x+f*nx,y+f*ny,...stops);
+  }
+  const foot=[[toe,bottom,z],[heel,bottom,z],[heel,bottom,-z],[toe,bottom,-z]];
+  const datum=foot.map(p=>project(...p,true));
+  const shadow=datum.map(([x,y])=>[x+18+shift*Math.cos(yaw),y+13+shift*Math.sin(pitch)*Math.sin(yaw)]);
+  path(shadow,"#061D325E");
+  fade(smoothstep(0,.28,slip+tilt),()=>{
+    path(datum,"#8EDBFF11");
+    line([...datum,datum[0]],"#C4ECFF",3,[12,9]);
+  });
+  depthFace(outline[1],outline[2],"#D9DFE0");
+  depthFace(outline[6],outline[7],shade(outline[6],outline[7],"#8794A6","#65758D","#435670"));
+  depthFace(outline[5],outline[6],shade(outline[5],outline[6],"#B7BDC3","#E3E3E0","#FFFAE7"));
+  // Cast the crown onto the heel along one light direction. Clip the shadow
+  // and the narrow contact gradient to the actual top plane of the footing.
+  c.save(); c.clip();
+  const reach=H*Math.tan(.38-a);
+  face([[back,base,z],[back+reach,base,z-138],[back+reach,base,-z-138],[back,base,-z]],
+       shade(outline[5],[back+reach,base],"#28394FCC","#45536873"),null);
+  depthFace(outline[5],[back+81,base],shade(outline[5],[back+81,base],"#14244188","#14244100"));
+  c.restore();
+  depthFace(outline[4],outline[5],shade(outline[4],outline[5],"#DCE0E2","#A8B4C2","#8A9AAD","#748399","#4B596D"));
+  const rng=createRng(307);
+  for (let j=0;j<580;j++) {
+    dot(...project(back,top+H*rng(),(2*rng()-1)*z),.6+1.9*rng()**2,j%2?"#23364938":"#FFFFFF59");
+  }
+  for (const d of [-150,0,150]) {
+    line([project(back,top,d+3),project(back,base,d+3),project(heel,base,d+3)],"#F2F7FF55",2);
+    line([project(back,top,d),project(back,base,d),project(heel,base,d)],"#2E435C88",2);
+    for (const y of [151,299,447]) dot(...project(back,y,d+29),4.2,"#384866","#CED4D7",1.4);
+  }
+  depthFace(outline[3],outline[4],"#FFFCEF");
+  for (const [x,y] of [outline[4],outline[6]]) {
+    line([project(x,y+3),project(x,y+3,-z)],"#FFFFFFCE",2.4);
+    line([project(x,y+6),project(x,y+6,-z)],"#48596A66",1.5);
+  }
+  if (i===5) {
+    const y=top+48-rise, floor=base-rise;
+    // Unfold the two exposed earth faces along a continuous stratification line.
+    for (const side of [false,true]) {
+      const onFace=(u,v)=>side ? [heel,v,lerp(z-4,-z,u)] : [lerp(back,heel,u),v,z-4];
+      face([onFace(0,y),onFace(1,y),onFace(1,floor),onFace(0,floor)],"#8C4424");
+      const colors=side ? ["#69982E","#65351D","#843E20","#713115","#552413"]
+                        : ["#A3D453","#8F4C28","#BE6933","#9C4925","#793920"];
+      const seams=[0,.027,.096,.38,.68,1].map((v,k)=>
+        Array.from({length:12},(_,j)=>{
+          const relief=k>1&&k<5 ? 10*Math.sin((j+(side?11:0))*.85+k*4) : 0;
+          return onFace(j/11,lerp(y,floor,v)+relief);
+        }));
+      colors.forEach((color,k)=>face([...seams[k],...seams[k+1].slice().reverse()],color,null));
+      for (let j=0;j<196;j++) {
+        const p=onFace(.02+.96*rng(),lerp(y+41,floor-7,rng()));
+        dot(...project(...p),1+6*rng()**3,j%2?"#30150655":"#FFC8854D");
+      }
+    }
+    face([[back,y,z-4],[heel,y,z-4],[heel,y,-z],[back,y,-z]],
+         shade([back,y],[heel,y],"#618C36","#98BF45","#C7E767"));
+    for (let j=0;j<160;j++) {
+      const x=lerp(back,heel,rng()), d=lerp(-z,z-4,rng());
+      line([project(x,y,d),project(x+1,y-7*rng(),d)],"#CEEC7999",2);
+    }
+    const q=project(598,y,0);
+    arrow(q[0],q[1]-112,q[0],q[1]+1,yellow,10);
+  }
+  face(outline,wash(-250,360,"#FFFEF4","#DDE2E3","#A4ADB8"),white);
+  c.save(); c.clip();
+  for (const [poly,color] of chips) {
+    const [x,y]=poly[0];
+    if (y>=base || (x>=312 && x<=back)) dot(...project(x,y),1.9,color);
+  }
+  line(outline.slice(1,7).map(p=>project(...p)),white,5);
+  c.restore();
+  steel((x,y)=>project(x,y),5);
+  if (i===3) arrow(...project(back,third,z+8),...project(169,third,z+8),red,13);
+  if (i===4) {
+    const p=project(toe,bottom);
+    dot(...p,13,yellow,ink,4);
+    torque(...p,143,4.8,4.14-.45*tilt,red);
+  }
+}
+
+// Both auxiliary plots use a 540 x 440 drawing field. Their moving
+// ordinates sample the very same depth as the blue cut on the stem.
+function plots(i,t) {
+  if (i===1) {
+    const x=161, y=45, h=340, w=223;
+    const u=loadAt(t), k=combineAt(t);
+    label("Pressure",270,5,36,340);
+    dimension(66,y,y+h,"H",1);
+    line([[x,y],[x,y+h],[x+w+20,y+h]],ice,3);
+    fade(1-.21*k,()=>{
+      path([[x,y],[x+w*u,y+h*u],[x,y+h*u]],"#FF5A4340",red,4);
+      for (let j=1;j<=9;j++) {
+        const f=j/9;
+        if (f<=u+.001) arrow(x+w*f,y+h*f,x,y+h*f,red,4.5);
+      }
+    });
+    label("0",x+28,y,28,50);
+    const Y=y+2*h/3;
+    arrow(x+226*k,Y,x,Y,red,9);
+    fade(smoothstep(1.51,1.88,t),()=>{
+      centroid(x+w/3,Y,t);
+      line([[x+w+15,Y],[434,Y]],white,2,[6,5]);
+      line([[x+w+15,y+h],[434,y+h]],white,2,[6,5]);
+      dimension(434,Y,y+h,"H/3");
+      label("Net thrust",267,429,34,328);
+    });
+    return;
+  }
+  const tall=stage.isPortrait, u=depthAt(t), y=54, h=318, w=tall?235:181;
+  for (const [x,name,formula,power,color] of [
+    [tall?-56:37,"Shear","V = kz²/2",2,blue],[tall?343:314,"Moment","M = kz³/6",3,yellow]
+  ]) {
+    label(name,x+w/2,6,tall?40:34,225);
+    const sample=f=>[x+w*f**power,y+h*f];
+    const curve=Array.from({length:61},(_,k)=>sample(k/60));
+    path([...curve,[x,y+h]],color+"20");
+    line(curve,color,3);
+    line([[x,y],[x,y+h],[x+w+20,y+h]],ice,2.5);
+    for (let j=1;j<=16;j++) {
+      const f=j/16;
+      if (f<=u) line([[x,y+h*f],sample(f)],color,3);
+    }
+    line(Array.from({length:61},(_,k)=>sample(u*k/60)),color,6);
+    const [X,Y]=sample(u);
+    line([[x-14,Y],[x+w+19,Y]],white,2,[7,6]);
+    dot(X,Y,8,color,ink,3);
+    label(formula,x+w/2,419,tall?36:31,231,color);
+  }
+}
+function textBlock(st,scene,t) {
+  const s=st.safe, p=st.isPortrait;
+  const lines=p?[scene.title]:scene.lines;
+  const wide=p?s.w-28:550;
+  const size=p?94:103;
+  const start=p?s.top+68:s.top+(lines.length===2?62:100);
+  const x=p?st.W/2:s.left+7;
+  lines.forEach((lineText,n)=>{
+    label(lineText,x,start+102*n,size,wide,white,"title",p?"center":"left");
+  });
+  const y=start+(lines.length-1)*102+62;
+  const x0=p?st.W/2-139:x;
+  const length=(p?278:216)*(.15+.85*smoothstep(0,.64,t));
+  line([[x0,y],[x0+length,y]],yellow,7);
+}
+function lecture(st,t) {
+  if (noCaptions) return;
+  const cue=captions.find(cap=>t>=cap.start && t<cap.end);
+  if (!cue) return;
+  const a=smoothstep(0,.15,Math.min(t-cue.start,cue.end-t));
+  const y=st.safe.bottom-(st.isPortrait?53:38);
+  fade(a,()=>label(cue.text,st.W/2,y+8*(1-a),st.isPortrait?44:40,st.safe.w-24,white,"caption"));
+}
+
+stage.start((time,st)=>{
+  const {index:i,scene,localT:t}=resolveScene(time,chapters);
+  const p=st.isPortrait, s=st.safe;
+  c.save();
+  c.lineJoin="round";
+  c.lineCap="round";
+  paper(st);
+  textBlock(st,scene,t);
+  const state=pose(i,t);
+  const cx=p?st.W/2:s.right-577;
+  const cy=p?s.top+520:s.top+406;
+  const k=p?s.w/1100:1.032;
+  // Matched endpoints across cuts. Follow the depth cursor, counter-track
+  // sliding, then widen to let the rising heel separate from its datum.
+  const keys=[
+    [.92,  6,  9], [1,0,0], [.97,10,18], [1.012,-6,-18],
+    [.978,14,-4], [.93,-8,13], [1.02,0,1]
+  ];
+  const ease=smoothstep(-.18,4.16,t);
+  const u=i===2?lerp(ease,(depthAt(t)-.07)/.93,.58):ease;
+  const [zoom,pan,dy]=keys[i].map((v,j)=>lerp(v,keys[i+1][j],u));
+  const dx=p?pan*.44:pan;
+  st.useCamera({
+    zoom, x:((zoom-1)*(cx-st.W/2)-dx)/zoom,
+    y:((zoom-1)*(cy-st.H/2)-dy)/zoom, t:time
+  },()=>placed(cx-505*k,cy-370*k,k,()=>section(i,t,state)));
+
+  const X=p?st.W/2:s.left+286;
+  const Y=p?s.bottom-410:s.top+530;
+  if (i===1 || i===2) {
+    const scale=p?1.11:1.01;
+    placed(X-270*scale,Y-220*scale,scale,()=>plots(i,t));
+  } else {
+    const failure=i===3 || i===4;
+    const scale=p ? .67 : (failure ? .635 : .655);
+    placed(X+(failure && !p ? 22:0),Y,scale,()=>model(i,t,state));
+  }
+  lecture(st,time);
+  c.restore();
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,53 @@
+{
+  "id": "metro-line-growth",
+  "station": "05-finance-maps",
+  "stationTitleEn": "Business, Money & Global Maps",
+  "stationTitleZh": "商业拆解、财富逻辑与全球地图",
+  "order": 64,
+  "titleEn": "Metro Line Growth",
+  "titleZh": "地铁线路年代生长图",
+  "taglineEn": "Follow a waterfront railway across the river and out to the suburbs, one station at a time.",
+  "taglineZh": "从滨水区的一段铁路出发，看地铁如何逐站过江、成环，延伸到远郊。",
+  "palette": [
+    "#ACCCDF",
+    "#DEDEDC",
+    "#EC1625",
+    "#1244C7",
+    "#008949",
+    "#E7AA00",
+    "#101216"
+  ],
+  "bgm": "editorial_pulse",
+  "demoTitleEn": "1900 to 2026: How One Rail Grid Rewired a Megacity",
+  "demoTitleZh": "1900 至 2026 年：一张轨道交通网如何重塑一座特大城市",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js centripetal route splines",
+    "Seeded Canvas 2D street atlas",
+    "Arc-length station openings and distance counter",
+    "ExplainerStage dual-aspect camera"
+  ],
+  "bestForEn": [
+    "Metro histories",
+    "Rail expansion plans",
+    "Urban growth timelines"
+  ],
+  "bestForZh": [
+    "地铁发展史",
+    "铁路扩建规划",
+    "城市扩张时间线"
+  ],
+  "benchmarkChannel": {
+    "name": "Metro Liner",
+    "handle": "@MetroLiner",
+    "url": "https://www.youtube.com/@MetroLiner",
+    "subscribers": 68700,
+    "subscribersDisplay": "69K",
+    "referenceVideo": "https://www.youtube.com/watch?v=XqUV-3gVzUM",
+    "referenceTitle": "Evolution of the NYC Subway 1868-2040 (Geographic Map)"
+  }
+}

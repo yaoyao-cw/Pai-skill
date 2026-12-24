@@ -1,0 +1,56 @@
+{
+  "id": "rise-fall-map-essay",
+  "station": "05-finance-maps",
+  "stationTitleEn": "Business, Money & Global Maps",
+  "stationTitleZh": "商业拆解、财富逻辑与全球地图",
+  "order": 74,
+  "titleEn": "Bold Flat History Character & Map",
+  "titleZh": "粗线扁平历史人物与版图叙事",
+  "taglineEn": "Two envoys agree on a price. A flag comes down and Alaska changes color.",
+  "taglineZh": "两位使者谈妥价格，旗帜一升一降，地图上的阿拉斯加换了颜色。",
+  "palette": [
+    "#F57783",
+    "#067447",
+    "#F5CD4B",
+    "#010026",
+    "#3CD96C",
+    "#F3B351",
+    "#181419",
+    "#FFF6D9",
+    "#679FA4"
+  ],
+  "duration": 24,
+  "fps": 30,
+  "bgm": "docu_drone",
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "demoTitleEn": "The Alaska Purchase",
+  "demoTitleZh": "阿拉斯加购地案",
+  "tech": [
+    "Articulated Canvas 2D characters and cutout props",
+    "Axonometric harbor and Three.js sailing curve",
+    "Projected Natural Earth coastlines and a clipped territory wipe",
+    "Hard cuts and aspect-specific camera blocking"
+  ],
+  "bestForEn": [
+    "Diplomatic history",
+    "Territorial change",
+    "Trade and political geography"
+  ],
+  "bestForZh": [
+    "外交史",
+    "版图变迁",
+    "贸易与政治地理"
+  ],
+  "benchmarkChannel": {
+    "name": "History Scope",
+    "handle": "@HistoryScope",
+    "url": "https://www.youtube.com/@HistoryScope",
+    "subscribers": 573000,
+    "subscribersDisplay": "573K",
+    "referenceVideo": "https://www.youtube.com/watch?v=hJrYfw5dLVI",
+    "referenceTitle": "Why Is Russia Like This?"
+  }
+}

@@ -1,0 +1,53 @@
+{
+  "id": "geohistory-map-chronicle",
+  "station": "05-finance-maps",
+  "stationTitleEn": "Business, Money & Global Maps",
+  "stationTitleZh": "商业拆解、财富逻辑与全球地图",
+  "titleEn": "Flat Atlas & Border Timelapse",
+  "titleZh": "平面历史版图演变图",
+  "taglineEn": "Follow the line between two German states until it disappears from the map.",
+  "taglineZh": "跟随两德之间的边界线，直到它从地图上消失。",
+  "palette": [
+    "#1585AB",
+    "#F2F2F2",
+    "#F55464",
+    "#8EA2F9",
+    "#F690F6",
+    "#FFDE14"
+  ],
+  "bgm": "docu_drone",
+  "bestForEn": [
+    "Border changes",
+    "Diplomatic history",
+    "Political geography"
+  ],
+  "bestForZh": [
+    "疆界演变",
+    "外交史",
+    "政治地理"
+  ],
+  "demoTitleEn": "German Reunification, 1989–1990",
+  "demoTitleZh": "德国统一，1989–1990",
+  "duration": 24,
+  "fps": 30,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Canvas 2D",
+    "Natural Earth vector paths",
+    "Projected city anchors",
+    "Animated border and territory masks"
+  ],
+  "benchmarkChannel": {
+    "name": "Geo History",
+    "handle": "@GeoHistory",
+    "url": "https://www.youtube.com/@GeoHistory",
+    "subscribers": 1040000,
+    "subscribersDisplay": "1.04M",
+    "referenceVideo": "https://www.youtube.com/watch?v=Ts3I-3T5JGI",
+    "referenceTitle": "The Complete History of Germany on a Map (600 BC – 1990)"
+  },
+  "order": 83
+}

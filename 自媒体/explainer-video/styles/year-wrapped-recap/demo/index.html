@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>2026 in rotation</title>
+</head>
+<body>
+<script type="module">
+import { ExplainerStage } from "/core/runtime/stage.js";
+import { TAU, clamp, lerp, Easing, withAlpha } from "/core/runtime/motion.js";
+import { drawCutTransition } from "/core/runtime/cinema.js";
+import {
+  computeBeatCamera, drawSpotlightBackdrop, drawBokehDust,
+  drawLiquidGlassCard, drawEnergyConduit, drawImpactFlash,
+} from "/core/runtime/cinema-fx.js";
+
+// The camera rig expects this easing on runtime versions predating its export.
+Easing.easeOutSine ??= u => Math.sin(u * Math.PI / 2);
+
+const cuts = [4, 8, 12, 16];
+const mono = 'Menlo, Consolas, monospace';
+const sans = '"Helvetica Neue", Arial, sans-serif';
+const ink = "#240C40", acid = "#D6FF49", pink = "#FF69BB", ice = "#81F7F0";
+const hits = ["sub_hit", "pop", "riser", "chime"];
+const narration = [
+  "Your year in motion, pressed into one record.",
+  "The replay counter lands on 184,920 minutes watched.",
+  "Pure-code 3D took the lead with 42 percent of watch time.",
+  "Your watch time landed in the top 0.2 percent.",
+  "Your collectible persona is the Visual Architect.",
+];
+const captions = narration.map((text, i) => ({ start: i * 4, end: (i + 1) * 4, text }));
+const stage = new ExplainerStage({
+  id: "year-wrapped-recap", title: "2026 in rotation", duration: 20, fps: 30, captions,
+  events: [{ t: 0.1, sfx: "sub_hit" }, ...cuts.map((t, i) => ({ t, sfx: hits[i] }))],
+});
+stage.meta.narration = narration.join(" ");
+stage.meta.bgm = "kinetic_drums";
+const ctx = stage.ctx;
+
+// Use the same type metrics for drawing, fitting and runtime readcheck.
+function type(str, x, y, size, maxWidth, opts = {}) {
+  return stage.drawText(str, x, y, {
+    family: sans, weight: 700, size, maxWidth, baseline: "middle", ...opts,
+  });
+}
+
+// Project nested scalloped apertures from the vanishing point toward the lens.
+function tunnel(W, H, t, act) {
+  const cx = W * (0.64 + 0.10 * Math.sin(t * 0.55)), cy = H * (0.47 + 0.06 * Math.cos(t * 0.46));
+  const colors = [pink, ice, acid, "#A879FF"];
+  for (let i = 0; i < 16; i++) {
+    const depth = (i / 16 + t * 0.115) % 1;
+    const radius = (0.045 + 1.26 * depth ** 2.2) * Math.max(W, H);
+    ctx.beginPath();
+    for (let j = 0; j <= 84; j++) {
+      const a = j / 84 * TAU;
+      const r = radius * (1 + 0.14 * Math.cos(a * (act === 2 ? 5 : 4) + t * 0.8 + depth * 5));
+      const x = cx + r * Math.cos(a), y = cy + r * 0.67 * Math.sin(a);
+      if (!j) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.lineWidth = 1 + depth ** 2 * 24;
+    ctx.strokeStyle = withAlpha(colors[i % 4], 0.09 + 0.16 * depth);
+    ctx.stroke();
+  }
+}
+
+// Each wire is one latitude of the record sculpture. Twist, grooves and foil
+// light move at different rates, so the object reads in depth as it turns.
+function record(cx, cy, r, t, form) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(-0.30 + 0.12 * Math.sin(t * 0.91));
+  const foil = ctx.createLinearGradient(-r, -r * 0.24, r, r * 0.17);
+  [pink, "#582C90", ice, "#FFFFD7", acid, "#BD47D4"].forEach((c, i) => foil.addColorStop(i / 5, c));
+  for (let i = 0; i < 60; i++) {
+    const u = i / 59, phi = u * Math.PI;
+    const width = r * (0.14 + 0.86 * Math.sin(phi) ** 0.66);
+    const cy = r * (u - 0.5) * 1.46;
+    ctx.beginPath();
+    for (let j = 0; j <= 84; j++) {
+      const a = j / 84 * TAU, wav = 1 + (0.075 + form * 0.13) * Math.cos(a * 3 + u * 6 + t * 1.7);
+      const x = Math.cos(a) * width * wav;
+      const y = cy + Math.sin(a) * width * (0.19 + 0.09 * Math.sin(t * 0.8));
+      if (j === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.fillStyle = "#321747";
+    ctx.fill();
+    ctx.strokeStyle = foil;
+    ctx.lineWidth = Math.max(1.8, r * 0.012);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// Separate the record into the five genre shares. Disc area encodes watch time.
+function genreStack(cx, cy, r, t, age) {
+  const shares = [0.42, 0.24, 0.16, 0.11, 0.07];
+  const colors = [acid, pink, ice, "#B597FF", "#FF906D"];
+  const spread = Easing.easeOutCubic(clamp(age / 1.2));
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(-0.16 + 0.045 * Math.sin(t));
+  for (let i = 0; i < shares.length; i++) {
+    const rx = r * Math.sqrt(shares[i] / shares[0]);
+    const y = (i - 2) * r * (0.12 + 0.21 * spread);
+    ctx.fillStyle = colors[i];
+    ctx.beginPath();
+    ctx.ellipse(0, y + 9, rx, rx * 0.23, 0, 0, TAU);
+    ctx.fill();
+    const metal = ctx.createLinearGradient(-rx, y, rx, y + 16);
+    [colors[i], ink, colors[i], "#FFF5DD", ink].forEach((c,j) => metal.addColorStop(j/4, c));
+    ctx.fillStyle = metal;
+    ctx.beginPath(); ctx.ellipse(0, y, rx, rx * 0.23, 0, 0, TAU); ctx.fill();
+    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = withAlpha(colors[i], 0.8);
+    for (let j = 2; j <= 9; j++) {
+      ctx.beginPath(); ctx.ellipse(0, y, rx * j/10, rx * 0.023 * j, 0, 0, TAU); ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+function reels(x, y, w, height, age) {
+  const target = "184,920";
+  const digitW = w / 6.55, commaW = digitW * 0.55;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x, y, w, height);
+  ctx.clip();
+  ctx.font = "800 " + Math.min(digitW * 1.53, height * 0.96) + "px " + mono;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = acid;
+  let pen = x;
+  for (let i = 0; i < target.length; i++) {
+    if (target[i] === ",") {
+      ctx.fillText(",", pen + commaW / 2, y + height / 2);
+      pen += commaW;
+      continue;
+    }
+    const stop = 1.15 + i * 0.25;
+    const phase = (Number(target[i]) + 20 + i * 10) * Easing.easeOutCubic(clamp(age / stop));
+    const n = Math.floor(phase), offset = phase - n;
+    for (let row = 0; row <= 1; row++) {
+      ctx.fillText(String((n + row) % 10), pen + digitW / 2, y + height * (0.5 + row - offset));
+    }
+    pen += digitW;
+  }
+  ctx.restore();
+  // The clipped mechanical counter is a single readable unit in stage space.
+  const m = ctx.getTransform();
+  const corners = [[x,y],[x+w,y],[x,y+height],[x+w,y+height]].map(([a,b]) => m.transformPoint(new DOMPoint(a,b)));
+  stage.frameTexts.push({ text: age >= 2.65 ? target : "Rolling minutes", role: "counter", alpha: 1,
+    x0: Math.min(...corners.map(p => p.x)), y0: Math.min(...corners.map(p => p.y)),
+    x1: Math.max(...corners.map(p => p.x)), y1: Math.max(...corners.map(p => p.y)) });
+}
+
+function tarot(cx, cy, w, h, t, age) {
+  ctx.save();
+  ctx.translate(cx, cy + Math.sin(t * 1.5) * 5);
+  ctx.rotate(0.025 * Math.sin(t * 1.4));
+  ctx.scale(0.82 + 0.16 * Easing.easeOutCubic(clamp(age / 0.65)) + 0.02 * Math.cos(t * 2), 1);
+  drawLiquidGlassCard(ctx, -w/2, -h/2, w, h, { accent: ice, sheenTime: t, glow: true,
+    tintTop: "#652E76", tintBottom: "#25103B", radius: 22 });
+  const foil = ctx.createLinearGradient(-w/2, 0, w/2, h * 0.32);
+  [acid, pink, ice, "#FFF5E5"].forEach((c,i) => foil.addColorStop(i/3, c));
+  ctx.strokeStyle = foil;
+  ctx.lineWidth = 3;
+  ctx.strokeRect(-w/2+15, -h/2+15, w-30, h-30);
+  for (let i = 0; i < 18; i++) {
+    const a = i / 18 * TAU + t * 0.15;
+    ctx.beginPath();
+    ctx.moveTo(w * 0.30 * Math.cos(a), h * 0.23 * Math.sin(a));
+    ctx.lineTo(w * 0.40 * Math.cos(a), h * 0.33 * Math.sin(a));
+    ctx.stroke();
+  }
+  record(0, -h * 0.03, w * 0.33, t, 1);
+  type("THE ARCHITECT", 0, h * 0.37, 25, w * 0.82, { family: mono, color: acid, align: "center" });
+  ctx.restore();
+}
+
+stage.start(t => {
+  const { W, H, safe, isPortrait: p } = stage;
+  const act = Math.min(4, Math.floor(t / 4)), age = t - act * 4;
+  drawSpotlightBackdrop(ctx, W, H, t, { bgTop: "#190C30", bgBottom: "#390F50", primaryGlow: "#CC28A5",
+    secondaryGlow: "#623BE2", glowAlpha: 0.48, coneAlpha: 0, gridAlpha: 0 });
+  tunnel(W, H, t, act);
+  drawBokehDust(ctx, W, H, t, { seed: 2026, count: 52, color: ice, accent: acid, alpha: 0.60 });
+  const left = safe.left + (p ? 64 : 95), right = W - left, w = right - left;
+  const top = safe.top + (p ? 96 : 63), foot = H * (p ? 0.70 : 0.72);
+  stage.useCamera(computeBeatCamera(t, cuts, { pushZoom: 0.052, punchZoom: 0.048, driftX: 9, seed: 14 }), () => {
+    type("REPLAY     /     2026", left, top, 26, w, { family: mono, color: ice });
+    const cy = p ? top + 645 : (top + foot) / 2;
+    const cx = p ? W / 2 : right - w * 0.208;
+    const r = p ? 258 : Math.min(270, w * 0.18);
+    const textW = p ? w : w * 0.53;
+    const ty = p ? top + 130 : top + 207;
+    const headings = ["Your year", "Watch time", "Pure-code 3D", "Top 0.2%", "The Visual"];
+    type(headings[act], left, ty, act === 4 ? 108 : 118, textW, { weight: 900, color: "#FFF6E6" });
+    if (act === 1) {
+      const h = p ? 150 : 125;
+      drawLiquidGlassCard(ctx, left, ty + 78, textW, h + 20, { accent: acid, sheenTime: t, glow: true,
+        tintTop: "#432449", tintBottom: "#26132D", radius: 18 });
+      reels(left + 15, ty + 88, textW - 30, h, age);
+      type("MINUTES WATCHED", left, ty + 112 + h + 23, 24, textW, { family: mono, color: ice });
+    } else {
+      const sub = ["in rotation.", "", "42% of watch time", "of creators", "Architect."];
+      type(sub[act], left, ty + (p ? 129 : 123), 108, textW, { weight: 800, color: acid });
+    }
+    if (act === 4) {
+      tarot(cx, cy, p ? 365 : 330, p ? 525 : 502, t, age);
+    } else {
+      const shrink = act === 3 ? 0.76 : 1;
+      if (act === 2) genreStack(cx, cy, r, t, age);
+      else record(cx, cy, r * shrink, t, 0.15);
+      const orbit = Array.from({ length: 61 }, (_, i) => {
+        const a = i / 60 * TAU;
+        return [cx + r * 1.16 * Math.cos(a), cy + r * (0.29 * Math.sin(a) - 0.34 * Math.cos(a))];
+      });
+      drawEnergyConduit(ctx, orbit, t, { color: act === 2 ? pink : ice, width: 3, speed: 0.34, pulses: 3 });
+      if (act === 3) {
+        ctx.strokeStyle = acid;
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r * 1.02, -Math.PI / 2, -Math.PI / 2 + TAU * 0.998 * Easing.easeOutCubic(clamp(age / 1.6)));
+        ctx.stroke();
+      }
+    }
+    // Needle level follows the groove continuously, including the collectible reveal.
+    const track = Array.from({ length: 110 }, (_, i) => [left + i/109 * w,
+      foot - 8 * Math.sin(i * 1.2 + t * 5) * (1 + Math.sin(i * 0.2 - t))]);
+    drawEnergyConduit(ctx, track, t, { color: ice, pulses: 2, speed: 0.28, width: 2 });
+  });
+  drawCutTransition(stage, t, cuts, "shutter", { color: pink, secondary: ink, window: 0.14 });
+  drawImpactFlash(stage, t, cuts, { color: "#FAFFD1", strength: 0.24 });
+});
+</script>
+</body>
+</html>

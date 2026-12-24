@@ -1,0 +1,981 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Quiet Discipline: The Silent Wealth Curve</title>
+  <script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from "three";
+import { ExplainerStage } from "/core/runtime/stage.js";
+import { resolveScene } from "/core/runtime/cinema.js";
+import { clamp, createRng, Easing, lerp, smoothstep, TAU } from "/core/runtime/motion.js";
+
+// One camera setup per 4.8-second bar of docu_drone.
+const shots = [
+  ["Quiet", "Discipline", "The Silent Wealth Curve"],
+  ["Start", "Small", "Set aside a single dollar."],
+  ["Give It", "Time", "Imagine that dollar doubles."],
+  ["Reinvest", "The Gain", "Now both dollars can earn."],
+  ["The Silent", "Curve", "Four doublings turn $1 into $16."],
+].map(([first, second, line], i) => ({
+  first, second, line, title: (first + " " + second).toUpperCase(), start: i * 144 / 30, end: (i + 1) * 144 / 30,
+}));
+const st = new ExplainerStage({
+  id: "billion-dark-cinema", title: document.title, duration: 24, fps: 30,
+  bg: "#08090B", chapters: shots,
+  events: [
+    { t: 0, sfx: "sub_drop", gain: 0.42 },
+    { t: 4.8, sfx: "whoosh", gain: 0.22 },
+    { t: 6.4, sfx: "stamp", gain: 0.47 },
+    { t: 9.6, sfx: "chime", gain: 0.24 },
+    { t: 14.4, sfx: "whoosh", gain: 0.23 },
+    { t: 15.8, sfx: "click", gain: 0.46 },
+    { t: 16.5, sfx: "click", gain: 0.39 },
+    { t: 18.8, sfx: "riser", gain: 0.28 },
+    { t: 19.2, sfx: "sub_drop", gain: 0.43 },
+    { t: 22.3, sfx: "chime", gain: 0.38 },
+  ],
+});
+st.meta.bgm = "docu_drone";
+const { ctx } = st;
+const { sin, cos, PI } = Math;
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 80);
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setClearColor(0, 0);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+const key = new THREE.DirectionalLight(0xffe8be, 2);
+key.position.set(6, 10, -4);
+key.castShadow = true;
+key.shadow.mapSize.set(1536, 1536);
+Object.assign(key.shadow.camera, { left: -5, right: 5, top: 5, bottom: -5, near: 1, far: 28 });
+key.shadow.camera.updateProjectionMatrix();
+key.shadow.bias = -0.00035;
+key.shadow.normalBias = 0.012;
+scene.add(key);
+
+// Area reflections from the studio strips, plus a small moving hard light.
+// Work in view space so each lens sees the same arrangement of reflectors.
+const vertexShader = `
+  uniform float finish;
+  varying vec3 eye, normalV, local;
+  void main(){
+    // The dolly passes over the near edge of the board. Project one ray
+    // per pixel to the tabletop to keep the cuts in the stone continuous.
+    if (finish == 6.) {
+      vec2 uv=(position.xy+projectionMatrix[2].xy)
+             /vec2(projectionMatrix[0].x,projectionMatrix[1].y);
+      mat3 rotation=mat3(modelViewMatrix);
+      local=-modelViewMatrix[3].xyz*rotation;
+      eye=vec3(uv,-1.)*rotation;
+      normalV=vec3(0.,1.,0.);
+      gl_Position=vec4(position.xy,1.,1.);
+      return;
+    }
+    vec4 p = modelViewMatrix * vec4(position,1.);
+    eye = -p.xyz;
+    normalV = normalMatrix * normal;
+    local = position;
+    gl_Position = projectionMatrix * p;
+  }
+`;
+const fragmentShader = `
+  uniform float finish, sweep;
+  varying vec3 eye, normalV, local;
+
+  float hash(vec2 p) {
+    vec3 q = fract(vec3(p.xyx) * vec3(.1031,.1030,.0973));
+    q += dot(q,q.yzx+33.33);
+    return fract((q.x + q.y) * q.z);
+  }
+  float strip(float x, float width) {
+    return exp(-x*x/(width*width));
+  }
+  // Cook-Torrance with GGX distribution, Smith masking and Schlick Fresnel.
+  vec3 specular(vec3 N,vec3 V,vec3 L,vec3 f0,float roughness){
+    vec3 H=normalize(L+V);
+    float nv=max(.001,dot(N,V)), nl=max(0.,dot(N,L));
+    float nh=clamp(dot(N,H),0.,1.), vh=clamp(dot(V,H),0.,1.);
+    float a2=pow(roughness,4.);
+    float d=1.+nh*nh*(a2-1.);
+    float k=.5*roughness*roughness;
+    float mask=mix(nv,1.,k)*mix(nl,1.,k);
+    return mix(f0,vec3(1.),pow(1.-vh,5.))*nl*a2/(12.56637*d*d*mask);
+  }
+  void main(){
+    if (finish == 6.) {
+      if (eye.y >= 0.) discard;
+      vec2 pos=local.xz-eye.xz*(local.y/eye.y);
+      if (abs(pos.x)>8. || abs(pos.y)>5.6) discard;
+      vec2 p=vec2(pos.x+pos.y*.617,-pos.y*.13);
+      float grain=hash(floor(p*480.))-.5;
+      float cut=hash(floor(p*134.))-.5;
+      vec2 cell=(pos+.8)/1.6;
+      vec2 gap=abs(fract(cell)-.5);
+      float tile=mod(floor(cell.x)+floor(cell.y),2.);
+      float seam=smoothstep(.489,.498,max(gap.x,gap.y));
+      float stud=1.-smoothstep(.038,.045,1.-gap.x-gap.y);
+      float pool=exp(-.13*pos.x*pos.x-.014*pos.y*pos.y);
+      float gloss=pool*(.17+.05*sin(pos.x*7.+.5*pos.y));
+      vec3 stone=vec3(.055,.062,.077)+vec3(.32,.26,.19)*tile*(.48+.52*pool)
+       +gloss*vec3(.82,.62,.36)+.043*grain+.03*cut;
+      stone=mix(stone,vec3(.71,.51,.24)*(.44+.56*pool),seam);
+      stone=mix(stone,vec3(1.,.81,.46),stud*.85);
+      stone*=1.-.78*smoothstep(2.,6.,length(pos));
+      gl_FragColor=vec4(stone,1.);
+      return;
+    }
+    vec3 N=normalize(normalV), V=normalize(eye);
+    vec3 R=reflect(-V,N);
+    vec3 kicker=normalize(vec3(-.64+sweep,.68,.46));
+    float edge=pow(1.-clamp(dot(N,V),0.,1.),2.7);
+    float side=dot(N,normalize(vec3(.94,.61,.18)));
+    float keyLight=max(0.,side);
+    float rim=pow(max(0.,dot(N,normalize(vec3(.94,.44,-.26)))),3.);
+    float sky=max(0.,N.y);
+    float az=atan(R.x,R.z+.00001) + sweep;
+    float upright=1.-smoothstep(.48,1.,abs(R.y));
+    float panels = (.61*strip(az+1.32,.47) + 1.23*strip(az+1.03,.093)
+      + 1.25*strip(az-1.74,.37) + 2.64*strip(az-2.26,.128)
+      + .37*strip(az+.31,.19) + 1.72*strip(az+2.62,.103))*upright;
+    float ceiling = strip(R.y-.82,.127)*(.74+.49*R.x)
+                  + .39*strip(R.y+.62,.064);
+    float softbox=panels+ceiling;
+    float outline=strip(dot(N,V)-.14,.115);
+    vec2 p=vec2(local.x+local.z*.617,local.y-local.z*.13);
+    float grain=hash(floor(p*480.))-.5;
+    float brush=hash(floor(vec2(p.x*9.,local.y*390.)))-.5;
+    float cut=hash(floor(p*134.))-.5;
+    vec3 color;
+    float alpha=1.;
+
+    if (finish < 1.5) {
+      // Antique gold, with a darker alloy in recessed bands.
+      float light=.048+.24*sky+.24*keyLight+.52*rim+.80*softbox+.84*edge;
+      // Raking light travels across the flat die and the king's finial.
+      float satin=strip((V.y-.53*V.x)*4.+2.3*sweep-.12,.36);
+      light+=smoothstep(.73,.955,N.z)*(.17+.84*satin);
+      light *= 1.+.095*brush+.09*grain+.045*cut;
+      if(finish>.5) light *= .48;
+      vec3 glint=specular(N,V,kicker,vec3(1.,.77,.34),.30+.023*brush);
+      color = 1.-exp(-light*vec3(1.94,1.025,.30)-glint*.38);
+      color += vec3(.05,.116,.29)*smoothstep(.65,1.91,light);
+      color += vec3(.20,.17,.12)*pow(keyLight,18.)+vec3(.19,.17,.12)*outline;
+    } else if (finish < 3.5) {
+      // Polished black chessmen and honed marble. The veins run through
+      // the block, so they stay on the object throughout the dolly.
+      float vein=abs(sin(p.x*3.4+p.y*6.1+sin(p.x*6.+p.y*3.)
+                   +.31*sin(p.y*23.+p.x*9.)+.06*cut));
+      float marble=.043*strip(vein,.032)+.024*strip(vein,.19);
+      float rock=step(2.5,finish);
+      float glint=(.19-.13*rock)*softbox+.43*rim+.37*edge+.30*outline;
+      color=vec3(.034,.038,.047)+vec3(.07,.075,.09)*(sky+.4*keyLight)
+        +rock*(marble+.032*cut)+.023*grain
+        +mix(vec3(.62,.77,1.),vec3(1.,.76,.41),smoothstep(-.6,.45,N.x))*glint
+        +specular(N,V,kicker,vec3(.055),.235+.24*rock)*.52;
+    } else if (finish < 4.5) {
+      // Front wall of the crystal. Leave the falling grains visible.
+      float shine=panels*.38+ceiling*.37+edge*.95+rim*.27
+                 +.6*outline+.8*strip(dot(N,V)-.39,.033);
+      color=mix(vec3(.62,.85,1.),vec3(1.,.91,.69),.5+.5*N.x)+.17*shine;
+      alpha=clamp(.022+shine*.61,0.,.95);
+    } else if (finish < 5.5) {
+      float fleck=hash(floor(p*106.));
+      color=vec3(1.,.67,.22)*(.61+.52*keyLight+.23*sky+.26*grain+.19*cut)
+            +vec3(.50,.54,.49)*smoothstep(.92,.99,fleck)+.42*edge;
+    } else if (finish < 7.5) {
+      color=vec3(.007,.005,.003);
+      alpha=.92*(1.-smoothstep(.30,1.,length(local.xy)));
+    } else {
+      // Garnet facets set into the three recurring crowns.
+      color=vec3(.36,.008,.018)+vec3(.62,.068,.022)*(.23+keyLight+.52*softbox)
+        +vec3(.83,.34,.21)*edge+specular(N,V,kicker,vec3(.115),.34);
+    }
+    gl_FragColor=vec4(color,alpha);
+  }
+`;
+const sweep = { value: 0 };
+const [gold, bronze, onyx, stone, glass, sand, board, shade, garnet] =
+  Array.from({ length: 9 }, (_, i) => new THREE.ShaderMaterial({
+    vertexShader, fragmentShader, uniforms: { finish: { value: i }, sweep },
+    transparent: i === 4 || i === 7, depthWrite: i !== 4 && i !== 7,
+  }));
+const cast = new THREE.ShadowMaterial({ opacity: 0.53, depthWrite: false });
+
+function group(parent, x=0, y=0, z=0) {
+  const g = new THREE.Group();
+  g.position.set(x,y,z);
+  parent.add(g);
+  return g;
+}
+function mesh(parent, geometry, material, x=0, y=0, z=0) {
+  const m = new THREE.Mesh(geometry,material);
+  m.position.set(x,y,z);
+  m.castShadow = !material.transparent;
+  parent.add(m);
+  return m;
+}
+const circle = new THREE.CircleGeometry(1,96);
+function plane(parent, mat, radius, y, x=0, z=0) {
+  const m=mesh(parent,circle,mat,x,y,z);
+  m.scale.setScalar(radius);
+  m.rotation.x=-PI/2;
+  m.receiveShadow=mat===cast;
+  m.renderOrder=mat===cast ? 1 : 2;
+  return m;
+}
+function turn(parent, material, profile, segments=96, grooves=0, depth=.01) {
+  const geom=new THREE.LatheGeometry(profile.map(([r,y])=>new THREE.Vector2(r,y)),segments);
+  if(grooves){
+    const a=geom.attributes.position;
+    for(let i=0;i<a.count;i++){
+      const f=1-depth*(1+cos(TAU*grooves*Math.floor(i/profile.length)/segments));
+      a.setXYZ(i,a.getX(i)*f,a.getY(i),a.getZ(i)*f);
+    }
+    geom.computeVertexNormals();
+  }
+  return mesh(parent,geom,material);
+}
+function drum(parent, material, r, y, h, bevel=.012, grooves=0) {
+  const b=Math.min(h*.36,bevel);
+  return turn(parent,material,[[0,y],[r-b,y],[r,y+b],[r,y+h-b],[r-b,y+h],[0,y+h]],
+    grooves ? grooves*4 : 96,grooves, .009);
+}
+function rim(parent, material, r, y, wire=.016) {
+  const m=mesh(parent,new THREE.TorusGeometry(r,wire,10,96),material,0,y);
+  m.rotation.x=PI/2;
+  return m;
+}
+function relief(parent, mat, points, thickness, bevel=.012) {
+  const path = new THREE.Shape(points.map(([x,y])=>new THREE.Vector2(x,y)));
+  const geometry = new THREE.ExtrudeGeometry(path,{
+    depth: thickness, bevelSegments: 2, bevelSize: bevel, bevelThickness: bevel,
+  });
+  return mesh(parent,geometry,mat,0,0,-thickness/2);
+}
+
+// Repeat the king's garnet on the pawn's collar and the larger coin die.
+function jewel(parent,x,y,z,size) {
+  const mount=group(parent,x,y,z);
+  mount.scale.setScalar(size);
+  const bezel=mesh(mount,new THREE.OctahedronGeometry(1.27),gold);
+  bezel.scale.z=.68;
+  const gem=mesh(mount,new THREE.IcosahedronGeometry(1),garnet,0,0,.48);
+  gem.scale.set(.83,1,.62);
+}
+
+function pedestal(parent, r) {
+  drum(parent,stone,r*1.14,-2,1.41,.052,96);
+  drum(parent,bronze,r*1.10,-.61,.11,.022);
+  drum(parent,onyx,r*1.055,-.52,.28,.034,84);
+  drum(parent,gold,r*1.06,-.28,.044);
+  drum(parent,stone,r*1.01,-.24,.24,.052);
+  plane(parent,stone,r*1.01-.052,.0008);
+  rim(parent,gold,r*.94,-.002,.011);
+  rim(parent,bronze,r*.90,-.001,.006);
+  plane(parent,cast,r,.002);
+}
+const sets=shots.map(()=>group(scene));
+
+// I and II. The same stepped foot under the king and the pawn makes the cut
+// read as a change in scale. All profiles are ordered from bottom to top.
+function chessFoot(g, mat) {
+  drum(g,onyx,.984,0,.09,.024);
+  turn(g,mat,[[0,.072],[.92,.072],[.985,.104],[1,.16],[.99,.22],[.954,.27],
+    [.87,.30],[.86,.37],[.81,.42],[.76,.45],[.74,.51],[0,.51]]);
+  rim(g,bronze,.984,.113,.017);
+  drum(g,mat===gold?bronze:gold,.961,.235,.038);
+  drum(g,mat,.868,.288,.088,.009,60);
+  rim(g,mat,.87,.378,.025);
+  rim(g,mat,.742,.484,.033);
+}
+function king(parent) {
+  const g=group(parent);
+  chessFoot(g,gold);
+  turn(g,gold,[[0,.48],[.714,.48],[.709,.52],[.664,.58],[.582,.67],[.531,.77],
+    [.477,.92],[.42,1.15],[.362,1.54],[.347,1.86],[.365,2.05],[.403,2.24],
+    [.48,2.37],[.49,2.43],[0,2.43]],144);
+  rim(g,bronze,.655,.584,.015);
+  rim(g,gold,.50,2.39,.048);
+  drum(g,bronze,.546,2.4,.098,.025,48);
+  turn(g,gold,[[0,2.48],[.56,2.48],[.669,2.528],[.686,2.58],[.66,2.63],
+    [.54,2.67],[.47,2.75],[.47,2.79],[.56,2.98],[.67,3.19],[.65,3.23],[0,3.23]]);
+  rim(g,bronze,.48,2.776,.021);
+  turn(g,gold,[[.47,2.806],[.506,2.83],[.69,3.189],[.66,3.212]],120,24,.028);
+  drum(g,onyx,.695,3.18,.142,.017);
+  rim(g,gold,.685,3.185,.025);
+  rim(g,gold,.689,3.319,.029);
+  const stud=new THREE.OctahedronGeometry(.047);
+  for(let i=0;i<24;i++){
+    const a=TAU*i/24;
+    const stone=mesh(g,stud,gold,.695*sin(a),3.25,.695*cos(a));
+    stone.rotation.y=a;
+  }
+  turn(g,gold,[[0,3.31],[.684,3.31],[.677,3.39],[.62,3.44],[.49,3.49],
+    [.27,3.545],[.16,3.58],[0,3.58]]);
+  rim(g,bronze,.585,3.454,.012);
+  drum(g,gold,.185,3.55,.085,.018);
+  const cross=relief(g,gold,[[-.12,0],[-.074,.30],[-.29,.264],[-.29,.455],
+    [-.074,.416],[-.101,.64],[.101,.64],[.074,.416],[.29,.455],
+    [.29,.264],[.074,.30],[.12,0]],.145,.021);
+  cross.position.y=3.61;
+  jewel(g,0,3.971,.097,.074);
+  return g;
+}
+const orb=new THREE.SphereGeometry(.49,64,40);
+function pawn(parent,mat,x,z,size=1) {
+  const g=group(parent,x,0,z);
+  g.scale.setScalar(size);
+  const foot=group(g);
+  foot.scale.set(.74,.84,.74);
+  chessFoot(foot,mat);
+  turn(g,mat,[[0,.4],[.54,.4],[.512,.448],[.43,.546],[.37,.653],
+    [.301,.854],[.256,1.14],[.26,1.284],[.325,1.38],[.41,1.405],
+    [.443,1.447],[.422,1.512],[.276,1.56],[0,1.56]]);
+  rim(g,mat===gold?bronze:gold,.417,1.498,.018);
+  drum(g,mat,.286,1.53,.086);
+  if(mat===gold){
+    drum(g,onyx,.451,1.415,.063,.009);
+    rim(g,gold,.45,1.414,.012);
+    rim(g,gold,.45,1.478,.012);
+    jewel(g,0,1.447,.448,.055);
+  }
+  mesh(g,orb,mat,0,1.985);
+  return g;
+}
+pedestal(sets[0],1.67);
+plane(sets[0],shade,1.42,.007);
+const monarch=king(sets[0]);
+const guards=[-1,1].map(s=>{
+  const rear=group(sets[0],s*1.99,-.32,-1.9);
+  pedestal(rear,1.06);
+  pawn(rear,onyx,0,0,s<0?1.06:1.23);
+  return rear;
+});
+
+const table=sets[1];
+const checkers=mesh(table,new THREE.PlaneGeometry(2,2),board);
+checkers.frustumCulled=false;
+checkers.castShadow=false;
+plane(table,cast,5.36,.002);
+for(const [x,z,size] of [[-1.6,-1.6,.88],[1.6,-1.6,.88]]){
+  pawn(table,onyx,x,z,size);
+  plane(table,shade,1.02,.004,x,z);
+}
+const mover=pawn(table,gold,0,0);
+const footprint=plane(table,shade,1.06,.005);
+
+// III. A single crystal skin surrounds both sand beds. Animated sections
+// follow the inside of the bulb so the sand never intersects the glass.
+const clock=sets[2];
+pedestal(clock,1.66);
+plane(clock,shade,1.51,.005);
+const timer=group(clock);
+function cap(parent,top) {
+  const g=group(parent,0,top?4:0);
+  if(top) g.rotation.x=PI;
+  drum(g,bronze,1.103,0,.086,.015);
+  drum(g,gold,1.176,.069,.121,.022,72);
+  drum(g,onyx,1.122,.189,.091,.014);
+  rim(g,gold,1.121,.208,.009);
+  rim(g,gold,1.121,.248,.012);
+  drum(g,gold,1.095,.273,.067,.017);
+  drum(g,bronze,.677,.321,.065,.014);
+}
+cap(timer,false);
+cap(timer,true);
+for(const a of [-1.16,1.16]){
+  const col=group(timer,1.027*sin(a),0,1.027*cos(a));
+  drum(col,gold,.061,.374,3.252,.009,10);
+  for(let j=0;j<=8;j++) {
+    const accent = j%4 === 0;
+    rim(col, accent ? gold : bronze, accent ? .071 : .063, 1+.25*j, accent ? .014 : .009);
+  }
+  for(const dir of [-1,1]){
+    const end=group(col,0,dir<0?0:4);
+    if(dir>0) end.rotation.x=PI;
+    drum(end,bronze,.111,.324,.186,.022,18);
+    rim(end,gold,.115,.377,.019);
+    turn(end,gold,[[.09,.5],[.118,.53],[.125,.575],[.103,.63],[.068,.692],[.052,.9]],48);
+    rim(end,bronze,.066,.742,.014);
+  }
+}
+function bulb(h){
+  return .06+.746*smoothstep(0,1.43,h)*(1-.28*smoothstep(1.29,1.64,h));
+}
+const crystal=turn(timer,glass,Array.from({length:97},(_,i)=>{
+  const h=1.64*(i-48)/48;
+  return [bulb(Math.abs(h)),2+h];
+}),112);
+crystal.renderOrder=3;
+const layers=28;
+const rings=80;
+const beds=[-1,1].map(()=>turn(timer,sand,Array.from({length:layers+3},(_,i)=>[.5,i/layers]),rings));
+function fillBed(bed,lo,hi,peak) {
+  const geom=bed.geometry;
+  const v=geom.attributes.position;
+  for(let i=0;i<=rings;i++){
+    const a=i*TAU/rings;
+    for(let j=0;j<=layers+2;j++){
+      const y=lerp(lo,hi,clamp((j-1)/layers));
+      const r=j===0||j===layers+2 ? 0 : bulb(Math.abs(y-2))-.029;
+      v.setXYZ(i*(layers+3)+j, sin(a)*r, y+(j===layers+2?peak:0), cos(a)*r);
+    }
+  }
+  v.needsUpdate=true;
+  geom.computeVertexNormals();
+  geom.computeBoundingSphere();
+}
+const stream=mesh(timer,new THREE.CylinderGeometry(.022,.014,1,12),sand);
+const granule=new THREE.OctahedronGeometry(.012);
+const grains=Array.from({length:68},()=>mesh(timer,granule,gold));
+// Integrate cross-sections once. Inverting this table gives constant flow,
+// including the small funnel at the top and the conical heap below.
+function volumeTable(start,end,peak) {
+  const area=y=>(bulb(Math.abs(y-2))-.029)**2;
+  const dy=(end-start)/200, volumes=[0];
+  let sum=0;
+  for(let i=1;i<=200;i++){
+    sum+=dy*area(start+dy*(i-.5));
+    volumes.push(sum+(area(start+i*dy)-area(start))*peak/3);
+  }
+  return p=>{
+    const target=p*volumes[200];
+    const k=Math.max(1,volumes.findIndex(v=>v>=target));
+    return start+dy*(k-1+(target-volumes[k-1])/(volumes[k]-volumes[k-1]));
+  };
+}
+const upperLevel=volumeTable(2.57,3.36,-.036);
+const lowerLevel=volumeTable(.507,1.084,.208);
+function pour(p,t) {
+  const top=upperLevel(1-p), bottom=lowerLevel(p);
+  fillBed(beds[1],2,top,-.036);
+  fillBed(beds[0],.378,bottom,.208);
+  stream.scale.y=2-bottom-.14;
+  stream.position.y=2-stream.scale.y/2;
+  grains.forEach((grain,i)=>{
+    const f=(t*1.72+i*.618)%1;
+    const r=.021+.043*f*f;
+    grain.position.set(r*cos(i*2.1),2-(2-bottom-.20)*(.32*f+.68*f*f),r*sin(i*2.1));
+    grain.rotation.y=i+f*PI;
+  });
+}
+
+// IV. Strike a sunburst and a three-point crown into the face of a reeded coin.
+const vault=sets[3];
+pedestal(vault,2.02);
+const coinBlank=group(vault);
+const crown=[[-.351,-.133],[-.438,.229],[-.195,.062],[0,.39],
+  [.195,.062],[.438,.229],[.351,-.133]];
+const circlet=[[-.327,-.27],[-.327,-.219],[.327,-.219],[.327,-.27]];
+drum(coinBlank,bronze,1,-.093,.186,.008,104);
+for(const sign of [-1,1]){
+  const face=group(coinBlank);
+  if(sign<0) face.rotation.x=PI;
+  drum(face,gold,.991,.074,.056,.013);
+  rim(face,gold,.948,.129,.022);
+  rim(face,bronze,.891,.13,.01);
+  rim(face,bronze,.655,.13,.013);
+  rim(face,gold,.627,.13,.02);
+  const die=group(face,0,.133);
+  die.rotation.x=-PI/2;
+  const ray=new THREE.BoxGeometry(.016,.156,.027);
+  const bead=new THREE.SphereGeometry(.018,10,6);
+  for(let i=0;i<72;i++){
+    const a=i*TAU/72;
+    const r=mesh(die,ray,i%3===0?bronze:gold,.775*sin(a),.775*cos(a));
+    r.rotation.z=-a;
+    r.scale.y=i%2===0?1:.68;
+    if(i%2===0) mesh(die,bead,gold,.918*sin(a),.918*cos(a),.002);
+  }
+  drum(face,onyx,.606,.128,.018);
+  relief(die,gold,crown,.095,.017);
+  relief(die,gold,circlet,.095);
+  jewel(die,0,-.008,.066,.082);
+  for(const x of [-.243,.243]) mesh(die,new THREE.OctahedronGeometry(.044),bronze,x,-.044,.065);
+}
+coinBlank.rotation.order="YXZ";
+plane(vault,shade,1.09,.006,-.248,-.407);
+
+// One shared die for both shots. Each new coin rises through the marble
+// under the previous coin, so the top of a stack always supports the king.
+const blank=new THREE.Group();
+drum(blank,bronze,.965,0,.99,.07);
+drum(blank,gold,1,.113,.71,.055,44);
+drum(blank,gold,.994,.788,.193,.055);
+function stack(parent,x,z,count,radius,thickness) {
+  const mount=group(parent,x,0,z);
+  plane(mount,shade,radius*1.46,.005);
+  const coins=Array.from({length:count},(_,j)=>{
+    const disc=blank.clone();
+    disc.scale.set(radius,thickness,radius);
+    disc.rotation.y=j*.51;
+    mount.add(disc);
+    return disc;
+  });
+  const face=coins.at(-1);
+  face.rotation.y=0;
+  drum(face,bronze,.812,.969,.027,.01);
+  drum(face,gold,.761,.991,.009,.004);
+  rim(face,gold,.89,.98,.022);
+  const stamp=group(face,0,1.005);
+  stamp.rotation.x=-PI/2;
+  stamp.scale.setScalar(1.22);
+  relief(stamp,bronze,crown,.045);
+  relief(stamp,bronze,circlet,.045);
+  return {
+    mount, count,
+    raise(level) {
+      coins.forEach((coin,j)=>{
+        coin.position.y=thickness*(level-count+j);
+        coin.visible=coin.position.y>-.99*thickness;
+      });
+      return thickness*level;
+    }
+  };
+}
+const stacks=[stack(vault,.823,.58,8,.541,.143),stack(vault,-.866,.81,4,.541,.143)];
+
+// V. The heights and the number of minted discs both follow 1:2:4:8:16.
+const climb=sets[4];
+pedestal(climb,2.75);
+const pitchX=.944, unit=.205;
+const columns=Array.from({length:5},(_,k)=>
+  stack(climb,(k-2)*pitchX,.26-k*.13,2**k,.412,unit));
+const summit=king(columns[4].mount);
+summit.scale.setScalar(.301);
+
+// The lens shifts horizontally in the widescreen cut, vertically in Shorts.
+// Moving the principal point keeps the axis of the subject free of keystone.
+function photograph(i,p,sec) {
+  sets.forEach((g,k)=>g.visible=k===i);
+  const P=st.isPortrait, { W,H,safe }=st;
+  const pull=Easing.easeOutCubic(p);
+  const drift=.34*pull+.66*p;
+  const step=smoothstep(.22,1.60,sec);
+  const crane=smoothstep(.72,3.75,sec);
+  // Track the pawn's file until the stamp, then descend to eye level.
+  // The final crane leaves headroom for the king as the right stack lifts.
+  const [height,span,yaw,pitch]=[
+    [4.27,.645+.086*drift, -.156+.233*drift, .198-.162*drift],
+    [2.475,.528+.029*step+.016*drift,.31-.193*step-.145*drift,.38-.254*drift],
+    [4,.676+.05*drift,-.194+.44*drift,.065+.138*drift],
+    [2.27,.542+.035*drift,.273-.371*drift,.285-.176*drift],
+    [4.565,.739-.074*crane-.041*drift,.44-.306*drift,.333-.224*crane-.035*p],
+  ][i];
+  const pixels=P ? [832+57*drift,566+27*step+20*drift,849+31*drift,
+    634+33*drift,816-53*crane-20*drift][i] : H*span;
+  const focal=i===1 ? 1400 : P?2380:1830;
+  const track=i===1 ? -1.39*sin(yaw)*pixels/height : 0;
+  const rise=i===4 ? -163*(1-crane) : 0;
+  const x=(P ? W/2 : i%2 ? safe.left+441 : safe.right-(i===0?438:411))+track;
+  const y=(P ? safe.bottom-524 : H*(i===1 ? .493 : .471))+rise;
+  const distance=focal*height/pixels;
+  camera.aspect=W/H;
+  camera.fov=360/PI*Math.atan(.5*H/focal);
+  camera.position.set(distance*sin(yaw)*cos(pitch),height/2+distance*sin(pitch),distance*cos(yaw)*cos(pitch));
+  camera.lookAt(0,height/2,0);
+  camera.updateProjectionMatrix();
+  camera.projectionMatrix.elements[8]=1-2*x/W;
+  camera.projectionMatrix.elements[9]=2*y/H-1;
+  camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+  key.position.x=i%2 ? -6:6;
+  sweep.value=-.32+.64*p+.076*sin(p*TAU);
+  if(i===0) {
+    guards.forEach((g,j)=>{
+      g.position.x=(j?1:-1)*(P?1.61:1.78);
+      g.position.z=P?-2.17:-2.24;
+      g.scale.setScalar(P ? .94 : .98);
+    });
+    monarch.rotation.y=.22-.46*p;
+  } else if(i===1) {
+    mover.position.z=footprint.position.z=-1.6*(1-step);
+    mover.position.y=.12*sin(step*PI);
+    mover.rotation.y=.29*(1-step)-.07*p;
+  } else if(i===2) {
+    timer.rotation.y=.012+.044*p;
+    pour(p,sec);
+  } else if(i===3) {
+    const turnIn=Easing.easeOutQuart(sec/2.9);
+    coinBlank.rotation.set(PI/2-.125,lerp(-.82,.29,turnIn)+.14*p,0,"YXZ");
+    coinBlank.position.set(-.248,1.001,-.407);
+    stacks.forEach((pile,j)=>{
+      const lift=smoothstep(.18+j*.7,1.4+j*.7,sec);
+      pile.raise(pile.count*(.5+.5*lift));
+    });
+  } else {
+    columns.forEach((pile,k)=>{
+      const u=smoothstep(.28*k,.28*k+1.98,sec);
+      const h=pile.raise(lerp(Math.ceil(pile.count*.30),pile.count,u));
+      if(k===4) summit.position.y=h;
+    });
+    summit.rotation.y=-.28+.45*p;
+  }
+  return {x,y,drift,yaw};
+}
+
+function surface(w,h){
+  const c=document.createElement("canvas");
+  c.width=w;
+  c.height=h;
+  return c;
+}
+function glow(g,x,y,r,color,strength,stretch=1){
+  g.save();
+  g.translate(x,y);
+  g.scale(1,stretch);
+  const light=g.createRadialGradient(0,0,0,0,0,r);
+  light.addColorStop(0,color);
+  light.addColorStop(1,"rgba(0,0,0,0)");
+  g.globalAlpha*=strength;
+  g.fillStyle=light;
+  g.fillRect(-r,-r,2*r,2*r);
+  g.restore();
+}
+const rng=createRng("midnight");
+const dust=Array.from({length:173},()=>[rng(),rng(),rng(),rng()]);
+const grain=surface(384,384);
+const ink=grain.getContext("2d");
+const noise=ink.createImageData(grain.width,grain.height);
+for(let i=0;i<noise.data.length;i+=4){
+  const v=rng()>.5 ? 255:0;
+  noise.data.set([v,v,v,Math.floor(11*rng())],i);
+}
+ink.putImageData(noise,0,0);
+
+// Cache the skyline and the light broken up by window mullions. The nearer
+// roofline passes more quickly across the lens than the distant towers.
+function makeCity() {
+  const city=surface(1500,600);
+  const g=city.getContext("2d"), r=createRng(468);
+  for(let layer=0;layer<3;layer++){
+    for(let x=-8;x<1500;){
+      const w=13+Math.floor(61*r());
+      const y=272+layer*81-r()**3*169;
+      g.fillStyle=["#16161bcc","#0d0d10eb","#08090b"][layer];
+      g.fillRect(x,y,w,600-y);
+      if(r()>.62){
+        g.fillRect(x+6,y-11,w*.56,13);
+        g.fillRect(x+10,y-23,1,16);
+      }
+      g.fillStyle=layer===0?"#ffd495d9":"#dc965376";
+      g.fillRect(x,y,w,1.8);
+      g.fillRect(x,y,1.3,57);
+      for(let j=y+8;j<531;j+=9){
+        for(let a=x+4;a<x+w-6;a+=7){
+          if(r()<.155){
+            g.fillStyle=r()<.24?"#fff7dae2":"#ffb959ba";
+            g.fillRect(a,j,3.1,3+r()*3);
+          }
+        }
+      }
+      x+=w+1;
+    }
+  }
+  return city;
+}
+const city=makeCity();
+const shafts=surface(1380,2);
+const beam=shafts.getContext("2d");
+for(let i=0;i<320;i++){
+  const x=270+(rng()+rng())*401;
+  const w=1+rng()**3*72;
+  const light=beam.createLinearGradient(x-w,0,x+w,0);
+  light.addColorStop(0,"#ffe4ad00");
+  light.addColorStop(.5,"#ffdaa007");
+  light.addColorStop(1,"#ffe4ad00");
+  beam.fillStyle=light;
+  beam.fillRect(x-w,0,2*w,2);
+}
+
+function atmosphere(t,i,frame){
+  const {W,H}=st, {x,y,drift,yaw}=frame;
+  const dir=i%2 ? -1:1;
+  const horizon=y+(i===1?-169:i===4?288:128);
+  ctx.fillStyle="#08090b";
+  ctx.fillRect(0,0,W,H);
+  ctx.save();
+  ctx.globalCompositeOperation="lighter";
+  glow(ctx,x-195*dir,y-90,869,"#404b65",.62,1.34);
+  glow(ctx,x+110*dir,y+94,740,"#e57c25",.46,1.24);
+  glow(ctx,x+197*dir,y+24,468,"#ffcf83",.33,1.37);
+  glow(ctx,x+340*dir,y-718,643,"#ffdf9c",.27);
+  glow(ctx,x+16*dir,horizon+60,815,"#ff962b",.63,.23);
+  ctx.save();
+  ctx.translate(x+dir*(116+54*drift),y);
+  ctx.transform(dir,0,-dir*(.405-.07*drift),1,0,0);
+  ctx.globalAlpha=.43;
+  ctx.drawImage(shafts,-690,-y,1380,H);
+  ctx.restore();
+  ctx.restore();
+
+  ctx.save();
+  ctx.globalAlpha=.69;
+  ctx.filter="blur(3px)";
+  ctx.drawImage(city,x-767+92*yaw,horizon-190,1560,624);
+  ctx.globalAlpha=.79;
+  ctx.filter="blur(1.1px)";
+  ctx.drawImage(city,x-894+249*yaw,horizon-83,1740,668);
+  const street=ctx.createLinearGradient(0,horizon+76,0,horizon+455);
+  street.addColorStop(0,"#06070900");
+  street.addColorStop(1,"#060709");
+  ctx.fillStyle=street;
+  ctx.globalAlpha=1;
+  ctx.fillRect(0,horizon+76,W,H);
+  ctx.restore();
+  ctx.save();
+  ctx.globalCompositeOperation="lighter";
+  glow(ctx,x,horizon+40,778,"#db6b21",.26,.17);
+  for(const [u,v,d,q] of dust){
+    const z=.28+d*d;
+    const px=x+(u-.5)*1550+dir*(drift*56*z+sin(t*.39+q*19)*22);
+    const py=y+((v*1590-t*z*13+1590)%1590)-842;
+    const a=(.16+.43*q)*(.69+.31*sin(t*1.93+u*74));
+    if(q>.86) glow(ctx,px,py,z*6.5,"#ffc077",a*.57);
+    ctx.fillStyle=`rgba(255,216,152,${a})`;
+    ctx.beginPath();
+    ctx.arc(px,py,.58+z*q*1.57,0,TAU);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+function grade(i,frame,t) {
+  const {W,H,isPortrait:P}=st;
+  const flip=i%2;
+  ctx.save();
+  const veil=P ? ctx.createLinearGradient(0,0,0,H) :
+    ctx.createLinearGradient(flip?W:0,0,flip?0:W,0);
+  veil.addColorStop(0,"#050609d9");
+  veil.addColorStop(P ? .34 : .36,"#060709cf");
+  veil.addColorStop(P ? .387 : .6,"#06070800");
+  ctx.fillStyle=veil;
+  ctx.fillRect(0,0,W,H);
+  const vignette=ctx.createRadialGradient(W/2,H/2,425,W/2,H/2,1160);
+  vignette.addColorStop(0,"#02030700");
+  vignette.addColorStop(.68,"#0001053b");
+  vignette.addColorStop(1,"#010204b0");
+  ctx.fillStyle=vignette;
+  ctx.fillRect(0,0,W,H);
+
+  ctx.globalCompositeOperation="lighter";
+  const {x,y,drift}=frame;
+  glow(ctx,x+(i%2?-1:1)*203,y-248+74*drift,371,"#ffb140",.092);
+  for(let n=0;n<23;n++){
+    const [u,v,d,q]=dust[n];
+    const px=x+1320*(u-.5)-drift*103;
+    const py=y+1290*(v-.49)-t*3;
+    glow(ctx,px,py,4+q*18,"#ffc278",.045+d*.21);
+  }
+  ctx.restore();
+}
+
+// Project into the space above each stack, easing left to clear the king.
+function trace(sec){
+  const u=.35*clamp(sec/3.1)+.65*smoothstep(0,3.1,sec);
+  if(!u) return;
+  const point=new THREE.Vector3();
+  const clearance=.43+.49*(1-smoothstep(.65,3.1,sec));
+  function project(k) {
+    point.set((k-2)*pitchX-.64*(k/4)**2, clearance+unit*1.11*2**k, .26-k*.13).project(camera);
+    point.x=st.W*(.5+.5*point.x);
+    point.y=st.H*(.5-.5*point.y);
+    return point;
+  }
+  ctx.save();
+  ctx.globalAlpha=smoothstep(0,.24,sec);
+  ctx.beginPath();
+  for(let i=0;i<=96;i++){
+    const {x,y}=project(4*u*i/96);
+    ctx.lineTo(x,y);
+  }
+  ctx.lineCap="round";
+  ctx.strokeStyle="#6c3a17aa";
+  ctx.lineWidth=6.5;
+  ctx.stroke();
+  ctx.shadowColor="#ffb029";
+  ctx.shadowBlur=17;
+  ctx.lineWidth=3.9;
+  ctx.strokeStyle="#ffcf65";
+  ctx.stroke();
+  ctx.shadowBlur=0;
+  ctx.strokeStyle="#fff9da";
+  ctx.lineWidth=1.75;
+  ctx.stroke();
+  ctx.globalCompositeOperation="lighter";
+  const {x,y}=point;
+  const s=.62+.38*smoothstep(.08,1,sec)+.45*Math.exp(-36*(sec-3.1)**2);
+  glow(ctx,x,y,44*s,"#ffaa35",.92);
+  glow(ctx,x,y,76*s,"#ffde83",.73,.045);
+  glow(ctx,x,y,5*s,"#fff6c0",1,5.7);
+  ctx.restore();
+
+  columns.forEach(({count},k)=>{
+    const alpha=smoothstep(k,k+.12,4*u+.12*smoothstep(3.1,3.28,sec));
+    if(!alpha) return;
+    const {x,y}=project(k);
+    ctx.save();
+    ctx.globalAlpha=alpha;
+    if(k!==4){
+      ctx.beginPath();
+      ctx.arc(x,y,7,0,TAU);
+      ctx.lineWidth=3;
+      ctx.strokeStyle="#ffdc89";
+      ctx.fillStyle="#291c11";
+      ctx.fill();
+      ctx.stroke();
+    }
+    // Reserve extra space on the steep portion for the outlined numerals.
+    st.drawText("$"+count,x-[6,11,25,42,33][k],y-(k===4?32:25),{
+      align:"center",family:"Georgia, 'Times New Roman', serif",weight:700,
+      size:k===4?54:42,role:"label",color:k===4?"#fff1ab":"#fff9ec",
+      strokeWidth:5,strokeColor:"#1f1009",shadowBlur:9,shadowColor:"#090709",
+    });
+    ctx.restore();
+  });
+}
+// Shorts use a light letterpress headline above a framed night scene.
+// In the panoramic cut the four register marks sit over the full bleed.
+function framing(){
+  const {isPortrait:P,W,H,safe}=st;
+  const edge=P?40:36, top=P?safe.top+446:edge, bottom=P?safe.bottom+92:H-edge;
+  ctx.save();
+  if(P){
+    ctx.fillStyle="#030305";
+    ctx.fillRect(0,0,W,top);
+    ctx.fillRect(0,top,edge,H-top);
+    ctx.fillRect(W-edge,top,edge,H-top);
+    ctx.fillRect(edge,bottom,W-2*edge,H-bottom);
+    ctx.strokeStyle="#edd7b06b";
+    ctx.lineWidth=2;
+    ctx.strokeRect(edge,top,W-2*edge,bottom-top);
+
+    const headerY=safe.top+72;
+    const paper=ctx.createRadialGradient(W/2,headerY+246,34,W/2,headerY+246,W*.61);
+    paper.addColorStop(0,"#fffefa");
+    paper.addColorStop(.64,"#e8e4ea");
+    paper.addColorStop(1,"#a8a0b0");
+    ctx.fillStyle=paper;
+    ctx.fillRect(16,headerY,W-32,342);
+    ctx.strokeStyle="#fffcf6";
+    ctx.lineWidth=6;
+    ctx.strokeRect(16,headerY,W-32,342);
+  }
+  for(const sx of [-1,1]) for(const sy of [-1,1]){
+    ctx.save();
+    ctx.translate(sx===1?edge:W-edge,sy===1?top:bottom);
+    ctx.scale(sx,sy);
+    const rule=ctx.createLinearGradient(0,0,87,87);
+    rule.addColorStop(0,"#ffe0a1d9");
+    rule.addColorStop(1,"#c79b5000");
+    ctx.fillStyle=rule;
+    ctx.fillRect(0,0,176,2);
+    ctx.fillRect(0,0,2,176);
+    ctx.fillRect(11,11,25,2);
+    ctx.fillRect(11,11,2,25);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+function crest(cy){
+  const ornament=ctx.createLinearGradient(-191,0,191,0);
+  for(const [at,c] of [[0,"#c0893e00"],[.37,"#cea457"],[.5,"#ffe5a6"],[.63,"#cea457"],[1,"#c0893e00"]]){
+    ornament.addColorStop(at,c);
+  }
+  ctx.fillStyle=ornament;
+  ctx.fillRect(-192,cy,156,1.7);
+  ctx.fillRect(36,cy,156,1.7);
+  ctx.beginPath();
+  for(const [x,y] of [[-17,8],[-22,-10],[-9,-3],[0,-18],[9,-3],[22,-10],[17,8]]) ctx.lineTo(x,cy+y);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillRect(-16,cy+12,32,2.7);
+  ctx.save();
+  ctx.translate(0,cy);
+  ctx.rotate(PI/4);
+  ctx.fillStyle="#b51318";
+  ctx.fillRect(-3.6,-3.6,7.2,7.2);
+  ctx.restore();
+}
+
+function title(shot,i,sec,p){
+  const {isPortrait:P,W,safe}=st;
+  const mid=P ? W/2 : (i%2 ? safe.right-426 : safe.left+426);
+  const width=P ? safe.w-48 : 790;
+  const y=P ? safe.top+243 : safe.top+safe.h*.49-6*p;
+  const family="Georgia, 'Times New Roman', serif";
+  const lift=Easing.easeOutQuart(sec/.59);
+  ctx.save();
+  ctx.translate(mid,y);
+  crest(P?-218:-191);
+
+  // Fit to measured ink. Keep the gap after the Q and the descenders
+  // constant as each face changes size or falls back to Times.
+  function measure(str,size,spacing) {
+    const text=P?str:str.toUpperCase();
+    ctx.font="700 "+size+"px "+family;
+    ctx.letterSpacing=spacing+"px";
+    const m=ctx.measureText(text);
+    const ratio=Math.min(1,width/m.width);
+    return {text,size:size*ratio,spacing:spacing*ratio,
+      up:m.actualBoundingBoxAscent*ratio,down:m.actualBoundingBoxDescent*ratio};
+  }
+  const a=measure(shot.first, P ? 122 : 140, P ? .6 : 5+2*(1-lift));
+  const b=measure(shot.second, P ? 153 : 169, P ? .4 : 2.6+3*(1-lift));
+  const gap=P?20:29;
+  const start=-(a.up+a.down+gap+b.up+b.down)/2+(P?0:4);
+  function line({text,size,spacing,up},baseline,accent) {
+    const u=accent?Easing.easeOutCubic((sec-.045)/.58):lift;
+    baseline+=(accent?13:8)*(1-u);
+    let color=accent?"#b91415":"#100e12";
+    if(!P){
+      color=ctx.createLinearGradient(0,baseline-up,0,baseline+3);
+      const colors=accent ? ["#fff2bc","#f6ca79","#ce8d37","#ffe7a6"] :
+        ["#fffef5","#fff9eb","#ede2cf","#fffaef"];
+      [0,.39,.82,1].forEach((stop,k)=>color.addColorStop(stop,colors[k]));
+    }
+    ctx.shadowOffsetY=P?4:3;
+    st.drawText(text,spacing*.5,baseline,{
+      align:"center",family,size,letterSpacing:spacing,weight:700,color,role:"title",
+      maxWidth:width,shadowBlur:P?6:14,shadowColor:P?"#35213150":"#000000df",
+      strokeColor:P?color:null,strokeWidth:P?2.4:0,
+      alpha:.93+.07*u,
+    });
+  }
+  line(a,start+a.up,false);
+  line(b,start+a.up+a.down+gap+b.up,true);
+  const reveal=smoothstep(0,.3,sec);
+  st.drawText(shot.line,0,(P?276:222)+7*(1-reveal),{
+    family,size:P?49:46,style:"italic",weight:P?700:400,letterSpacing:.25,
+    align:"center",maxWidth:width-14,color:"#fff3dc",role:"subtitle",
+    alpha:.83+.17*reveal,shadowBlur:10,shadowColor:"#000",
+  });
+  ctx.restore();
+}
+
+st.start(t=>{
+  const { index:i,scene:shot,localT:sec,progress:p }=resolveScene(t,shots);
+  const {W,H}=st;
+  if(renderer.domElement.width!==W || renderer.domElement.height!==H) renderer.setSize(W,H,false);
+  const frame=photograph(i,p,sec);
+  atmosphere(t,i,frame);
+  renderer.render(scene,camera);
+  ctx.drawImage(renderer.domElement,0,0,W,H);
+  grade(i,frame,t);
+  framing();
+  if(i===4) trace(sec);
+  title(shot,i,sec,p);
+  ctx.save();
+  ctx.globalAlpha=.58;
+  ctx.translate(-Math.floor(13*t)*71%384,-Math.floor(13*t)*113%384);
+  ctx.fillStyle=ctx.createPattern(grain,"repeat");
+  ctx.fillRect(0,0,W+384,H+384);
+  ctx.restore();
+});
+</script>
+</body>
+</html>

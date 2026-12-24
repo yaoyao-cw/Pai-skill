@@ -1,0 +1,53 @@
+{
+  "id": "crash-physics-3d",
+  "station": "06-science-3d",
+  "stationTitleEn": "How Things Work & 3D Cutaways",
+  "stationTitleZh": "万物原理与三维视觉奇观",
+  "order": 98,
+  "titleEn": "3D Vehicle Trajectory & Impact Physics",
+  "titleZh": "三维车辆动力学与碰撞仿真演练",
+  "taglineEn": "Follow a yellow coupe into a tunnel and replay the instant a glancing blow turns its nose.",
+  "taglineZh": "跟随亮黄色跑车冲入隧道，慢放车头擦撞护栏后偏转的瞬间。",
+  "palette": [
+    "#D8E233",
+    "#A8D3EA",
+    "#C4BDB7",
+    "#24272B",
+    "#5A181F",
+    "#FBF3B7",
+    "#A0E9CF"
+  ],
+  "bgm": "editorial_pulse",
+  "bestForEn": [
+    "Vehicle dynamics",
+    "Collision replays",
+    "Chase choreography"
+  ],
+  "bestForZh": [
+    "车辆动力学",
+    "碰撞回放",
+    "追车镜头设计"
+  ],
+  "demoTitleEn": "Glancing Blow",
+  "demoTitleZh": "擦撞瞬间",
+  "duration": 24,
+  "fps": 30,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js lofted car bodies",
+    "Time-parametric collision replay",
+    "World-space trajectory ribbons and contact normal"
+  ],
+  "benchmarkChannel": {
+    "name": "Need1228",
+    "handle": "@need1228",
+    "url": "https://www.youtube.com/@need1228",
+    "subscribers": 20300,
+    "subscribersDisplay": "20K",
+    "referenceVideo": "https://www.youtube.com/watch?v=hNzQ1G3bZI0",
+    "referenceTitle": "Blender Short Police Chase Animation (4K)"
+  }
+}

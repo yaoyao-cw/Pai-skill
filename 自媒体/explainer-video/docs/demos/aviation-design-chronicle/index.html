@@ -1,0 +1,933 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Aurora • Over the North Pole</title>
+<script type="importmap">{"imports":{"three":"../../vendor/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import * as T from "three";
+import { RoundedBoxGeometry } from "../../vendor/jsm/geometries/RoundedBoxGeometry.js";
+import { mergeGeometries } from "../../vendor/jsm/utils/BufferGeometryUtils.js";
+import { ExplainerStage } from "../../runtime/stage.js";
+import { TAU, createRng, clamp, noise2D, smoothstep, lerp } from "../../runtime/motion.js";
+
+const script = [
+  [0, 5, "Over the North Pole", "Imagine an airliner built to fly straight over the North Pole."],
+  [5, 10, "Inside Aurora", "Aurora needs fourteen rows of seats. With that load, the first design falls short."],
+  [10, 15, "A longer wing", "The designers keep the cabin and add eight metres to the wingspan."],
+  [15, 20, "The polar route", "Now the route from Alaska to Norway fits inside the range circle."],
+  [20, 24, "Aurora II", "The same fourteen rows. One fewer stop."]
+];
+const chapters = script.map(([start,end,title]) => ({start,end,title}));
+const captions = script.map(([start,end,,text]) => ({start,end,text}));
+const st = new ExplainerStage({
+  id:"aviation-design-chronicle", title:"Aurora • Over the North Pole", bg:"#141426",
+  fps:30, duration:24, chapters, captions,
+  events:[[0,"sub_drop"],[4.86,"whoosh"],[5.65,"click"],[9.87,"whoosh"],[10.4,"data_tick"],
+    [12.1,"data_tick"],[14.82,"whoosh"],[15.45,"radar_ping"],[17.1,"radar_ping"],
+    [19.14,"chime"],[19.86,"whoosh"],[22.4,"sub_drop"]].map(([t,sfx]) => ({t,sfx}))
+});
+st.meta.bgm = "docu_drone";
+st.meta.narration = captions.map(c=>c.text).join(" ");
+const g = st.ctx, gold="#FFC662", ice="#D7FFF6", white="#F8FAF5";
+const {sin,cos,PI,pow,abs,sqrt,exp} = Math;
+function surface(w,h){
+  const c=document.createElement("canvas");
+  c.width=w; c.height=h;
+  return c.getContext("2d");
+}
+function ramp(c,x,y,X,Y,...colors){
+  const grad=c.createLinearGradient(x,y,X,Y);
+  colors.forEach((v,i)=>grad.addColorStop(i/(colors.length-1),v));
+  return grad;
+}
+function glow(c,x,y,w,h,rgb,a){
+  c.save(); c.translate(x,y); c.scale(w,h);
+  const grad=c.createRadialGradient(0,0,0,0,0,1);
+  for(const [r,k] of [[0,1],[.13,.72],[.42,.28],[1,0]])
+    grad.addColorStop(r,"rgba("+rgb+","+a*k+")");
+  c.fillStyle=grad; c.fillRect(-1,-1,2,2); c.restore();
+}
+function line(c,pts,color,width=1,fill=false){
+  c.beginPath(); c.moveTo(...pts[0]);
+  for(let i=1;i<pts.length;i++)c.lineTo(...pts[i]);
+  if(fill){c.closePath(); c.fillStyle=color; c.fill()}
+  else{c.strokeStyle=color; c.lineWidth=width; c.stroke()}
+}
+function star(c,x,y,r,color){
+  line(c,Array.from({length:16},(_,i)=>{
+    const a=i*PI/8, l=r*(i%2 ? 0.18:i%4 ? 0.48:1);
+    return [x+l*cos(a),y+l*sin(a)];
+  }),color,1,true);
+}
+
+// Aircraft axes: +X forward, +Y up, +Z toward the cutaway camera.
+const renderer=new T.WebGLRenderer({antialias:true,alpha:true});
+renderer.setClearColor(0,0);
+const scene=new T.Scene(), camera=new T.PerspectiveCamera(30,1,.1,100);
+const v=(...p)=>new T.Vector3(...p);
+function add(obj,x=0,y=0,z=0,parent=scene){
+  obj.position.set(x,y,z); parent.add(obj); return obj;
+}
+function mesh(geometry,material,...p){return add(new T.Mesh(geometry,material),...p)}
+const cube=new T.BoxGeometry(), ball=new T.SphereGeometry(1,32,20);
+function box(mat,x,y,z,w,h,d,parent){
+  const obj=mesh(cube,mat,x,y,z,parent); obj.scale.set(w,h,d); return obj;
+}
+function oval(mat,x,y,z,w,h,d){
+  const obj=mesh(ball,mat,x,y,z); obj.scale.set(w,h,d); return obj;
+}
+function texture(c){
+  const tex=new T.CanvasTexture(c.canvas); tex.colorSpace=T.SRGBColorSpace;
+  tex.anisotropy=4; return tex;
+}
+function paint(color,metalness=.28,roughness=.42,map=null){
+  return new T.MeshStandardMaterial({color,metalness,roughness,map,side:T.DoubleSide});
+}
+const unlit=color=>new T.MeshBasicMaterial({color,side:T.DoubleSide});
+const aluminium=paint("#BECFCC"), steel=paint("#456477"), ink=paint("#14283B"),
+  rubber=paint("#081522"), vermilion=paint("#EC5225"), trim=paint("#FFBC53"),
+  lamp=unlit("#FFF7CB"), brass=unlit("#FFA84C");
+// Keep the camera side in cool shadow. The low strip of light across the
+// crown and the narrow kicker on the nose face the break in the clouds.
+add(new T.HemisphereLight(0xc2f6ff,0x59548e,1.05));
+add(new T.DirectionalLight(0xfff3cc,2.74),8,8,-5);
+add(new T.DirectionalLight(0x73fff0,4.8),-3,4,-9);
+add(new T.DirectionalLight(0x81cdea,.77),2,1,6);
+const kicker=add(new T.DirectionalLight(0xbafff7,2.8),8,1,-6);
+
+// UVs stay in airframe coordinates across the removable skin.
+function loft(n,m,point,mat){
+  const pos=[], uv=[], idx=[];
+  for(let j=0;j<=m;j++)for(let i=0;i<=n;i++){
+    const [x,y,z,u,w]=point(i/n,j/m);
+    pos.push(x,y,z); uv.push(u??i/n,w??j/m);
+    const k=j*(n+1)+i;
+    if(i<n&&j<m) idx.push(k,k+1,k+n+1,k+1,k+n+2,k+n+1);
+  }
+  const geo=new T.BufferGeometry();
+  geo.setIndex(idx);
+  geo.setAttribute("position",new T.Float32BufferAttribute(pos,3));
+  geo.setAttribute("uv",new T.Float32BufferAttribute(uv,2));
+  geo.computeVertexNormals();
+  return mesh(geo,mat);
+}
+function sheet(c,dx,dy){
+  const rng=createRng(1701),{width:w,height:h}=c.canvas;
+  for(let y=0;y<h;y+=dy)for(let x=0;x<w;x+=dx){
+    c.fillStyle="rgba(4,21,38,"+rng()*.075+")"; c.fillRect(x,y,dx,dy);
+    c.strokeStyle="#031A3244"; c.lineWidth=1.4; c.strokeRect(x,y,dx,dy);
+    c.strokeStyle="#D0F7FF34"; c.strokeRect(x+2,y+2,dx-4,dy-4);
+    for(let i=7;i<dy;i+=10){
+      c.fillStyle="#E2FFFF8C";c.fillRect(x+5,y+i+1.8,2.8,2);
+      c.fillStyle="#08162C90";c.fillRect(x+5,y+i,2.8,2.4);
+    }
+  }
+  for(let i=0;i<18000;i++){
+    c.fillStyle=i%2?"#ffffff11":"#0b193014";
+    c.fillRect(rng()*w,rng()*h,2+40*rng(),.9);
+  }
+}
+function livery(){
+  const c=surface(4096,2048);
+  // Keep lit windows on the skin so a passing engine occludes them.
+  const lights=surface(1024,512);
+  lights.fillStyle="#000";lights.fillRect(0,0,1024,512);
+  lights.scale(.25,.25);
+  // The near flank occupies the centre of the unwrapped barrel.
+  c.fillStyle=ramp(c,0,512,0,1104,"#FAF8DE","#ACDAD5","#C0D8DA","#87ABB5");
+  c.fillRect(0,0,4096,2048);
+  c.fillStyle=ramp(c,0,1104,0,1540,"#20495D","#132C45","#32455A"); c.fillRect(0,1104,4096,864);
+  for(const y of [1104,1968]){
+    const d=y===1104?1:-1;
+    c.fillStyle="#E55C30"; c.fillRect(0,y,4096,24*d);
+    c.fillStyle="#FFCB69"; c.fillRect(0,y+33*d,4096,6*d);
+  }
+  sheet(c,128,96);
+  // Soft contact at the wing saddle and fin, plus a reflected ice horizon.
+  glow(c,2012,690,750,258,"4,21,43",.81);
+  glow(c,539,645,524,210,"6,24,39",.6);
+  glow(c,3040,866,1300,53,"194,254,244",.36);
+  glow(c,1590,1370,1710,65,"60,140,165",.17);
+  for(const side of [1,-1]){
+    for(const ctx of [c,lights]){
+      ctx.save();
+      if(side===-1){ctx.translate(0,1024);ctx.scale(1,-1)}
+    }
+    for(let i=-13;i<=14;i++){
+      if(i===13)continue; // Forward door
+      const x=2048+i*81;
+      c.beginPath();c.roundRect(x-19,959,40,64,17);
+      c.fillStyle="#102637";c.fill();c.strokeStyle="#F8FFED";c.lineWidth=4;c.stroke();
+      const lit=(i+15)%5!==1;
+      c.fillStyle=lit?ramp(c,x,965,x,1012,"#FFFACD","#F9C883","#854C27"):"#345566";
+      c.beginPath();c.roundRect(x-13,966,28,47,11);c.fill();
+      c.fillStyle=lit?"#FFF7CD":"#79B4BD";c.fillRect(x-10,968,21,5);
+      if(lit){
+        lights.fillStyle=ramp(lights,x,966,x,1013,"#FFF5BC","#FFB347","#973216");
+        lights.beginPath();lights.roundRect(x-13,966,28,47,11);lights.fill();
+      }
+    }
+    for(const x of [843,3100]){
+      c.beginPath(); c.roundRect(x-45,914,90,221,22);
+      c.fillStyle="#95ADAF";c.fill();c.strokeStyle="#304152";c.stroke();
+      c.fillStyle="#183243"; c.fillRect(x-17,957,34,54);c.fillRect(x-16,1067,32,6);
+    }
+    // Wrap each pane of the flight deck around the tapering nose.
+    for(let i=0;i<5;i++){
+      const a=3415+115*i;
+      line(c,[[a,838],[a+103,838],[a+155,948],[a+27,948]],ramp(c,a,839,a,947,"#122637","#325561","#E1FAF4"),1,true);
+      line(c,[[a+9,847],[a+96,847],[a+136,938],[a+33,938]],ramp(c,a,845,a+60,936,"#D3FFF0","#2C5660","#071423","#102131"),1,true);
+      line(c,[[a+16,852],[a+43,852],[a+108,926],[a+82,926]],"#C0F8FF26",1,true);
+      line(c,[[a+22,861],[a+95,861]],"#C6FFFF99",3);
+    }
+    c.restore();lights.restore();
+  }
+  star(c,3320,1000,48,"#CB4727");
+  const material=paint("#FFFFFF",.32,.36,texture(c));
+  material.emissive.set("#FFFFFF");
+  material.emissiveIntensity=.38;
+  material.emissiveMap=texture(lights);
+  return material;
+}
+const shell=livery();
+function section(x){
+  const aft=clamp((-x-2.75)/5.25), fore=clamp((x-4.4)/3.6);
+  return [.46*aft*aft-.24*fore*fore,
+    (1-.94*pow(aft,1.58))*sqrt(Math.max(.00001,1-fore*fore))];
+}
+const low=-.61, high=.54, rear=-3.65, front=3.65;
+function skin(a,b,lo,hi){
+  return loft(Math.ceil((b-a)*12),Math.ceil((hi-lo)*18),(s,t)=>{
+    const x=lerp(a,b,s), angle=lerp(lo,hi,t), [y,r]=section(x);
+    return [x,y+1.17*r*sin(angle),r*cos(angle),(x+8)/16,.5+angle/TAU];
+  },shell);
+}
+skin(-8,rear,-PI,PI);skin(front,8,-PI,PI);
+skin(rear,front,high,PI);skin(rear,front,-PI,low);
+const hatch=skin(rear,front,low,high);
+// Keep the name as a curved decal so a tight cabin insert can omit it.
+const nameplate=surface(576,104);
+nameplate.font="bold 86px Arial, sans-serif";
+nameplate.fillStyle="#0D2536";nameplate.textAlign="center";
+nameplate.fillText("A U R O R A",288,84,558);
+const decal=loft(32,8,(s,t)=>{
+  const x=lerp(3.74,5.37,s),a=.56+.269*t,[y,r]=section(x);
+  return [x,y+1.17*(r+.004)*sin(a),(r+.004)*cos(a)];
+},new T.MeshBasicMaterial({map:texture(nameplate),alphaTest:.38}));
+oval(steel,-7.98,.46,0,.09,.07,.065);
+oval(rubber,7.93,-.229,0,.11,.242,.195);
+
+// Section through the passenger deck. A recessed luminous wall silhouettes
+// the far seats. The near row catches warm light along the upholstery seams.
+const cabin=add(new T.Group());
+function interior(mat,...args){return box(mat,...args,cabin)}
+function padded(mat,x,y,z,w,h,d,r){
+  return mesh(new RoundedBoxGeometry(w,h,d,1,r),mat,x,y,z,cabin);
+}
+const wine=paint("#803627",.09,.54), leather=paint("#592335",.06,.53),
+  ivory=paint("#FFE3A1",.06), rail=paint("#9CA6A6",.53,.29),
+  panel=paint("#CE8047",.09), reveal=unlit("#FFE095");
+panel.emissive.set("#AF4A16");
+ivory.emissive.set("#88431C");
+interior(panel,0,.187,-.468,7.4,1.018,.07);
+interior(ink,0,-.505,.1,7.36,.31,.08);
+interior(rubber,0,-.349,.18,7.4,.095,1.53);
+interior(steel,0,-.35,.941,7.34,.067,.022);
+interior(brass,0,-.307,.956,7.32,.013,.018);
+interior(ink,0,-.65,.64,7.34,.054,.34);
+interior(wine,0,.55,.11,7.37,.09,1.42);
+interior(lamp,0,.492,.166,7.36,.032,.51);
+interior(trim,0,.52,.856,7.35,.046,.046);
+interior(brass,0,.498,.876,7.35,.012,.032);
+interior(rail,0,-.189,-.397,7.31,.025,.064);
+for(let i=0;i<14;i++){
+  const x=rear+.26+i*.52;
+  padded(ivory,x,.153,-.41,.424,.531,.062,.03);
+  padded(wine,x,.167,-.365,.36,.456,.052,.026);
+  padded(reveal,x,.166,-.342,.329,.42,.049,.024);
+  padded(lamp,x,.192,-.32,.276,.353,.037,.018);
+  padded(ivory,x,.436,.62,.506,.127,.31,.052);
+  interior(lamp,x,.391,.775,.442,.017,.014);
+  interior(wine,x,.446,.779,.105,.012,.012);
+  // Recessed cargo bay, tiedown straps and diagonal floor truss.
+  padded(steel,x,-.494,.51,.462,.21,.532,.031);
+  interior(rail,x,-.48,.781,.329,.072,.012);
+  interior(ink,x,-.48,.79,.248,.039,.013);
+  for(const d of [-1,1]){
+    interior(rubber,x+d*.162,-.5,.791,.024,.191,.016);
+    interior(rail,x+d*.112,-.505,.839,.024,.314,.029).rotation.z=d*.78;
+  }
+  for(const z of [-.053,.513]){
+    const back=x-.114;
+    padded(leather,back,.007,z,.108,.503,.33,.043).rotation.z=.162;
+    padded(wine,back+.044,.017,z,.077,.425,.307,.034).rotation.z=.162;
+    padded(ivory,back-.038,.242,z,.115,.112,.341,.035).rotation.z=.162;
+    padded(wine,x+.01,-.173,z,.353,.102,.339,.04);
+    padded(leather,x+.018,-.223,z,.34,.036,.331,.018);
+    interior(ink,x,-.268,z,.081,.082,.116);
+    interior(rail,x,-.298,z,.224,.013,.145);
+    interior(rail,x+.015,-.134,z+.166,.021,.137,.023).rotation.z=-.36;
+    padded(leather,x+.021,-.06,z+.172,.262,.046,.047,.022);
+    interior(trim,x+.021,-.087,z+.175,.216,.012,.039);
+  }
+}
+for(let i=0;i<=7;i++){
+  const x=lerp(rear,front,i/7);
+  for(const [radius,w,mat,offset] of [[.927,.046,rail,0],[.974,.042,ink,0],[.987,.009,brass,.037],[.986,.006,trim,-.037]]){
+    const rib=mesh(new T.TorusGeometry(radius,w,8,28,high-low),mat,x+offset,0,0,cabin);
+    rib.geometry.rotateZ(low);rib.rotation.y=-PI/2;rib.scale.y=1.17;
+  }
+  for(let j=0;j<10;j++){
+    const a=lerp(low+.06,high-.06,j/9);
+    interior(rail,x,1.181*sin(a),1.014*cos(a),.021,.019,.013).rotation.x=-a;
+  }
+  if(i%2===0)add(new T.PointLight(0xffad58,1.54,1.56,1.56),x,.31,.51,cabin);
+}
+for(const x of [rear,front])interior(ivory,x,-.032,.05,.045,1.25,1.48);
+
+// All cabin parts are rigid. Batch once per finish, keeping the lights live.
+const batches=new Map();
+for(const part of [...cabin.children]){
+  if(!part.isMesh)continue;
+  part.updateMatrix();
+  const {geometry,material}=part;
+  if(!batches.has(material))batches.set(material,[]);
+  const geo=geometry.index?geometry.toNonIndexed():geometry;
+  batches.get(material).push(geo.applyMatrix4(part.matrix));
+  cabin.remove(part);
+}
+for(const [mat,parts] of batches)mesh(mergeGeometries(parts),mat,0,0,0,cabin);
+batches.clear();
+
+// Tapered, cambered sections with a painted tip, control hinge and panel breaks.
+function foilPaint(fin){
+  const c=surface(1024,1024);
+  c.fillStyle=fin?"#DC4A26":"#B5C8CA"; c.fillRect(0,0,1024,1024);
+  c.fillStyle=fin?"#F5E7C7":"#DF4D25"; c.fillRect(0,0,1024,115);c.fillRect(0,137,1024,22);
+  c.fillStyle="#243C4B";c.fillRect(0,173,1024,19);
+  c.fillRect(0,0,54,1024); c.fillRect(782,0,6,1024);
+  if(fin){star(c,440,487,230,white); star(c,440,487,102,"#183946")}
+  sheet(c,128,128);
+  return paint("#FFFFFF",.24,.43,texture(c));
+}
+const wingMat=foilPaint(false), tailMat=foilPaint(true);
+const shortWing=7.6, longWing=9.2, engines=[2.45,5.28];
+const wingFinish=wingMat.clone();
+wingFinish.vertexColors=true;
+function foil(side,kind,span){
+  const fin=kind==="fin", main=kind==="main";
+  const length=main?span:fin?2.36:3.33;
+  const root=main?3.35:fin?3.2:1.91, tip=main?1.15:fin?1.1:.72;
+  const lead=main?1.87:fin?-4.22:-5.35;
+  const sweep=main?2.13:fin?1.96:1.19;
+  const part=loft(56,main?96:46,(s,t)=>{
+    const a=TAU*s, f=(1-cos(a))/2, edge=clamp((t-.957)/.043);
+    const chord=lerp(root,tip,t)*sqrt(1-edge*edge);
+    const x=lead-sweep*t-.5*lerp(root,tip,t)+chord*(.5-f);
+    const thick=chord*sin(a)*(.064-.036*f);
+    if(fin)return [x,.41+length*t,thick,f,t];
+    return [x,(main ? 0.95:.536)+t*(main ? 0.52:.21)+thick+chord*.015*sin(f*PI),side*length*t,f,t];
+  },fin?tailMat:main?wingFinish:wingMat);
+  if(main){
+    // Ambient occlusion where the nacelles and the wing root meet the foil.
+    const pos=part.geometry.attributes.position,colors=[];
+    for(let i=0;i<pos.count;i++){
+      const z=abs(pos.getZ(i)), x=pos.getX(i);
+      let light=1-.64*exp(-((z-.83)**2)*2);
+      for(const e of engines){
+        const dx=x-(1.31-.207*e)+.21;
+        light*=1-.85*exp(-((z-e)**2*2.2+dx*dx*.72));
+      }
+      colors.push(light,light,light);
+    }
+    part.geometry.setAttribute("color",new T.Float32BufferAttribute(colors,3));
+  }
+  return part;
+}
+foil(1,"fin");
+const wings=[-1,1].map(s=>{
+  foil(s,"tail");
+  return {original:foil(s,"main",shortWing),extended:foil(s,"main",longWing),
+    bulb:oval(lamp,-.78,1.47,s*longWing,.104,.043,.058),side:s};
+});
+const rotors=[];
+function discTexture(){
+  const c=surface(512,512);
+  c.translate(256,256);
+  for(let i=0;i<4;i++){
+    c.save();c.rotate(i*PI/2);
+    for(let j=0;j<42;j++){
+      c.rotate(.021);
+      c.globalAlpha=.004+.043*pow(j/41,2);
+      line(c,[[0,0],[-22,87],[-13,236],[9,241],[20,97]],"#091522",1,true);
+      c.fillStyle="#FFCC66"; c.fillRect(-13,226,22,17);
+    }
+    c.restore();
+  }
+  c.globalAlpha=.17;c.beginPath();c.arc(0,0,243,0,TAU);c.strokeStyle="#FAFFEF";c.lineWidth=2;c.stroke();
+  return texture(c);
+}
+const blur=new T.MeshBasicMaterial({map:discTexture(),transparent:true,depthWrite:false,side:T.DoubleSide});
+function engine(z){
+  const x=1.31-.207*abs(z),y=1.01+.056*abs(z);
+  oval(steel,x-.24,y,z,1.54,.408,.394);
+  function ring(dx,len,r,R,mat){
+    const obj=mesh(new T.CylinderGeometry(R,r,len,48),mat,x+dx,y,z);
+    obj.rotation.z=-PI/2;
+  }
+  ring(.49,1,.409,.426,aluminium); ring(.12,.07,.42,.42,ink);
+  ring(.79,.21,.43,.43,vermilion);ring(.944,.112,.433,.416,steel);
+  ring(.686,.02,.432,.432,trim);ring(.16,.025,.423,.423,rail);
+  mesh(new T.TorusGeometry(.393,.026,10,52),rail,x+1.004,y,z).rotation.y=PI/2;
+  ring(1.008,.018,.376,.376,rubber);
+  ring(1.028,.022,.235,.235,ink);
+  for(let i=0;i<20;i++){
+    const a=i*TAU/20;
+    const vane=box(steel,x+1.026,y+.29*cos(a),z+.29*sin(a),.029,.147,.026);
+    vane.rotation.set(a,.56,.07);
+  }
+  ring(1.067,.079,.191,.177,rail);
+  oval(aluminium,x+1.116,y,z,.327,.168,.168);
+  const disc=mesh(new T.PlaneGeometry(2.36,2.36),blur,x+1.115,y,z);
+  disc.rotation.order="XYZ";disc.rotation.y=PI/2;rotors.push(disc);
+}
+for(const side of [-1,1])for(const z of engines)engine(side*z);
+oval(lamp,7.74,-.54,.215,.081,.079,.078);
+
+// A cold, backlit atmosphere baked from seeded, domain-warped noise.
+// Separate layers move at different speeds below the plane.
+function fbm(x,y,seed,n=6){
+  let val=0, amp=.55;
+  for(let i=0;i<n;i++){
+    val+=noise2D(x,y,seed+i)*amp;
+    [x,y]=[1.77*x-.97*y,.97*x+1.77*y];amp*=.534;
+  }
+  return val;
+}
+function clouds(){
+  const c=surface(1024,768),im=c.createImageData(1024,768);
+  for(let y=0,k=0;y<768;y++)for(let x=0;x<1024;x++){
+    const a=x/144,b=y/118, u=x/1024,w=y/768;
+    const distort=fbm(a*.97,b,234,4);
+    const f=fbm(a+distort,b+distort*.54,109,7);
+    const light=exp(-((u-.692)**2*9.5+(w-.36+.14*(u-.65))**2*10));
+    const cloud=f+1.1*(.57-light)+.34*distort;
+    const density=smoothstep(-.32,.44,cloud);
+    const silver=exp(-abs(cloud+.17)*9)*light;
+    const lum=clamp(light*(1-.83*density)+.26*silver+.08*distort+.09*f,0,1.1);
+    im.data[k++]=24+76*lum+88*lum**5;
+    im.data[k++]=20+194*lum+31*light;
+    im.data[k++]=43+158*lum+29*light;
+    im.data[k++]=255;
+  }
+  c.putImageData(im,0,0);return c.canvas;
+}
+// Orthographic mountain relief. Rasterise front to back in height, writing
+// only the band above the previous contour, so ridges occlude one another.
+function ridge(seed){
+  const w=2280,h=680,c=surface(w,h),im=c.createImageData(w,h);
+  const horizon=new Int32Array(w).fill(h);
+  const row=new Float32Array(w),prev=new Float32Array(w);
+  for(let z=0;z<228;z++){
+    for(let i=0;i<w;i++){
+      const x=i/370,y=z/146;
+      const fold=fbm(x,y,seed,4);
+      const ridge=1-abs(fbm(x+fold*.28,y*.79,seed+89,7));
+      const height=pow(ridge,2.4)*(.47+.22*fold)*smoothstep(0,95,z);
+      row[i]=h*(1.01-.00186*z-height*(.68+.21*cos(x*1.57)));
+    }
+    for(let i=1;i<w;i++){
+      const top=Math.max(0,Math.floor(row[i]));
+      if(top>=horizon[i])continue;
+      const dx=row[i]-row[i-1],dz=z?(prev[i]-row[i])*.37:0;
+      const sunlight=clamp((dx+.47+dz*.3)/Math.hypot(dx,1,dz));
+      const snow=smoothstep(.92,.26,top/h)*clamp(1.1-abs(dx)*.17);
+      const l=sunlight*(.23+.65*snow)+.14*snow;
+      const mist=z/285;
+      for(let j=top;j<horizon[i];j++){
+        const k=(j*w+i)*4;
+        im.data[k]=9+160*l+43*mist;
+        im.data[k+1]=19+191*l+96*mist;
+        im.data[k+2]=39+158*l+85*mist;
+        im.data[k+3]=255;
+      }
+      horizon[i]=top;
+    }
+    prev.set(row);
+  }
+  c.putImageData(im,0,0);return c.canvas;
+}
+const sky=clouds(),crags=ridge(43),grain=surface(384,384);
+{
+  const rand=createRng(880), pix=grain.createImageData(384,384);
+  for(let i=0;i<pix.data.length;i+=4){
+    const b=rand()>.5?255:0;
+    pix.data.set([b,b,b,rand()*9],i);
+  }
+  grain.putImageData(pix,0,0);
+}
+const film=g.createPattern(grain.canvas,"repeat");
+function atmosphere(t,W,H,p){
+  const phase=t<10?t:t-20;
+  const travel=phase*.009+.008*sin(phase*.74);
+  const lift=.022*sin(phase*.73-.4);
+  g.save();
+  const skyW=W*(p?1.96:1.27);
+  g.drawImage(sky,W*(.735-travel*.45)-skyW*.692,-H*(.147+lift*.47),skyW,H*1.28);
+  glow(g,W*(.746-travel*.38),H*(.258-lift*.47),W*.41,H*.37,"255,255,217",.47);
+  g.globalCompositeOperation="screen";
+  for(let i=0;i<14;i++){
+    const u=.75-.021*i+.05*sin(i*64)-travel*.61;
+    g.save();g.translate(W*u,H*.24);g.rotate(p ? 0.37:.79);
+    glow(g,0,0,W*(.015+.012*sin(i*7)),H*.6,"173,245,224",.048);
+    g.restore();
+  }
+  g.globalCompositeOperation="source-over";
+  const w=p?W*2.62:W*1.46;
+  g.globalAlpha=.46;
+  g.drawImage(crags,-w*(.039+travel*.74),H*(.311+lift),w,H*.49);
+  g.globalAlpha=1;
+  glow(g,W*.64,H*.547,W*.8,.28*H,"130,242,231",.64);
+  g.translate(W,0);g.scale(-1,1);
+  g.drawImage(crags,-w*((t>=20 ? 0.093:.238)-phase*.019),H*(.48+lift*1.52),w,H*.57);
+  g.restore();
+  glow(g,W*.73,H*.658,W*.52,.25*H,"96,234,222",.32);
+  g.fillStyle=ramp(g,0,H*.54,0,H,"#10162A00","#1013288C","#0D0E20F8");
+  g.fillRect(0,H*.54,W,H*.46);
+  glow(g,W*.19,H*.855,W*.61,.36*H,"8,10,28",.92);
+}
+
+// Fit the aircraft's projected extrema, including the near wing in a bank.
+// The lens shift moves the image without changing perspective.
+const probes=[],tipProbes=[];
+for(let i=-8;i<=8;i+=.5){
+  const [y,r]=section(i);
+  for(let k=0;k<12;k++)probes.push(v(i,y+1.17*r*sin(k*PI/6),r*cos(k*PI/6)));
+}
+probes.push(v(-7.3,2.77,0),v(-6.17,2.77,0));
+for(const side of [1,-1]){
+  for(const x of [-1.42,-.22])tipProbes.push(v(x,1.48,side*longWing));
+  for(const x of [-7.35,-6.51])probes.push(v(x,.75,side*3.33));
+  for(const z of engines)for(let i=0;i<12;i++){
+    probes.push(v(2.425-.207*z,1.01+.056*z+1.16*sin(i*PI/6),side*(z+1.16*cos(i*PI/6))));
+  }
+}
+probes.push(...tipProbes);
+function lens(W,H,p,t){
+  const inside=t>=5&&t<10, ending=t>=20;
+  const u=inside?(t-5)/5:ending?(t-20)/4:t/5;
+  const move=.37*u+.63*smoothstep(-.09,1.09,u), arc=sin(PI*u);
+  const yaw=inside ? 0.24-.46*move:ending?1.04-.66*move:.19+.39*move;
+  const pitch=inside?-.15+.17*move:ending ? 0.39-.201*move:-.195+.105*move;
+  const bank=inside?-.083+.062*move:p?(ending?-.97:-.79)+.095*move:
+    ending?-.195+.132*move:-.048-.035*arc;
+  const dist=inside?16-3.8*move:ending?31-7*move:32-10*move;
+  const target=v(inside?lerp(p?-1.29:-.54,p?1.08:.24,move):0,0,0);
+  camera.position.set(sin(yaw)*dist,pitch*dist,cos(yaw)*dist).add(target);
+  camera.lookAt(target);camera.rotateZ(bank);camera.aspect=W/H;
+  camera.zoom=1;camera.updateProjectionMatrix();camera.updateMatrixWorld();
+  let xShift=0,yShift=inside?-.17:0;
+  if(inside){
+    const width=p?4.58-.78*move:10.3-1.26*move;
+    camera.zoom=2*Math.tan(camera.fov*PI/360)*dist*camera.aspect/width;
+  }else{
+    const bounds=new T.Box3();
+    for(const q of probes)bounds.expandByPoint(q.clone().project(camera));
+    const center=bounds.getCenter(v()),span=bounds.getSize(v());
+    camera.zoom=Math.min((p?1.736+.092*move:1.655+.159*move)/span.x,
+      (p?1.176:1.116+.145*move)/span.y);
+    xShift=center.x*camera.zoom+(p ? 0.009:.023)*(1-2*move);
+    yShift=center.y*camera.zoom-(p ? 0.144:ending ? 0.261:.248)-.033*arc;
+  }
+  camera.updateProjectionMatrix();
+  camera.projectionMatrix.elements[8]+=xShift;
+  camera.projectionMatrix.elements[9]+=yShift;
+  camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+}
+function pixel(x,y,z){
+  const q=v(x,y,z).project(camera);
+  return [(q.x+1)*st.W/2,(1-q.y)*st.H/2];
+}
+function airframe(t,W,H,p){
+  const inside=t>=5&&t<10;
+  decal.visible=!inside;
+  hatch.visible=t>=20;
+  cabin.visible=!hatch.visible;
+  const span=hatch.visible?longWing:shortWing;
+  for(const w of wings){
+    w.original.visible=!hatch.visible;
+    w.extended.visible=hatch.visible;
+    w.bulb.position.z=w.side*(span-.055);
+  }
+  for(const pt of tipProbes)pt.z=Math.sign(pt.z)*span;
+  kicker.position.set(8,1.5+1.3*sin(t*.8),-6+1.4*sin(t*1.22));
+  lens(W,H,p,t);
+  if(renderer.domElement.width!==W||renderer.domElement.height!==H)renderer.setSize(W,H,false);
+  rotors.forEach((r,i)=>r.rotation.x=t*54.6+i*2.35);
+  renderer.render(scene,camera);
+  g.drawImage(renderer.domElement,0,0,W,H);
+  const [cx,cy]=pixel(0,0,1),[rx,ry]=pixel(1,0,1);
+  const unit=Math.hypot(rx-cx,ry-cy);
+  g.save();
+  g.globalCompositeOperation="screen";
+  if(cabin.visible)for(let i=-3;i<=3;i++){
+    const [x,y]=pixel(i*1.037,.23,.74);
+    const f=.84+.16*cos(3.2*i+1.3);
+    glow(g,x,y,unit*1.35,unit*.93,"255,130,38",.27*f);
+    glow(g,x,y,unit*.78,unit*.42,"255,223,160",.31*f);
+    glow(g,x,y,unit*.51,unit*.2,"255,241,196",.16*f);
+  }
+  if(!inside)for(const [x,y,z] of [[7.74,-.54,.215],[-.78,1.47,span-.055]]){
+    const [a,b]=pixel(x,y,z);
+    const f=x>0?1:.52+.24*cos(2*t);
+    glow(g,a,b,unit*2.21,unit*1.83,"38,219,225",.6*f);
+    glow(g,a,b,unit*.83,unit*.81,"60,255,239",.68*f);
+    glow(g,a,b,unit*2.53,unit*.027,"155,249,255",.89*f);
+    glow(g,a,b,unit*.23,unit*.23,"229,255,242",.97);
+  }
+  if(!inside){
+    const pos=4.12+1.55*(t<5?t/5:(t-20)/4),[h,r]=section(pos);
+    const [x,y]=pixel(pos,h+1.166*r,.074);
+    glow(g,x,y,unit*1.9,unit*.42,"235,255,216",.37);
+    glow(g,x,y,unit*.46,unit*.106,"255,255,239",.76);
+  }
+  g.restore();
+}
+
+// Typeset at output resolution. Every editorial line has its own registered box.
+function type(text,x,y,size,maxWidth,opts={}){
+  return st.drawText(text,x,y,{family:'"Helvetica Neue", Arial, sans-serif',weight:900,
+    size,maxWidth,letterSpacing:-.027*size,color:white,role:"title",
+    shadowBlur:12,shadowColor:"#060A17ED",...opts}).width;
+}
+function title(t,first,last,large=142){
+  const {safe:s,isPortrait:p}=st;
+  const reveal=smoothstep(0,.65,t);
+  const bottom=s.bottom-(p?56:46), size=p?Math.min(large,143):large;
+  const x=s.left+4,limit=p?s.w-12:s.w*.72;
+  const bold={strokeColor:white,strokeWidth:2.9,letterSpacing:-.015*size};
+  const w=type(last,x,bottom,size,limit,bold);
+  type(first,x,bottom-size*.88,size*.76,limit,bold);
+  g.fillStyle=gold;g.fillRect(x+4,bottom+17,(w-6)*(.37+.63*reveal),6);
+}
+function callout(t,W,H,p){
+  const {safe:s}=st;
+  const x=s.left+6,y=s.bottom-(p?120:92);
+  const metrics=p?128:96;
+  const shift=smoothstep(5.08,5.7,t);
+  const [a,b]=pixel(-.27,-.192,.681);
+  const elbow=y-(p?146:112), end=x+4;
+  g.save();g.globalAlpha=smoothstep(5.05,5.27,t);
+  line(g,[[a,b],[a,lerp(b,elbow,shift)],[lerp(a,end,smoothstep(5.65,6.06,t)),lerp(b,elbow,shift)]],gold,2);
+  glow(g,a,b,35,35,"255,164,53",.64);
+  circle(a,b,7,white,0,true);
+  circle(a,b,14,gold,1.6);
+  g.restore();
+  type("14 ROWS",x,y,metrics,s.w-12);
+  type("PASSENGER CABIN",x+3,y+55,32,s.w-12,{weight:700,letterSpacing:6,color:gold,role:"caption"});
+}
+
+// Orthographic ink drawings share the model's station dimensions. The second
+// sheet superimposes the old span on the two new outboard panels.
+function outline(pts,fill,stroke,width){
+  line(g,pts,fill,1,true);line(g,[...pts,pts[0]],stroke,width);
+}
+function plan(x,y,k,extended,progress){
+  g.save();g.translate(x,y);g.scale(k,k);
+  const edge=extended?"#D6FFFA":"#A4CECE", body=extended?"#346374":"#264653";
+  const span=extended?longWing:shortWing;
+  const filled=lerp(shortWing,longWing,progress);
+  const dim=extended?gold:edge;
+  // Give both plans the same grazing light and a small contact shadow.
+  for(const dir of [1,-1]){
+    g.save();g.scale(dir,1);
+    const tail=[[0,5.35],[3.23,6.41],[3.33,6.76],[3.2,7.19],[0,7.24]];
+    outline(tail,ramp(g,0,5.35,0,7.24,"#102633",body,"#64989D",body),edge,.041);
+    line(g,[[0,6.87],[3.25,7]],edge,.022);
+    const wing=[[0,-1.87],[span-.32,.153],[span,.43],[span,1.07],[span-.28,1.42],[0,1.48]];
+    g.save();g.shadowColor="#020E1C";g.shadowOffsetY=7;g.shadowBlur=16;
+    line(g,wing,body,1,true);g.restore();
+    outline(wing,ramp(g,0,-1.7,-.33,1.5,"#8CBEBA",body,"#153648"),edge,.049);
+    g.save();
+    line(g,wing,"#FFFFFF00",1,true);g.clip();
+    // The gold outline is the specified span. Only the extension panels
+    // fill in, so the dimension never reports an intermediate design.
+    if(extended){
+      g.fillStyle="#DB973757";g.fillRect(shortWing,-2,2,4);
+      g.fillStyle=ramp(g,0,-.22,0,1.45,"#FFEDAB","#F6B240","#A55423");
+      g.fillRect(shortWing,-2,filled-shortWing,4);
+      glow(g,filled,.61,.55,1.71,"255,238,162",.73);
+    }
+    for(let j=.46;j<span;j+=.30){
+      line(g,[[j,-2],[j,1.5]],"#CBF6ED82",.019);
+      line(g,[[j+.043,-2],[j+.043,1.5]],"#061D3077",.018);
+    }
+    for(let j=0;j<4;j++){
+      line(g,[[0,j*.87-1.32],[span,.47+j*.274]],edge,j===3 ? 0.033:.017);
+    }
+    if(extended)line(g,[[filled,-1],[filled,2]],white,.064);
+    g.restore();
+    if(extended){
+      const seamTop=-1.87+2.023*shortWing/(span-.32);
+      line(g,[[shortWing,seamTop],...wing.slice(1,5),[shortWing,1.43]],gold,.068);
+    }
+    for(const z of engines){
+      const a=.207*z-1.31;
+      glow(g,z,a+.68,.94,2.24,"0,12,24",.77);
+      g.beginPath();g.ellipse(z,a+.25,.41,1.53,0,0,TAU);
+      g.fillStyle=ramp(g,z-.42,0,z+.42,0,"#122D3E","#709A9C","#142839");g.fill();
+      g.strokeStyle=edge;g.lineWidth=.045;g.stroke();
+      g.fillStyle="#0A2637";g.fillRect(z-.385,a-.95,.77,.78);
+      g.strokeStyle=edge;g.strokeRect(z-.385,a-.95,.77,.78);
+      g.fillStyle=extended?"#DFA354":"#8FAFB3";g.fillRect(z-.36,a-.87,.72,.12);
+      line(g,[[z-.36,a-.33],[z+.36,a-.33]],edge,.023);
+      line(g,[[z-1.14,a-1.13],[z+1.14,a-1.13]],edge,.052);
+      g.beginPath();g.ellipse(z,a-1.13,.136,.28,0,0,TAU);g.fillStyle=edge;g.fill();
+    }
+    g.restore();
+  }
+  const hull=[];
+  for(const d of [1,-1])for(let i=0;i<=100;i++){
+    const f=d*(i*.16-8); hull.push([section(f)[1]*d,-f]);
+  }
+  g.save();g.shadowColor="#031525D9";g.shadowOffsetX=5;g.shadowBlur=17;
+  outline(hull,ramp(g,-1,0,1,0,body,"#82AAAF","#64939B",body,"#152C42"),edge,.045);
+  g.restore();
+  for(let j=-6.5;j<=6.5;j+=.46){
+    const w=section(j)[1];line(g,[[-w,-j],[w,-j]],"#112A4177",.02);
+  }
+  for(const d of [-1,1]){
+    for(let j=-4.1;j<4;j+=.321){
+      g.fillStyle="#0C293A";g.fillRect(d*.79-.043,j,.086,.158);
+    }
+    for(let i=0;i<3;i++){
+      const u=.02+i*.217;
+      line(g,[[d*u,-6.88+u*.55],[d*(u+.19),-6.77+u*.55],[d*(u+.27),-6.46+u*.62],[d*u,-6.58+u*.62]],"#0A1D32",1,true);
+    }
+  }
+  line(g,[[0,4.53],[0,7.88]],edge,.12);
+  g.setLineDash([.16,.14]);line(g,[[0,-8.36],[0,8.37]],"#DDFFF99A",.022);
+  for(const d of [1,-1]){
+    line(g,[[span*d,.4],[span*d,-9.36]],edge,.027);
+    if(extended)line(g,[[shortWing*d,-1.32],[shortWing*d,2.83]],gold,.05);
+  }
+  g.setLineDash([]);
+  for(const d of [1,-1]){
+    line(g,[[1.98*d,-9.1],[span*d,-9.1]],dim,.043);
+    line(g,[[span*d,-9.1],[(span-.43)*d,-9.244],[(span-.43)*d,-8.956]],dim,1,true);
+    if(extended)glow(g,d*filled,.58,1.14,1.98,"255,176,72",.17+.2*sin(progress*PI));
+  }
+  g.restore();
+}
+function drawingBoard(t,W,H,p){
+  g.fillStyle=ramp(g,0,0,W,H,"#111527","#144351","#101B30");g.fillRect(0,0,W,H);
+  const {safe:s}=st;
+  const u=(t-10)/5, push=.52*u+.48*smoothstep(0,1,u);
+  const k=(p?29.6:33.55)*(1+.105*push);
+  const cell=k*1.13;
+  for(let j=-30;j<=30;j++){
+    const x=W/2+j*cell,y=H/2+j*cell;
+    g.fillStyle=j%5?"#9ADAD70E":"#9ADAD723";g.fillRect(x,0,1,H);g.fillRect(0,y,W,1);
+  }
+  const progress=smoothstep(10.13,12.12,t);
+  for(let i=0;i<2;i++){
+    const x=p?W*.5:W*(.267+i*.466),y=p?s.top+429+i*775:H*.54;
+    glow(g,x,y,12*k,12*k,"102,244,215",i ? 0.16:.085);
+    plan(x,y,k,!!i,progress);
+    const header=y-(p?372:432);
+    type(i?"1956   /   AURORA II":"1952   /   AURORA I",x,header,p?36:37,640,
+      {align:"center",weight:700,letterSpacing:4,color:i?gold:ice,role:"chapter"});
+    const span=i?longWing:shortWing;
+    type(Math.round(5*span)+" m",x,y-9.1*k+15,43,3.57*k,{color:i?gold:ice,align:"center"});
+    const footer=y+(p?327:369);
+    type(i?"EXTENDED WING":"ORIGINAL WING",x,footer,p?45:50,660,{align:"center",color:i?gold:white});
+  }
+  if(!p){
+    g.fillStyle="#C9FFF940";g.fillRect(W/2,s.top+44,1,s.h-88);
+    star(g,W/2,H*.5,17,gold);
+  }
+}
+
+// Simplified Arctic coastlines in longitude / latitude. The two endpoints
+// lie on opposite meridians. Range circles represent the fictional brief.
+const coasts=[
+  [[-168,52],[-158,57],[-165,60],[-166,64],[-161,65],[-168,66],[-164,68],[-166,69],[-156,71.4],[-149,70],[-141,69.6],[-133,69.5],[-128,70.1],[-123,69],[-117,68.5],[-114,67],[-106,68.7],[-99,67.7],[-95,69],[-96,72],[-91,71.2],[-90,68],[-86,67],[-90,63],[-95,61],[-94,58],[-83,54],[-79,55],[-76,62],[-68,58],[-63,60],[-58,52],[-53,47],[-73,35],[-130,30],[-147,58],[-168,52]],
+  [[-73,78],[-64,76],[-58,75],[-51,69],[-54,65],[-43,59.8],[-40,63],[-33,67],[-24,70],[-21,74],[-18,77],[-12,81],[-22,82],[-32,83.5],[-48,83.1],[-62,81]],
+  [[-89,73.7],[-83,72],[-77,72.4],[-73,70],[-65,68],[-61,66],[-66,62],[-74,64],[-78,69],[-86,70]],
+  [[-92,76],[-88,81],[-78,83.1],[-64,82],[-75,78],[-81,76]],
+  [[-119,71],[-115,73.5],[-106,72],[-100,73],[-101,69.5],[-111,69]],
+  [[-126,72],[-121,74.5],[-116,74],[-121,71]],
+  [[-114,75],[-106,77],[-98,76],[-101,74]],
+  [[-24,65],[-22,66.5],[-14,66],[-14,64],[-20,63.5]],
+  [[11,77],[12,79.6],[20,80.5],[26,79],[21,77.6],[16,76.4]],
+  [[51,70],[55,74],[64,76],[68,77],[61,77],[54,75],[51,73]],
+  [[-10,36],[-8,44],[1,45],[7,53],[13,54],[14,58],[7,58],[4,61],[10,65],[15,68],[20,70],[27,71],[32,70],[41,67],[38,65],[46,67],[53,69],[61,68],[68,72],[73,72],[75,69],[81,73],[87,74],[99,76.8],[105,77.6],[114,74],[123,73],[130,71],[138,72],[150,71],[158,69],[171,69],[180,68],[190,66],[182,64],[163,59],[155,47],[100,25],[32,29]],
+  [[93,79],[98,81],[105,80],[103,78]],
+  [[137,74],[142,76],[151,75],[145,73]],
+  [[-7,58],[-3,59],[0,54],[1,51],[-5,50],[-4,55]]
+];
+function circle(x,y,r,col,width,fill=false){
+  g.beginPath();g.arc(x,y,r,0,TAU);
+  if(fill){g.fillStyle=col;g.fill()}else{g.strokeStyle=col;g.lineWidth=width;g.stroke()}
+}
+// Bake the coast shelf and shaded relief once in pole-centred coordinates.
+// Terrain, islands and chart lines then travel together under the lens.
+const rad=PI/180, atlasSize=2048, density=16;
+function arcticChart(){
+  const c=surface(atlasSize,atlasSize);
+  c.save();c.translate(atlasSize/2,atlasSize/2);
+  c.beginPath();
+  for(const polygon of coasts){
+    polygon.forEach(([a,b],i)=>{
+      const [lon,lat]=polygon[(i+1)%polygon.length];
+      const n=Math.ceil(Math.hypot((lon-a)*cos(b*rad),lat-b)*10);
+      for(let j=0;j<n;j++){
+        const x=lerp(a,lon,j/n),y=lerp(b,lat,j/n);
+        const angle=(x+.83*noise2D(x,y,85)+.23*noise2D(x*4,y*5,21))*rad;
+        const r=(90-y-.32*noise2D(y,x,5)-.18*noise2D(y*5,x*3,25))*density;
+        if(i===0&&j===0)c.moveTo(r*sin(angle),r*cos(angle));
+        else c.lineTo(r*sin(angle),r*cos(angle));
+      }
+    });
+    c.closePath();
+  }
+  c.lineJoin="round";
+  for(const w of [49,27,13]){
+    c.lineWidth=w;c.strokeStyle="#64CFC80E";c.stroke();
+  }
+  c.shadowBlur=14;c.shadowColor="#021A2CD4";c.shadowOffsetY=5;
+  c.fillStyle="#49787E";c.fill("evenodd");
+  c.restore();
+  const field=c.getImageData(0,0,atlasSize,atlasSize),bytes=field.data;
+  const last=new Float32Array(atlasSize);
+  for(let y=0;y<atlasSize;y++){
+    let prev=0;
+    for(let x=0;x<atlasSize;x++){
+      const i=(y*atlasSize+x)*4;
+      if(bytes[i+3]<254)continue;
+      const a=x/48,b=y/48;
+      const base=fbm(a*.58,b*.65,351,4);
+      const h=1-abs(fbm(a+base,b+base*.82,42,6));
+      const shade=clamp((2*h-prev-last[x])*4.5,-.66,1);
+      const light=clamp(.26+.74*base+.26*h+shade*(.49+base*.45));
+      bytes[i]=48+96*light;bytes[i+1]=92+85*light;bytes[i+2]=102+71*light;
+      last[x]=prev=h;
+    }
+  }
+  c.putImageData(field,0,0);
+  c.lineWidth=1.1;c.strokeStyle="#C2EAE9B3";c.stroke();
+  return c.canvas;
+}
+const atlas=arcticChart(), departure=[-160,65], arrival=[20,69], kmPerDegree=111;
+function polar(t,W,H,p){
+  const s=st.safe,u=(t-15)/5,move=.36*u+.64*smoothstep(0,1,u);
+  const cx=W*(p ? 0.519:.525),cy=H*(p ? 0.424:.414);
+  const scale=(p?19.18:24.65)*(1+.146*move);
+  const turn=(p?116+8*move:87+5.6*move)*rad;
+  function project([lon,lat]){
+    const a=lon*rad+turn;
+    return [cx+(90-lat)*scale*sin(a),cy+(90-lat)*scale*cos(a)];
+  }
+  const [x0,y0]=project(departure),[x1,y1]=project(arrival);
+  g.fillStyle=ramp(g,0,0,W,H,"#101628","#104555","#0B1F34");g.fillRect(0,0,W,H);
+  glow(g,cx,cy,W*.64,H*.67,"106,224,206",.27);
+  g.save();g.translate(cx,cy);g.rotate(-turn);g.scale(scale/density,scale/density);
+  g.drawImage(atlas,-atlasSize/2,-atlasSize/2);g.restore();
+  for(let r=5;r<75;r+=5)circle(cx,cy,r*scale,"#BAF3EB36",r%10===0?1.5:1);
+  for(let a=0;a<360;a+=15)line(g,[[cx,cy],project([a,0])],"#B5EEE72B",1.2);
+  for(let a=0;a<360;a+=3)
+    line(g,[project([a,70]),project([a,a%15?69.83:69.59])],"#BCF4DE8A",1.4);
+  g.fillStyle=ramp(g,0,H*.56,0,H,"#0D112000","#0B1225CA");g.fillRect(0,H*.56,W,H*.44);
+  glow(g,s.left+174,s.bottom-43,p?740:815,p?441:379,"6,10,28",.93);
+
+  const range=smoothstep(15.79,17.68,t),distance=4000+1600*range;
+  // A geodesic circle centred on Alaska is not a screen-space circle
+  // on a polar projection. Sample its boundary at equal bearings.
+  function rangePath(km){
+    const a=departure[1]*rad,b=km/kmPerDegree*rad;
+    g.beginPath();
+    for(let i=0;i<=256;i++){
+      const h=i*TAU/256;
+      const latitude=Math.asin(sin(a)*cos(b)+cos(a)*sin(b)*cos(h));
+      const longitude=departure[0]+Math.atan2(sin(h)*sin(b)*cos(a),cos(b)-sin(a)*sin(latitude))/rad;
+      const [x,y]=project([longitude,latitude/rad]);
+      if(i===0)g.moveTo(x,y);else g.lineTo(x,y);
+    }
+    g.closePath();
+  }
+  const left=x0-(p?51:48),right=x1-(p?106:46),top=y1-(p?51:53);
+  const poleX=cx-(p?165:71),poleY=cy-(p?83:77);
+  rangePath(distance);
+  g.fillStyle="#F6A33510";g.fill();
+  g.save();
+  // The expanding ring passes behind the destination name.
+  g.beginPath();g.rect(0,0,W,H);
+  g.roundRect(right-(p?116:108),top-43,p?232:216,59,18);
+  g.clip("evenodd");
+  g.shadowColor="#FFBE4F";g.shadowBlur=9;
+  rangePath(distance);g.strokeStyle=gold;g.lineWidth=3.3;g.stroke();
+  g.shadowBlur=0;
+  if(range>.015){
+    rangePath(4000);g.setLineDash([11,11]);g.strokeStyle="#BFFCF0BD";g.lineWidth=2.4;g.stroke();
+  }
+  g.restore();
+
+  const f=smoothstep(15.31,19.14,t),x=lerp(x0,x1,f),y=lerp(y0,y1,f);
+  g.setLineDash([8,10]);line(g,[[x0,y0],[x1,y1]],"#F7FFFFC9",3);g.setLineDash([]);
+  g.save();g.shadowBlur=17;g.shadowColor="#FFB54B";
+  line(g,[[x0,y0],[x,y]],gold,6);g.restore();
+  for(const [X,Y] of [[x0,y0],[x1,y1]]){
+    glow(g,X,Y,53,53,"255,181,62",.52);
+    circle(X,Y,15,white,3);circle(X,Y,8,gold,0,true);
+  }
+  const pulse=smoothstep(19.08,19.94,t);
+  g.save();g.globalAlpha=sin(PI*pulse);
+  circle(x1,y1,18+32*pulse,gold,2.5);glow(g,x1,y1,94,94,"255,189,71",.74);g.restore();
+  g.save();g.globalAlpha=smoothstep(24,78,Math.hypot(x-cx,y-cy));
+  star(g,cx,cy,24,white);g.restore();
+  if(f>0&&f<1){
+    g.save();g.translate(x,y);g.rotate(Math.atan2(y1-y0,x1-x0));
+    g.globalAlpha=smoothstep(0,.036,f)*smoothstep(1,.962,f);
+    g.shadowColor="#071323";g.shadowBlur=11;
+    line(g,[[36,0],[29,-4],[8,-5],[-4,-36],[-10,-36],[-9,-5],[-24,-3],[-28,-13],[-32,-13],[-29,0],[-32,13],[-28,13],[-24,3],[-9,5],[-10,36],[-4,36],[8,5],[29,4]],white,1,true);
+    for(const j of [-22,-12,12,22])line(g,[[5,j],[-8,j]],white,4);
+    g.restore();
+  }
+  const label={align:"center",letterSpacing:3,weight:800,role:"map",shadowBlur:17};
+  type("ALASKA",left,y0-(p?75:62),p?41:37,p?240:216,label);
+  type("NORWAY",right,top,p?41:37,p?238:204,label);
+  type("NORTH POLE",poleX,poleY,p?37:34,p?320:294,{...label,color:ice});
+  const base=s.bottom-(p?65:45),value=Math.round(distance/100)*100;
+  type("NONSTOP RANGE",s.left+4,base-(p?134:114),p?38:33,s.w*.86,{letterSpacing:5,color:gold,role:"caption"});
+  type(value.toLocaleString("en-US")+" km",s.left,base,p?144:118,s.w*.83);
+}
+function finish(t,W,H){
+  const shade=g.createRadialGradient(W*.5,H*.44,H*.13,W*.5,H*.46,Math.hypot(W,H)*.54);
+  shade.addColorStop(0,"#10091E00");shade.addColorStop(.63,"#140B220D");shade.addColorStop(1,"#0F081ACC");
+  g.fillStyle=shade;g.fillRect(0,0,W,H);
+  g.save();
+  g.translate(-(Math.floor(t*30)*83%384),-(Math.floor(t*30)*137%384));
+  g.fillStyle=film;g.fillRect(0,0,W+384,H+384);g.restore();
+  g.lineWidth=1.5;g.strokeStyle="#EDFEFB38";g.strokeRect(23,23,W-46,H-46);
+}
+st.start(t=>{
+  const {W,H,isPortrait:p}=st;
+  g.save();
+  if(t<10||t>=20){
+    atmosphere(t,W,H,p);
+    airframe(t,W,H,p);
+    if(t<5)title(t,"OVER THE","NORTH POLE");
+    else if(t<10)callout(t,W,H,p);
+    else title(t-20,"AURORA II","NONSTOP",134);
+  }else if(t<15)drawingBoard(t,W,H,p);
+  else polar(t,W,H,p);
+  finish(t,W,H);
+  g.restore();
+});
+</script>
+</body>
+</html>

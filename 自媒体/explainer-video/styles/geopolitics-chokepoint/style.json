@@ -1,0 +1,54 @@
+{
+  "id": "geopolitics-chokepoint",
+  "station": "05-finance-maps",
+  "stationTitleEn": "Business, Money & Global Maps",
+  "stationTitleZh": "商业拆解、财富逻辑与全球地图",
+  "order": 55,
+  "titleEn": "3D Geopolitical Map & Globe",
+  "titleZh": "三维地缘地图与航道",
+  "taglineEn": "Dive from a paper globe to tanker level, measure a strait and follow the oil east.",
+  "taglineZh": "从纸质地球仪俯冲至油轮航道，量出海峡最窄处，追踪石油东运路线。",
+  "palette": [
+    "#0B2531",
+    "#DBC39A",
+    "#F4EBD4",
+    "#FFDA36",
+    "#71E9ED",
+    "#FF4A32"
+  ],
+  "bgm": "docu_drone",
+  "demoTitleEn": "21 Miles Wide: The Chokepoint That Moves 20% of World Oil",
+  "demoTitleZh": "仅宽 21 英里，全球两成石油途经霍尔木兹海峡",
+  "duration": 24,
+  "fps": 30,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js spherical relief mesh",
+    "Natural Earth vector cartography",
+    "Procedural bathymetric bands and adaptive graticule",
+    "Instanced tankers and animated GLSL lane ribbons",
+    "Camera-tracked calipers and paper annotations"
+  ],
+  "bestForEn": [
+    "Geopolitical documentaries about maritime trade",
+    "Oil and LNG supply chains",
+    "Geography explainers about straits, canals and ports"
+  ],
+  "bestForZh": [
+    "海上贸易与地缘政治纪录短片",
+    "石油与液化天然气供应链分析",
+    "海峡、运河与港口地理解说"
+  ],
+  "benchmarkChannel": {
+    "name": "Johnny Harris",
+    "handle": "@johnnyharris",
+    "url": "https://www.youtube.com/@johnnyharris",
+    "subscribers": 6400000,
+    "subscribersDisplay": "6.4M",
+    "referenceVideo": "https://www.youtube.com/@johnnyharris",
+    "referenceTitle": "Johnny Harris Spotlight Map Documentaries"
+  }
+}

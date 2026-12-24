@@ -1,0 +1,51 @@
+{
+  "id": "billion-dark-cinema",
+  "station": "05-finance-maps",
+  "stationTitleEn": "Business, Money & Global Maps",
+  "stationTitleZh": "商业拆解、财富逻辑与全球地图",
+  "order": 63,
+  "titleEn": "Dark Minimalist Wealth Essay",
+  "titleZh": "暗黑极简财富视觉随笔",
+  "taglineEn": "A gold pawn advances, sand falls and a staircase climbs out of black marble.",
+  "taglineZh": "金色棋子向前一步，细沙落下，复利的阶梯从黑色大理石中升起。",
+  "palette": [
+    "#08090B",
+    "#222329",
+    "#895024",
+    "#E7B665",
+    "#FFF3D9"
+  ],
+  "bgm": "docu_drone",
+  "demoTitleEn": "Quiet Discipline: The Silent Wealth Curve",
+  "demoTitleZh": "静默的自律：悄然上扬的财富曲线",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js turned brass and fluted obsidian",
+    "Procedural studio reflections and grazing light",
+    "Animated glass and granular sand",
+    "Perspective camera shifts and registered serif titles"
+  ],
+  "bestForEn": [
+    "Short essays on saving and patience",
+    "Visual explanations of compound growth",
+    "Motivational stories about everyday habits"
+  ],
+  "bestForZh": [
+    "储蓄与耐心主题的短篇随笔",
+    "复利增长的直观演示",
+    "日常习惯与自律故事"
+  ],
+  "benchmarkChannel": {
+    "name": "Billion Inspire",
+    "handle": "@billioninspire",
+    "url": "https://www.youtube.com/@billioninspire",
+    "subscribers": 150000,
+    "subscribersDisplay": "150K",
+    "referenceVideo": "https://www.youtube.com/@billioninspire",
+    "referenceTitle": "Dark Monolith Philosophy Essays"
+  }
+}

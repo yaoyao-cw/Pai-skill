@@ -1,0 +1,814 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inside the Pancreas · Clinical Anatomy</title>
+<script type="importmap">{"imports":{"three":"../../vendor/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from "three";
+import { ExplainerStage } from "../../runtime/stage.js";
+import { TAU, createRng, clamp, lerp, noise2D, smoothstep } from "../../runtime/motion.js";
+
+const chapters = [
+  { start: 0, end: 4.5, title: "Behind the stomach" },
+  { start: 4.5, end: 8.5, title: "Pancreatic tissue" },
+  { start: 8.5, end: 13.5, title: "Inside an acinus" },
+  { start: 13.5, end: 18.5, title: "Pancreatic duct" },
+  { start: 18.5, end: 21.5, title: "Duodenum" },
+  { start: 21.5, end: 24, title: "The full route" },
+];
+const st = new ExplainerStage({
+  id: "bio-cellular-micro", title: "Inside the Pancreas",
+  duration: 24, fps: 30, bg: "#CDE7FA", chapters,
+  events: [{ t: 0.2, sfx: "sub_hit" }, { t: 4.5, sfx: "whoosh" },
+    { t: 8.5, sfx: "whoosh" }, { t: 10.4, sfx: "ping" },
+    { t: 13.5, sfx: "whoosh" }, { t: 18.5, sfx: "ping" }, { t: 21.5, sfx: "chime" }],
+});
+st.meta.bgm = "editorial_pulse";
+st.meta.narration = "Behind the stomach lies the pancreas. Its surface is divided into small lobules. Inside, clusters of cells called acini release digestive secretions into tiny ducts. These join the main pancreatic duct, which delivers the fluid to the first part of the small intestine, the duodenum.";
+
+const { PI, sin, cos, sqrt, abs, pow } = Math;
+const V = THREE.Vector3;
+const rng = createRng(3719);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(23, st.W / st.H, 1, 4000);
+const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+renderer.setClearColor(0, 0);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+const resize = () => {
+  camera.aspect = st.W / st.H;
+  camera.updateProjectionMatrix();
+  renderer.setSize(st.W, st.H, false);
+};
+resize();
+st.onResize(resize);
+
+function group(parent) {
+  const g = new THREE.Group();
+  parent.add(g);
+  return g;
+}
+const abdomen = group(scene), micro = group(scene);
+const stomach = group(abdomen), liver = group(abdomen);
+const intact = group(abdomen), section = group(abdomen);
+const key = new THREE.DirectionalLight(0xfff4ec, 2.33);
+key.position.set(-256, 350, 435);
+key.castShadow = true;
+Object.assign(key.shadow.camera, { left: -280, right: 280, top: 245, bottom: -245, near: 190, far: 1050 });
+key.shadow.camera.updateProjectionMatrix();
+key.shadow.mapSize.set(2048, 2048);
+key.shadow.radius = 3.2;
+key.shadow.bias = -0.00009;
+key.shadow.normalBias = 0.24;
+const edge = new THREE.DirectionalLight(0xdcefff, 2.55);
+edge.position.set(4, 2.3, -3.2);
+const fill = new THREE.DirectionalLight(0xffcab9, 0.44);
+fill.position.set(2, -1.4, 1.2);
+scene.add(key, edge, fill, new THREE.HemisphereLight(0xfffaff, 0x975654, 1.02));
+
+// Tile a height field and a slower mottling field in separate channels.
+function tile(x, y, period, seed) {
+  const u = x/256, v = y/256;
+  const row = b => lerp(noise2D(u*period,b,seed),noise2D((u-1)*period,b,seed),smoothstep(0,1,u));
+  return lerp(row(v*period),row((v-1)*period),smoothstep(0,1,v));
+}
+const pixels = new Uint8Array(256 * 256 * 4);
+for (let i = 0; i < pixels.length; i += 4) {
+  const x = i / 4 % 256, y = Math.floor(i / 1024);
+  const grain = tile(x,y,46,29);
+  pixels[i] = 106 + grain*45 + tile(x,y,115,7)*49 + rng()*43;
+  pixels[i+1] = 128 + tile(x,y,17,51)*76 + grain*47;
+  pixels[i+2] = 128 + tile(x,y,7,112)*115;
+  pixels[i+3] = 255;
+}
+const pores = new THREE.DataTexture(pixels, 256, 256);
+pores.wrapS = pores.wrapT = THREE.RepeatWrapping;
+pores.magFilter = THREE.LinearFilter;
+pores.minFilter = THREE.LinearMipmapLinearFilter;
+pores.generateMipmaps = pores.needsUpdate = true;
+// Keep Three's light/shadow model. Add a grazing sheen and roll the brightest
+// reflections off gently in linear light before the built-in sRGB conversion.
+function tissueFinish(shader) {
+  shader.fragmentShader = shader.fragmentShader.replace("#include <color_fragment>", `
+    #include <color_fragment>
+    #ifdef USE_BUMPMAP
+      vec2 variation = texture2D(bumpMap, vBumpMapUv).gb - 0.5;
+      diffuseColor.rgb *= 1.0 + bumpScale * (variation.x * vec3(1.05,1.43,1.28)
+        + variation.y * vec3(0.26,0.7,0.95));
+    #endif
+  `).replace("#include <opaque_fragment>", `
+    float grazing = 1.0 - saturate(dot(normal, normalize(vViewPosition)));
+    float facing = smoothstep(-0.55, 0.94, dot(normal, vec3(0.74,0.65,0.16)));
+    outgoingLight += grazing * grazing * (0.075 * diffuseColor.rgb
+      + facing * vec3(0.095,0.125,0.16));
+    vec3 hot = max(outgoingLight - 0.68, 0.0);
+    outgoingLight = min(outgoingLight, vec3(0.68)) + 0.32 * (1.0 - exp(-hot / 0.32));
+    #include <opaque_fragment>
+  `);
+}
+function tissue(color, shine = 105, gloss = 0.052, bump = 0.13) {
+  const mat = new THREE.MeshPhongMaterial({
+    color, shininess: shine, specular: new THREE.Color(gloss, gloss, gloss),
+    bumpMap: bump ? pores : null, bumpScale: bump, vertexColors: true,
+  });
+  mat.onBeforeCompile = tissueFinish;
+  return mat;
+}
+const pink = tissue(0xf8bab6, 207, 0.063, 0.21);
+const gut = tissue(0xd99892, 178, 0.057, 0.2);
+const hepatic = tissue(0xb3512c, 113, 0.071, 0.54);
+const splenic = tissue(0x922e48, 117, 0.058, 0.41);
+const gland = tissue(0xefd1a3, 154, 0.062, 0.36);
+const arterial = tissue(0xb41f28, 88, 0.044, 0);
+const venous = tissue(0x414396, 100, 0.059, 0);
+const capillary = tissue(0xa5414c, 66, 0.013, 0);
+const bile = tissue(0x72752b, 186, 0.094, 0.21);
+const duct = tissue(0xffefbe, 110, 0.060);
+const fluid = tissue(0xd69336, 115, 0.072, 0);
+const glint = new THREE.MeshPhongMaterial({color: 0xffef9f, emissive: 0xc27c19, shininess: 125});
+
+// The dissection is drawn in a 480 x 270 field, with positive depth toward the lens.
+const point = (x, y, z) => new V(x - 240, 180 - y, z);
+function mesh(parent, geometry, material, shadow = true) {
+  const item = new THREE.Mesh(geometry, material);
+  item.castShadow = shadow;
+  item.receiveShadow = true;
+  parent.add(item);
+  return item;
+}
+const orb = new THREE.SphereGeometry(1, 32, 20);
+const bead = new THREE.SphereGeometry(1, 16, 10);
+for (const g of [orb,bead]) {
+  g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3).fill(1), 3));
+}
+function ellipsoid(parent, mat, pos, rx, ry = rx, rz = rx) {
+  const item = mesh(parent, rx < 3.5 ? bead : orb, mat, rx > 2);
+  item.position.copy(pos);
+  item.scale.set(rx, ry, rz);
+  return item;
+}
+
+// Keep the two UV edges smooth, including when the stomach lifts or opens.
+function sweepNormals(geo) {
+  geo.computeVertexNormals();
+  const n = geo.attributes.normal, sides = geo.userData.sides;
+  const left = new V(), right = new V();
+  for (let a=0; a<n.count; a+=sides+1) {
+    left.fromBufferAttribute(n,a).add(right.fromBufferAttribute(n,a+sides)).normalize();
+    for (const k of [a,a+sides]) n.setXYZ(k,left.x,left.y,left.z);
+  }
+}
+
+// Sweep elliptical sections along a spline.
+// Ring control points contain x, y, z, transverse radius and optional depth radius.
+function sweep(parent, mat, rings, options = {}) {
+  const { steps = rings.length * 8, sides = 32, upright = false, sculpt, grain = 0.045,
+    repeat = [Math.max(1, Math.round(steps/60)), 1] } = options;
+  const axis = new THREE.CatmullRomCurve3(rings.map(r => point(...r)), false, "catmullrom");
+  const width = new THREE.CatmullRomCurve3(rings.map(r => new V(r[3], r[4] ?? r[3], 0)), false, "catmullrom");
+  const pos = [], uv = [], colors = [], tri = [];
+  function skin(u, angle) {
+    const center = axis.getPoint(u);
+    const tangent = axis.getTangent(u);
+    const up = upright ? new V(0,1,0) : new V(-tangent.y, tangent.x, 0).normalize();
+    const front = upright ? new V(0,0,1) : new V().crossVectors(tangent, up);
+    const w = width.getPoint(u);
+    const offset = up.multiplyScalar(Math.max(0.015, w.x) * cos(angle))
+      .addScaledVector(front, Math.max(0.015, w.y) * sin(angle));
+    const p = center.add(offset);
+    const variegation = noise2D((p.x + p.z * 0.42) / 12, p.y / 12, 72)
+      + 0.6 * noise2D(p.x / 4, (p.y + p.z) / 4, 32);
+    const tint = new THREE.Color().setScalar(1 + grain * variegation);
+    if (sculpt) sculpt(p, offset, u, angle, tint, variegation);
+    return { p, tint };
+  }
+  for (let i = 0; i <= steps; i++) {
+    for (let j = 0; j <= sides; j++) {
+      const { p, tint } = skin(i / steps, TAU * j / sides);
+      pos.push(p.x, p.y, p.z);
+      colors.push(tint.r, tint.g, tint.b);
+      uv.push(i / steps * repeat[0], j / sides * repeat[1]);
+      const a = i * (sides + 1) + j, b = a + sides + 1;
+      if (i < steps && j < sides) tri.push(a, a+1, b, b, a+1, b+1);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(tri);
+  geo.userData.sides = sides;
+  sweepNormals(geo);
+  const body = mesh(parent, geo, mat);
+  // Interpolate on the actual triangles, including the valleys between lobules.
+  function surface(u,a) {
+    const x = clamp(u)*steps, y = ((a/TAU%1+1)%1)*sides;
+    const i = Math.min(Math.floor(x),steps-1), j = Math.floor(y);
+    const p = i*(sides+1)+j, q = p+sides+1, s = x-i, t = y-j;
+    const corner = k => new V().fromBufferAttribute(geo.attributes.position,k);
+    return s+t <= 1
+      ? corner(p).multiplyScalar(1-s-t).addScaledVector(corner(q),s).addScaledVector(corner(p+1),t)
+      : corner(q+1).multiplyScalar(s+t-1).addScaledVector(corner(p+1),1-s).addScaledVector(corner(q),1-t);
+  }
+  return { body, axis, surface };
+}
+function vessel(parent, mat, rings) {
+  const {body, axis} = sweep(parent, mat, rings, { sides: rings[0][3] > 5 ? 28 : 12, steps: rings.length * 5 });
+  body.castShadow = rings[0][3] > 1.3;
+  return axis;
+}
+// Register a branching surface vessel by coordinates on the organ itself.
+function trace(parent, surface, control, radius, mat = capillary) {
+  const path = new THREE.CatmullRomCurve3(control.map(([u,a]) => new V(u,a,0)));
+  const rings = path.getPoints(control.length * (surface.body.material === gland ? 19 : 9)).map((pt,i,all) => {
+    const p = surface.surface(pt.x,pt.y);
+    const r = radius * pow(1-i/(all.length-1), 0.68);
+    p.z += 0.18*r;
+    return [p.x+240,180-p.y,p.z,r];
+  });
+  const {body} = sweep(parent, mat, rings, { sides: 9, steps: rings.length * 2 });
+  body.castShadow = false;
+}
+
+// Retroperitoneal plane and tortuous splenic branches.
+vessel(abdomen, venous, [[216,-360,-67,15],[219,88,-66,13],[221,170,-64,11],[207,258,-65,12],[203,740,-72,10]]);
+vessel(abdomen, arterial, [[258,-360,-74,13],[254,95,-70,12],[252,220,-69,11],[255,318,-70,10],[248,740,-70,9]]);
+vessel(abdomen, venous, [[226,660,-42,6],[230,370,-40,7],[236,243,-33,7],[247,194,-28,8],[214,153,-22,7],[191,105,-5,6],[173,54,-2,6]]);
+vessel(abdomen, arterial, [[253,152,-70,5],[237,146,-42,4],[209,138,-30,3],[198,115,-18,3],[162,103,0,2],[150,56,0,1]]);
+const artery = vessel(abdomen, arterial, [[253,132,-70,4.3],[278,163,-36,3.3],[310,178,-21,2.8],[332,160,-19,2.6],[350,162,-18,2.2],[370,144,-14,2],[401,132,-21,1.3]]);
+const vein = vessel(abdomen, venous, [[241,189,-29,5],[282,196,-28,4.3],[304,191,-22,4],[332,181,-19,3.5],[361,172,-18,3],[385,151,-18,2]]);
+function fork(trunk,u,mat,r,...rings) {
+  const p = trunk.getPoint(u);
+  return vessel(abdomen,mat,[[p.x+240,180-p.y,p.z,r],...rings]);
+}
+fork(artery,0.49,arterial,1.65,[343,168,-13,1.55],[369,173,-9,1.36],[396,183,-14,0.8]);
+fork(artery,0.66,arterial,1.56,[367,164,-11,1.47],[381,152,-10,1.2],[395,151,-16,0.91]);
+fork(artery,0.83,arterial,1.25,[379,145,-9,1.04],[387,140,-9,0.87],[396,135,-16,0.68]);
+fork(vein,0.57,venous,2.26,[347,174,-20,2.05],[365,166,-13,1.9],[389,166,-14,1.3]);
+fork(vein,0.78,venous,1.68,[372,165,-12,1.6],[381,146,-14,1.45],[394,142,-16,0.98]);
+fork(vein,0.6,venous,1.9,[344,181,-22,1.61],[365,178,-19,1.4],[393,174,-16,0.87]);
+function soft(p, d, u, a, color, n) {
+  p.addScaledVector(d, 0.019*n + 0.009*sin(7*a + 17*u));
+  color.multiplyScalar(0.66 + 0.34 * sin(a));
+}
+const spleen = sweep(abdomen, splenic, [
+  [355,88,-43,0],[365,94,-39,14,18],[393,113,-33,24,26],[407,142,-26,30,25],
+  [404,167,-16,25,21],[394,187,-11,16,14],[383,198,-8,8,7],[378,201,-7,0]
+], {sculpt: soft, grain: 0.21, sides: 64, steps: 96});
+trace(abdomen,spleen,[[0.67,2.94],[0.65,2.48],[0.57,2.29],[0.50,2.14],[0.44,1.88]],0.62);
+trace(abdomen,spleen,[[0.57,2.29],[0.58,2.07],[0.64,1.8]],0.41);
+
+// Bowel turns descend behind the C loop and reappear at different depths.
+const bowel = sweep(abdomen, gut, [
+  [251,515,-53,14],[254,307,-46,16],[267,251,-37,16],[323,226,-34,17],
+  [355,223,-25,17],[367,241,-11,17],[344,274,-10,16],[329,326,-6,16],
+  [354,349,-3,17],[379,321,3,17],[357,276,4,16],[326,253,1,15],
+  [306,270,5,16],[304,323,8,16],[281,334,16,17],[268,296,18,16],
+  [283,245,22,15],[304,234,30,15],[329,250,38,15],[350,291,40,17],[365,420,34,16],[352,710,17,14]
+], {sculpt: soft, steps: 284, sides: 52, grain: 0.12, repeat:[10,1]});
+trace(abdomen,bowel,[[0.705,0.23],[0.737,0.51],[0.779,0.65],[0.801,0.93],[0.84,0.75],[0.858,1.18]],0.49);
+trace(abdomen,bowel,[[0.779,0.65],[0.782,0.97],[0.78,1.28]],0.27);
+sweep(abdomen, gut, [
+  [-120,369,26,29],[-31,320,28,28],[20,300,23,26],[73,312,18,25],[128,315,18,24],
+  [166,325,22,24],[222,356,21,24],[317,351,26,25],[392,332,21,24],[424,300,18,26],
+  [457,319,20,25],[495,298,25,25],[588,328,35,25]
+], {steps: 256, sides: 44, sculpt(p,d,u,a,tint,n) {
+  const fold = pow((1+cos(141*u+0.55*sin(3*a)+0.33*n))/2,5);
+  p.addScaledVector(d, 0.04*n - 0.15*fold);
+  tint.multiplyScalar(1-0.26*fold);
+}});
+
+// The liver is lofted vertically so the inferior edge can curl under the right lobe.
+sweep(liver, hepatic, [
+  [-15,127,18,0],[-7,128,20,49,27],[7,123,24,91,40],[25,91,26,102,52],
+  [58,66,29,105,59],[102,43,30,101,60],[156,41,27,79,54],[195,55,20,64,45],
+  [217,51,21,63,42],[250,47,24,60,44],[294,44,22,56,38],[351,40,14,43,30],
+  [380,44,8,29,17],[392,47,6,17,11],[397,49,5,0]
+], {upright:true, steps:200, sides:104, grain:0.19, repeat:[4,4], sculpt(p,d,u,a,tint,n) {
+  const fissure = Math.exp(-(((p.x+35+0.21*p.y-16)/7)**2));
+  const lip = smoothstep(-0.66,-0.98,cos(a));
+  const ridge = Math.exp(-(((cos(a)+0.62)/0.15)**2));
+  p.z -= fissure*19 + (13*lip-6*ridge)*smoothstep(0,0.14,u)*smoothstep(1,0.87,u);
+  tint.g *= 0.97+0.36*lip;
+  tint.b *= 0.93-0.19*lip;
+  p.addScaledVector(d,0.012*n + 0.035*sin(3*a+u*5));
+  tint.multiplyScalar((1-0.52*fissure)*(1-0.38*lip));
+}});
+sweep(abdomen,bile, [
+  [109,143,21,0],[113,139,22,8],[131,132,21,13,14],[150,124,15,10],[168,118,6,5],[182,132,-5,2]
+],{sculpt:soft});
+vessel(abdomen,bile,[[173,53,-12,3.2],[183,139,-10,3.4],[175,169,-11,3],[166,196,-9,2.6],[142,221,0,1.9]]);
+vessel(abdomen,bile,[[134,127,14,2.6],[158,130,3,2.1],[172,127,-5,2],[182,139,-10,2]]);
+
+// Sweep the stomach, pylorus, C-loop and first bowel turn as one continuous
+// wall. A weighted hinge lifts the stomach and its surface vessels together.
+const upperPath = [
+  [396,107,0,0],[393,104,1,13,16],[379,100,5,25,27],[350,105,11,32,33],
+  [311,123,17,31,30],[272,144,22,27,26],[236,161,29,24,23],[213,166,31,21,20],
+  [192,171,31,14,15],[173,178,27,13],[148,192,23,14],[129,217,20,14],
+  [129,242,18,15],[143,260,14,15],[172,264,8,15],[199,261,0,14],
+  [217,249,-10,14],[235,247,-11,14],[249,265,-2,15],[251,320,1,15],
+  [270,356,6,15],[301,408,6,16],[342,701,3,16]
+];
+const segments = upperPath.length-1;
+const upper = sweep(stomach,pink,upperPath,{
+  sides:96, steps:segments*28, repeat:[7,2], grain:0.085,
+  sculpt(p,d,u,a,tint,n) {
+    soft(p,d,u,a,tint,n);
+    const s = u*segments, fundus = smoothstep(8,3,s);
+    p.addScaledVector(d, fundus*(0.038*sin(4*a+2*s)+0.018*sin(2*a-s)));
+    const lower = smoothstep(15,18,s);
+    tint.r *= 1-0.26*lower;
+    tint.g *= 1-0.38*lower;
+    tint.b *= 1-0.35*lower;
+  }
+});
+const stomachVein = (r,...pts) => trace(stomach,upper,pts.map(([s,a])=>[(9-9*s)/segments,PI-a]),r);
+stomachVein(0.97,[-0.21,3.19],[-0.06,3.0],[0.06,2.95],[0.19,2.68],[0.25,2.25],[0.35,2.19],[0.49,1.97],[0.53,1.68],[0.64,1.52],[0.74,1.39],[0.87,1.14]);
+stomachVein(0.65,[0.35,2.19],[0.32,1.94],[0.30,1.59],[0.31,1.32]);
+stomachVein(0.37,[0.32,1.94],[0.283,1.80],[0.27,1.62]);
+stomachVein(0.73,[0.46,2],[0.41,1.90],[0.4,1.55],[0.42,1.32]);
+stomachVein(0.38,[0.4,1.55],[0.38,1.4],[0.37,1.18]);
+stomachVein(0.53,[0.53,1.68],[0.57,1.35],[0.62,1.27],[0.65,1.02]);
+stomachVein(0.39,[0.73,1.4],[0.77,1.65],[0.82,1.75]);
+stomachVein(0.59,[0.04,2.97],[0.14,2.81],[0.2,2.28],[0.23,1.8]);
+stomachVein(0.35,[0.2,2.28],[0.17,2.17],[0.14,1.94]);
+const loopVein = (r,...pts) => trace(stomach,upper,pts.map(([s,a])=>[(8+10*s)/segments,a]),r);
+loopVein(0.84,[0.08,0.02],[0.21,0.15],[0.29,0.22],[0.44,0.48],[0.54,0.63],[0.61,0.51],[0.71,0.31]);
+loopVein(0.46,[0.44,0.48],[0.48,0.85],[0.51,1.17]);
+loopVein(0.34,[0.54,0.63],[0.57,0.87],[0.6,0.95]);
+
+// Sculpt the revealed lining into the duodenal wall. A recessed bed, rolled
+// cut edge and continuous relief folds all share the original mesh.
+function exposeLining(p,tint) {
+  const y = 180-p.y-228, x = p.x+240-127.4-0.012*y*y;
+  const radius = Math.hypot(x/11.5,y/24.8);
+  if (radius>1.16 || p.z<22) return;
+  const opening = smoothstep(1.02,0.82,radius);
+  const lip = Math.exp(-(((radius-1)/0.085)**2));
+  const wave = 1.17*y+0.033*x*x+0.5*sin(x*0.6+y*0.24);
+  const folds = pow(0.5+0.5*cos(wave),1.7) * smoothstep(1,0.69,radius);
+  p.z += 0.76*lip - opening*(3.3+3.5*(1-radius*radius)-2.1*folds);
+  tint.lerp(new THREE.Color(0.58+0.4*folds,0.23+0.29*folds,0.16+0.23*folds),opening);
+  tint.multiplyScalar(1+0.16*lip);
+}
+const pivot = point(173,178,27), hingeAxis = new V(0,0,1);
+for (const item of stomach.children) {
+  const geo = item.geometry;
+  const p = new V(), tint = new THREE.Color();
+  const raised = geo.clone();
+  const coords = raised.attributes.position;
+  for (let i=0; i<coords.count; i++) {
+    p.fromBufferAttribute(coords,i);
+    const weight = smoothstep(143,204,p.x+240)*smoothstep(223,192,180-p.y);
+    p.sub(pivot).applyAxisAngle(hingeAxis,0.296*weight).add(pivot);
+    coords.setXYZ(i,p.x,p.y,p.z);
+  }
+  sweepNormals(raised);
+  const shapes = [raised];
+  if (item===upper.body) {
+    const open = raised.clone();
+    const {position,color} = open.attributes;
+    for (let i=0; i<position.count; i++) {
+      p.fromBufferAttribute(position,i);
+      tint.fromBufferAttribute(color,i);
+      exposeLining(p,tint);
+      position.setXYZ(i,p.x,p.y,p.z);
+      color.setXYZ(i,tint.r,tint.g,tint.b);
+    }
+    sweepNormals(open);
+    shapes.push(open);
+    geo.morphAttributes.color = shapes.map(shape=>shape.attributes.color);
+  }
+  geo.morphAttributes.position = shapes.map(shape=>shape.attributes.position);
+  geo.morphAttributes.normal = shapes.map(shape=>shape.attributes.normal);
+  item.updateMorphTargets();
+}
+
+// A 3D field wraps the ridges around the head and tail without stretching the
+// pattern along a silhouette. Jittered centers live in organ space, not UVs.
+const centers = new Map();
+const seedCenter = createRng(3253);
+function lobule(x,y,z) {
+  let a = Infinity, b = Infinity, hue = 0;
+  const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z);
+  for (let k=iz-1; k<=iz+1; k++) for (let j=iy-1; j<=iy+1; j++) {
+    for (let i=ix-1; i<=ix+1; i++) {
+      const id = i+128*j+16384*k;
+      let c = centers.get(id);
+      if (!c) {
+        c = [i+seedCenter(),j+seedCenter(),k+seedCenter(),seedCenter()-0.5];
+        centers.set(id,c);
+      }
+      const r = (x-c[0])**2+(y-c[1])**2+(z-c[2])**2;
+      if (r<a) { b=a; a=r; hue=c[3]; }
+      else b = Math.min(b,r);
+    }
+  }
+  const shoulder = smoothstep(0,0.44,sqrt(b)-sqrt(a));
+  return { ridge: 0.51*shoulder+0.49*Math.exp(-2.9*a), hue: hue*shoulder };
+}
+const contour = [
+  [136,225,0,0],[139,219,0,12,10],[145,219,0,20,17],[158,218,0,26,22],
+  [175,214,0,33,25],[192,210,1,29,24],[207,201,1,21,18],[223,196,0,17,16],
+  [242,190,0,17,15],[260,188,0,20,18],[283,190,0,17,16],[306,191,0,14,14],
+  [327,188,0,10,11],[343,183,-1,6,7],[354,178,-2,0]
+];
+function pancreas(parent, open) {
+  return sweep(parent,gland,contour,{upright:true, steps:392, sides:152, grain:0.17, repeat:[4,2],
+    sculpt(p,d,u,a,tint,n) {
+      const x = (p.x+0.31*p.y+n*1.75)/6.5;
+      const y = (p.y-0.28*p.x+0.36*p.z+1.4*noise2D(x,p.y/8,14))/5.8;
+      const z = (p.z-0.31*p.y)/5.3;
+      const {ridge,hue} = lobule(x,y,z);
+      const fine = noise2D(x*2.3,y*2.1+z,92);
+      const relief = ridge+0.16*fine;
+      const cut = open ? smoothstep(4.4,7.8,p.z) : 0;
+      p.addScaledVector(d, (0.085*relief-0.028)*(1-0.84*cut)+0.034*n);
+      tint.multiplyScalar(0.71+0.37*relief+0.12*hue);
+      tint.g *= 1+0.08*hue;
+      tint.b *= 1.02+0.23*hue+0.14*noise2D(x,y,12);
+      if (cut>0) {
+        const lip = 4*cut*(1-cut);
+        p.z = Math.min(6.1,p.z)+0.32*relief+0.26*lip;
+        tint.g *= 1-0.19*cut;
+        tint.b *= 1-0.22*cut;
+        tint.multiplyScalar(1+0.12*lip-0.04*cut);
+      }
+    }});
+}
+const pancreasSkin = pancreas(intact,false);
+pancreas(section,true);
+centers.clear();
+trace(intact,pancreasSkin,[[0.03,2.96],[0.18,2.69],[0.26,2.76],[0.32,2.53],[0.36,2.1],[0.4,1.88]],0.82);
+trace(intact,pancreasSkin,[[0.32,2.53],[0.29,2.03],[0.28,1.85],[0.29,1.48]],0.52);
+trace(intact,pancreasSkin,[[0.8,0.29],[0.74,0.52],[0.65,0.45],[0.60,0.79],[0.56,1.07]],0.72);
+trace(intact,pancreasSkin,[[0.65,0.45],[0.66,0.8],[0.69,1.12]],0.46);
+trace(intact,pancreasSkin,[[0.18,2.69],[0.174,2.34],[0.15,2.09],[0.16,1.92]],0.45);
+trace(intact,pancreasSkin,[[0.36,2.1],[0.37,1.94],[0.365,1.65]],0.43);
+trace(intact,pancreasSkin,[[0.32,0.23],[0.29,0.49],[0.242,0.63],[0.22,0.92],[0.19,1.08]],0.63);
+trace(intact,pancreasSkin,[[0.242,0.63],[0.25,0.93],[0.245,1.17]],0.4);
+trace(intact,pancreasSkin,[[0.89,2.77],[0.807,2.51],[0.77,2.1],[0.74,1.94]],0.46);
+
+// The opened duct wall, darker central channel and moving tracers share one centerline.
+const route = [[341,184],[317,189],[299,192],[279,189],[259,188],[241,192],
+  [220,196],[201,200],[182,204],[169,213],[162,223],[151,227]];
+// A continuous grooved section keeps the cream lips, amber lumen and tracers
+// in register as the duct curves forward through the wall of the intestine.
+const ductShape = route.map(([x,y],i) => [x,y,7.15,1.42+2.03*smoothstep(0,7,i)]);
+ductShape.push([146,227,9.6,3.45],[142,227,23,3.54],[138,227,28.5,3.74],
+  [133,227,29.2,3.56],[129,228,29.6,2.8],[127,228.4,29.5,2.28]);
+const amber = new THREE.Color(0xba702f);
+const conduit = sweep(section,duct,ductShape.reverse(),{
+  upright:true,steps:238,sides:72,repeat:[4,1],
+  sculpt(p,d,u,a,tint) {
+    if (sin(a)<=0) return;
+    const rim = smoothstep(0.54,0.72,abs(cos(a)));
+    p.z += d.z*(0.39*rim-0.22);
+    tint.lerp(amber,1-rim);
+  }
+});
+const tributaries = [];
+const branchRng = createRng(752);
+// Keep every fork inside the cut surface, including the steep head/neck transition.
+function cutEdge(x,side) {
+  const i = contour.findIndex(r=>r[0]>=x);
+  const a = contour[i-1], b = contour[i], w = (x-a[0])/(b[0]-a[0]);
+  const depth = lerp(a[4],b[4],w);
+  const radius = lerp(a[3],b[3],w)*sqrt(Math.max(0,1-(6.4/depth)**2));
+  return lerp(a[1],b[1],w)+0.89*side*radius;
+}
+function ductBranch(rings,side) {
+  for (const ring of rings) {
+    const edge = cutEdge(ring[0],side);
+    if (side*(ring[1]-edge)>0) ring[1] = edge;
+  }
+  return vessel(section,duct,rings);
+}
+for (const side of [-1,1]) {
+  let u = side<0 ? 0.31 : 0.33;
+  while (u<0.958) {
+    const root = conduit.axis.getPoint(u);
+    const x = root.x+240, y = 180-root.y;
+    const h = (cutEdge(x,side)-y)*(0.68+branchRng()*0.24);
+    const lean = (branchRng()-0.28)*abs(h)*0.83;
+    const thickness = 0.58+branchRng()*0.64;
+    const bend = (branchRng()-0.45)*3.6;
+    const branch = ductBranch([
+      [x,y,7.14,thickness],[x+lean*0.21,y+h*0.3,7.05,thickness*0.86],
+      [x+lean*0.59+bend,y+h*0.64,6.87,thickness*0.67],
+      [x+lean,y+h*0.89,6.48,thickness*0.33],[x+lean+bend*0.5,y+h,5.8,0.04]],side);
+    tributaries.push(branch);
+    const count = abs(h)>11 && branchRng()>0.48 ? 2 : 1;
+    for (let j=0; j<count; j++) {
+      const pt = branch.getPoint(0.28+0.32*j+branchRng()*0.1);
+      const bx = pt.x+240, by = 180-pt.y, dx = (j ? -1 : 1)*(2.5+branchRng()*4.4);
+      ductBranch([[bx,by,pt.z,thickness*0.62],[bx+dx*0.46,by+h*0.08,6.85,0.49],
+        [bx+dx,by+h*0.24,6.38,0.28],[bx+dx+0.6,by+h*0.31,5.82,0.03]],side);
+    }
+    u += 0.041+branchRng()*0.034;
+  }
+}
+const mucosa = tissue(0xb6574e,82,0.043);
+ellipsoid(section,duct,point(127.6,228.35,29.65),2.22,2.55,1.8);
+ellipsoid(section,fluid,point(126.7,228.6,30.34),1.83,1.74,1.38);
+ellipsoid(section,mucosa,point(126.08,229.15,31.26),1.17,1.19,0.68);
+const path = Array.from({length:150},(_,i)=>{
+  const p = conduit.surface(1-i/149,PI/2);
+  p.z += 0.38;
+  return p;
+});
+const stream = new THREE.CatmullRomCurve3([
+  ...path, point(125,229.8,32.35),point(124,234,32),point(126,241,31.85),point(130,249,32)
+]);
+stream.arcLengthDivisions = 520;
+const pulses = Array.from({length:29},()=>ellipsoid(section,glint,new V(),0.86));
+const sideFlow = tributaries.map(()=>ellipsoid(section,glint,new V(),0.56));
+
+// Radial sections of acinar cells. Each narrow apex faces the shared lumen.
+const cytoplasm = tissue(0xf6af99,88,0.036,0.33);
+const nucleus = tissue(0x865172,122,0.047,0.29);
+const nucleolus = tissue(0x592849,94,0.032);
+const granule = tissue(0xffbd57,133,0.056);
+const septum = tissue(0xf3b5a2,98,0.037);
+const lumen = tissue(0x93392f,72,0.03);
+const acinus = group(micro);
+
+// Recess the center under the apical ends so released particles descend
+// into a dark opening instead of vanishing against a flat disk.
+const well = new THREE.RingGeometry(0,100,96,60);
+const wellColor = [];
+for (let i=0; i<well.attributes.position.count; i++) {
+  const p = new V().fromBufferAttribute(well.attributes.position,i);
+  const r = p.length(), a = Math.atan2(p.y,p.x);
+  const lip = smoothstep(0,20,r);
+  const fold = sin(22*a+0.24*r)*smoothstep(7,16,r);
+  well.attributes.position.setZ(i,-27+32*lip+fold*0.65);
+  const tone = 0.17+0.92*lip+0.18*fold;
+  wellColor.push(tone,tone*0.88,tone*0.78);
+}
+well.setAttribute("color",new THREE.Float32BufferAttribute(wellColor,3));
+well.computeVertexNormals();
+mesh(acinus,well,lumen,false);
+const release = [], cells = [];
+for (let i=0; i<11; i++) {
+  const cell = group(acinus);
+  cell.rotation.z = TAU*i/11+0.023*sin(2.87*i);
+  const radius = 94 + 7*sin(i*2.5), r = 15 + rng()*3;
+  const edgeY = 180 + sin(i*13.6)*4;
+  const tissueCell = sweep(cell,cytoplasm,[
+    [240+r,180,4,0],[245+r,180,6,7,10],[275,181,5,11,14],
+    [292,182,2,17,17],[312,edgeY,0,23,19],[240+radius,edgeY,-2,23,18],
+    [252+radius,edgeY,-5,14,11],[257+radius,edgeY,-6,0]
+  ],{upright:true,steps:70,sides:52,grain:0.17,sculpt(p,d,u,a,tint,n) {
+    p.addScaledVector(d,n*0.05+0.022*sin(4*a+19*u+i));
+    tint.r *= 1-0.32*u+0.044*sin(i*3.6);
+    tint.b *= 0.71 + u*0.65;
+    tint.multiplyScalar((0.45+0.55*abs(sin(a)))*(1+0.22*Math.exp(-(((u-0.12)/0.047)**2))));
+  }});
+  cells.push({cell, marker:tissueCell.surface(0.46,1.45)});
+  const base = 70+rng()*8;
+  const oval = ellipsoid(cell,nucleus,new V(base,180-edgeY,14),12.3+rng()*2,11.7,8.9);
+  oval.rotation.z = 0.47*sin(i*4);
+  ellipsoid(cell,nucleolus,new V(base-2,183-edgeY,21.4),4.3,3.5,2.16);
+  for (let j=0; j<5; j++) {
+    const a = j*1.23+0.83*i, dist = 5.5+rng()*2.7;
+    ellipsoid(cell,nucleolus,new V(base+dist*cos(a),180-edgeY+dist*sin(a),20.87),0.68+rng()*0.99);
+  }
+  // Short curved cisternae sweep around the basal nucleus.
+  for (let j=0; j<4; j++) {
+    const x = base+14+j*2.58, h = 10+3*sin(i+0.67*j);
+    vessel(cell,septum,[[x+234,edgeY-h,12.5,0.12],[x+239,edgeY-h*0.46,16.6,0.82],
+      [x+240,edgeY,17-0.29*j,0.76],[x+238,edgeY+h*0.63,15.7,0.62],[x+233,edgeY+h,12.6,0.09]]);
+  }
+  // Seed the actual curved apical surface, leaving space between granules.
+  const occupied = [];
+  for (let attempt=0; attempt<90 && occupied.length<15; attempt++) {
+    const pos = tissueCell.surface(0.124+rng()*0.27,0.74+rng()*1.68);
+    const size = 1.45+1.54*rng();
+    if (occupied.some(b=>b.pos.distanceTo(pos)<b.size+size+0.32)) continue;
+    occupied.push({pos,size});
+    ellipsoid(cell,granule,pos,size,size,0.88*size);
+  }
+  for (let j=0; j<3; j++) {
+    release.push({obj:ellipsoid(cell,glint,new V(),1.34), phase:rng(), y:rng()*8-4});
+  }
+}
+// Lower contrast behind the section. Capillaries turn back into the tissue
+// at both ends of each arc so their open ends stay buried during the orbit.
+const farCell = tissue(0xba736a,56,0.017,0.17);
+const farNucleus = tissue(0x704463,57,0.023,0.18);
+ellipsoid(micro,mucosa,new V(0,0,-135),520,520,60);
+for (let i=0; i<7; i++) {
+  const neighbor = group(micro);
+  const a = TAU*i/7;
+  neighbor.position.set(183*cos(a),183*sin(a),-57-12*sin(3*a));
+  neighbor.rotation.set(0.25*cos(a),0.37*sin(a),a);
+  ellipsoid(neighbor,lumen,new V(),87,87,28);
+  for (let j=0;j<10;j++) {
+    const b = TAU*j/10+0.04*sin(i+j);
+    const petal = ellipsoid(neighbor,farCell,new V(58*cos(b),58*sin(b),12),43,23,24);
+    petal.rotation.z = b;
+    ellipsoid(neighbor,farNucleus,new V(69*cos(b),69*sin(b),33),12,11,7);
+  }
+  const arc = Array.from({length:16},(_,k) => {
+    const buried = smoothstep(5,7.5,abs(k-7.5));
+    const angle = a-0.52+k*0.07, r = 111+sin(k*1.6+i)*4-33*buried;
+    return [240+r*cos(angle),180-r*sin(angle),-16+8*sin(k*0.46+i)-6*buried,2.45+0.59*sin(k)];
+  });
+  vessel(micro,i%3===1 ? venous : arterial,arc);
+}
+function animate(t) {
+  const breath = sin(t*TAU/4.8);
+  abdomen.position.y = 1.75*breath;
+  abdomen.rotation.x = 0.013*sin(t*TAU/4.8-0.4);
+  const lift = smoothstep(2.75,5.75,t)*(1-smoothstep(21.6,24,t));
+  liver.position.y = 34*lift+1.4*breath;
+  micro.visible = t>=8.5 && t<13.5;
+  abdomen.visible = !micro.visible;
+  section.visible = t>=13.5 && t<21.5;
+  intact.visible = !section.visible;
+  for (const item of stomach.children) item.morphTargetInfluences[0] = lift;
+  if (section.visible) upper.body.morphTargetInfluences[0] = 0;
+  upper.body.morphTargetInfluences[1] = Number(section.visible);
+  if (micro.visible) {
+    acinus.rotation.z = 0.56+0.045*(t-8.5);
+    acinus.scale.setScalar(1+0.011*sin(t*3.2));
+    for (const {obj,phase,y} of release) {
+      const f = (phase+t*0.67+0.033*sin(6*t))%1;
+      obj.position.set(22-20*f, y*(1-f)+2*sin(f*PI), 17-36*f*f);
+      obj.scale.setScalar(1.53*smoothstep(0,0.18,f)*smoothstep(1,0.61,f));
+    }
+  }
+  if (section.visible) {
+    pulses.forEach((obj,i) => {
+      const f = ((i+0.18*sin(7.6*i))/pulses.length + t*0.179 + 0.009*sin(4.2*t))%1;
+      obj.position.copy(stream.getPointAt(f));
+      obj.position.y += sin(i*7.8+t*3)*0.27;
+      obj.quaternion.setFromUnitVectors(new V(1,0,0),stream.getTangentAt(f));
+      const r = smoothstep(0,0.065,f)*smoothstep(1,0.953,f)*(0.75+0.16*sin(18*i));
+      obj.scale.set(r*(1.75+0.29*sin(13*i)),r,r*0.84);
+    });
+    sideFlow.forEach((obj,i) => {
+      const f = (t*0.84+i*0.387)%1;
+      obj.position.copy(tributaries[i].getPointAt(1-f));
+      obj.position.z += 0.76;
+      obj.scale.setScalar(0.54*sin(PI*f));
+    });
+  }
+}
+
+// Fit a horizontal span at the subject's depth. Portrait shots get their own
+// targets, lens distances and roll instead of cropping the landscape buffer.
+function direct(t) {
+  const portrait = st.isPortrait;
+  const shot = chapters.findIndex(c => t < c.end);
+  const index = shot < 0 ? chapters.length-1 : shot;
+  const c = chapters[index], f = (t-c.start)/(c.end-c.start);
+  const k = lerp(f,smoothstep(0,1,f),0.52);
+  const arc = sin(PI*k);
+  let x,y,z,span,yaw,pitch,roll=0;
+  switch (index) {
+    case 0:
+      x = lerp(portrait ? 232 : 239,224,k)+5*arc;
+      y = lerp(180,194,k)-4*arc;
+      z = 15;
+      span = portrait ? lerp(302,249,k) : lerp(501,380,k)+22*arc;
+      yaw = lerp(-0.068,0.155,k);
+      pitch = lerp(0.028,-0.081,k)+0.04*arc;
+      roll = portrait ? lerp(-0.15,-0.24,k) : 0.012*arc;
+      break;
+    case 1:
+      x = lerp(portrait ? 224 : 232,260,k)-7*arc;
+      y = lerp(202,188,k)+1.2*arc;
+      z = 17;
+      span = portrait ? lerp(237,95,k)+11*arc : lerp(288,103,k)+21*arc;
+      yaw = lerp(-0.29,0.23,k);
+      pitch = lerp(-0.15,0.15,k);
+      roll = portrait ? lerp(-0.31,-0.63,k) : lerp(0.024,0.079,k);
+      break;
+    case 2:
+      x = lerp(227,242,k)+5*arc;
+      y = lerp(184,180,k)-4*arc;
+      z = 12;
+      span = portrait ? lerp(277,145,k) : lerp(440,183,k);
+      yaw = lerp(-0.25,0.22,k);
+      pitch = lerp(0.23,-0.1,k)-0.084*arc;
+      roll = 0.09*k-0.034*arc;
+      break;
+    case 3:
+      x = lerp(233,187,k)+5*arc;
+      y = lerp(202,209,k)-3*arc;
+      z = 9;
+      span = portrait ? lerp(193,135,k) : lerp(277,193,k);
+      yaw = lerp(0.22,-0.16,k);
+      pitch = lerp(0.14,-0.12,k)-0.043*arc;
+      roll = portrait ? lerp(-0.78,-0.54,k) : lerp(-0.065,0.024,k);
+      break;
+    case 4:
+      x = lerp(157,137,k);
+      y = lerp(222,229,k);
+      z = 25;
+      span = portrait ? lerp(116,74,k) : lerp(156,103,k);
+      yaw = lerp(-0.18,0.23,k);
+      pitch = lerp(-0.17,0.087,k);
+      roll = portrait ? lerp(-0.37,-0.11,k) : lerp(0.037,0.082,k);
+      break;
+    default:
+      x = lerp(203,portrait ? 232 : 239,k);
+      y = lerp(208,180,k);
+      z = 15;
+      span = portrait ? lerp(209,302,k) : lerp(306,501,k);
+      yaw = lerp(0.178,-0.068,k);
+      pitch = lerp(-0.11,0.028,k);
+      roll = portrait ? lerp(-0.36,-0.15,k) : -0.039*(1-k);
+  }
+  const target = point(x,y,z);
+  const distance = span / (2*camera.aspect*Math.tan(camera.fov*PI/360));
+  camera.position.set(sin(yaw)*cos(pitch),sin(pitch),cos(yaw)*cos(pitch))
+    .multiplyScalar(distance).add(target);
+  camera.lookAt(target);
+  camera.rotateZ(roll);
+  camera.updateMatrixWorld();
+}
+
+function identify(t,label,at,from,to,right=false) {
+  if (t<from || t>=to) return;
+  const alpha = smoothstep(from,from+0.32,t)*smoothstep(to,to-0.24,t);
+  const {ctx,W,H,safe,isPortrait} = st;
+  const p = at.project(camera);
+  const tx = (1+p.x)*W/2, ty = (1-p.y)*H/2;
+  const x = isPortrait ? W/2 : right ? safe.right-12 : safe.left+12;
+  const y = isPortrait ? safe.top+108 : safe.bottom-48;
+  const size = isPortrait ? 64 : 54;
+  const align = isPortrait ? "center" : right ? "right" : "left";
+  const maxWidth = isPortrait ? safe.w-36 : safe.w*0.36;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  const mid = x+(isPortrait ? 0 : right ? -148 : 148);
+  const wash = ctx.createRadialGradient(mid,y,0,mid,y,isPortrait ? 545 : 495);
+  wash.addColorStop(0,"rgba(27,20,31,0.57)");
+  wash.addColorStop(0.54,"rgba(29,21,32,0.24)");
+  wash.addColorStop(1,"rgba(24,23,36,0)");
+  ctx.fillStyle = wash;
+  ctx.fillRect(0,0,W,H);
+  ctx.restore();
+  const {width} = st.drawText(label,x,y,{
+    size, align, maxWidth, alpha, role:"anatomy", family:"Arial, Helvetica, sans-serif",
+    weight:700, baseline:"middle", color:"#ffffff", shadowBlur:7,
+    shadowColor:"rgba(12,12,21,0.92)", strokeColor:"rgba(27,14,20,0.52)",strokeWidth:2.2,
+  });
+  const startX = isPortrait ? x : x+(right ? -1 : 1)*width*0.62;
+  const startY = isPortrait ? y+size*0.8 : y-size*0.78;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.lineJoin = ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(startX,startY);
+  ctx.lineTo(startX,startY+(isPortrait ? 76 : -60));
+  ctx.lineTo(tx,ty);
+  ctx.strokeStyle = "rgba(39,19,23,0.64)";
+  ctx.lineWidth = 5.3;
+  ctx.stroke();
+  ctx.strokeStyle = "#fff";
+  ctx.lineWidth = 2.7;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(tx,ty,7,0,TAU);
+  ctx.fillStyle = "#fff";
+  ctx.fill();
+  ctx.strokeStyle = "rgba(48,21,20,0.73)";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.restore();
+}
+st.start(t => {
+  const {ctx,W,H} = st;
+  animate(t);
+  direct(t);
+  const bg = ctx.createRadialGradient(W*0.39,H*0.34,0,W*0.42,H*0.28,Math.hypot(W,H)*0.71);
+  bg.addColorStop(0,"#f1faff");
+  bg.addColorStop(0.46,"#cce6f8");
+  bg.addColorStop(1,"#8db6df");
+  ctx.fillStyle = bg;
+  ctx.fillRect(0,0,W,H);
+  renderer.render(scene,camera);
+  ctx.drawImage(renderer.domElement,0,0,W,H);
+  const head = abdomen.localToWorld(pancreasSkin.surface(0.303,1.89));
+  const focus = cells[st.isPortrait ? 3 : 5];
+  identify(t,"Pancreas",head,1.45,4.5);
+  identify(t,"Lobules",abdomen.localToWorld(pancreasSkin.surface(0.645,1.77)),4.6,8.28,true);
+  identify(t,"Acinar cells",focus.cell.localToWorld(focus.marker.clone()),8.55,11.05);
+  identify(t,"Lumen",acinus.localToWorld(new V(0,0,-3)),11.05,13.48,true);
+  identify(t,"Pancreatic duct",abdomen.localToWorld(conduit.surface(0.64,st.isPortrait ? 0.68 : PI-0.68)),13.53,18.43);
+  identify(t,"Duodenum",abdomen.localToWorld(st.isPortrait ? point(128,217,29) : point(129,239,30)),18.51,21.49,true);
+  identify(t,"Pancreas",head,21.53,23.83);
+});
+</script>
+</body>
+</html>

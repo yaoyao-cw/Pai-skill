@@ -1,0 +1,53 @@
+{
+  "id": "algorithm-manim-canvas",
+  "station": "03-ai-tech",
+  "stationTitleEn": "AI Workflows & Tech Reviews",
+  "stationTitleZh": "AI 工作流与科技横评",
+  "order": 27,
+  "titleEn": "Animated Algorithm Visualizer",
+  "titleZh": "算法路径可视化画布",
+  "taglineEn": "Watch two search fronts cross a river of violet ink and trace the same shortest path.",
+  "taglineZh": "两道搜索波穿过紫色河谷，沿不同的探索轨迹找到同一条最短路径。",
+  "palette": [
+    "#100D25",
+    "#361080",
+    "#7B32E3",
+    "#D9C6FF",
+    "#A7C5FF",
+    "#FFF568",
+    "#FFFBFF"
+  ],
+  "bgm": "minimal_pad",
+  "demoTitleEn": "Dijkstra vs A*: Watching Search Waves Collide",
+  "demoTitleZh": "Dijkstra 与 A*：看两道搜索波相遇",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "ExplainerStage Canvas 2D",
+    "Three.js vectors and splines",
+    "Dijkstra and A* search traces",
+    "Marching squares contours"
+  ],
+  "bestForEn": [
+    "Shortest paths and route planning",
+    "Visual comparisons of search algorithms",
+    "Graph theory and optimization lessons"
+  ],
+  "bestForZh": [
+    "最短路径与路线规划",
+    "搜索算法的可视化对比",
+    "图论与优化问题教学"
+  ],
+  "benchmarkChannel": {
+    "name": "Reducible",
+    "handle": "@Reducible",
+    "url": "https://www.youtube.com/@Reducible",
+    "subscribers": 338000,
+    "subscribersDisplay": "338K",
+    "referenceVideo": "https://www.youtube.com/watch?v=EFUYNoFRHQI",
+    "referenceTitle": "How PNG Works: Compromising Speed for Quality"
+  }
+}

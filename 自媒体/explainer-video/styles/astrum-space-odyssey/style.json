@@ -1,0 +1,54 @@
+{
+  "id": "astrum-space-odyssey",
+  "station": "06-science-3d",
+  "stationTitleEn": "How Things Work & 3D Cutaways",
+  "stationTitleZh": "万物原理与三维视觉奇观",
+  "order": 96,
+  "titleEn": "Deep Space Planetary Flyby",
+  "titleZh": "深空行星渲染与航天科普",
+  "taglineEn": "Follow Voyager 1 past the cloud belts of Jupiter and the rings of Saturn into interstellar space.",
+  "taglineZh": "跟随旅行者一号掠过木星云带与土星环，飞入星际空间。",
+  "palette": [
+    "#04060A",
+    "#141C35",
+    "#404A57",
+    "#828377",
+    "#D5EEFD",
+    "#563A3C",
+    "#F5FCFD"
+  ],
+  "bgm": "docu_drone",
+  "bestForEn": [
+    "Planetary flybys",
+    "Spacecraft anatomy",
+    "Deep-space documentaries"
+  ],
+  "bestForZh": [
+    "行星飞掠",
+    "航天器结构解说",
+    "深空纪录片"
+  ],
+  "demoTitleEn": "Voyager 1 · Into Interstellar Space",
+  "demoTitleZh": "旅行者一号 · 飞入星际空间",
+  "duration": 24,
+  "fps": 30,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js",
+    "GLSL",
+    "Procedural atmospheres",
+    "Perspective camera"
+  ],
+  "benchmarkChannel": {
+    "name": "Astrum",
+    "handle": "@astrumspace",
+    "url": "https://www.youtube.com/@astrumspace",
+    "subscribers": null,
+    "subscribersDisplay": "",
+    "referenceVideo": "https://www.youtube.com/watch?v=NiVGpee8M7s",
+    "referenceTitle": "What Voyager 1 Found Beyond the Edge of Our Solar System"
+  }
+}

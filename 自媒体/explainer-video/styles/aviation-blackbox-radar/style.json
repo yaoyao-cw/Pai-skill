@@ -1,0 +1,80 @@
+{
+  "id": "aviation-blackbox-radar",
+  "station": "04-documentary",
+  "stationTitleEn": "Investigations, Scams & True Crime",
+  "stationTitleZh": "起底调查、塌房与真实悬案",
+  "order": 45,
+  "titleEn": "Flight Radar & Black-Box Timeline",
+  "titleZh": "航班雷达与黑匣子复盘",
+  "taglineEn": "Radar loses Flight 721. The recorders capture another 36 seconds.",
+  "taglineZh": "721 航班从雷达上消失后，黑匣子又记录了 36 秒。",
+  "palette": [
+    "#15376E",
+    "#91C0EA",
+    "#FF3436",
+    "#FFFCF2",
+    "#061823",
+    "#65F3BA",
+    "#FFB655"
+  ],
+  "bgm": "docu_drone",
+  "bestForEn": [
+    "Flight data reconstruction",
+    "ATC track visualizations",
+    "Recorder chronology"
+  ],
+  "bestForZh": [
+    "飞行数据重建",
+    "空管航迹可视化",
+    "记录器时序复盘"
+  ],
+  "demoTitleEn": "After the last return",
+  "demoTitleZh": "最后一次回波之后",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Four-engine jet with lofted airfoils and shadowed nacelles",
+    "Banked horizon and procedural cloud deck",
+    "ATC sweep with a frozen last fix",
+    "Synchronized FDR profiles and simulated CVR waveform"
+  ],
+  "fps": 30,
+  "benchmarkChannel": {
+    "name": "Mini Air Crash Investigation",
+    "handle": "@MiniAirCrashInvestigation",
+    "url": "https://www.youtube.com/@MiniAirCrashInvestigation",
+    "subscribers": 238000,
+    "subscribersDisplay": "238K",
+    "referenceVideo": "https://www.youtube.com/@MiniAirCrashInvestigation",
+    "referenceTitle": "Mini Air Crash Investigation"
+  },
+  "darkHorses": [
+    {
+      "name": "Mini Air Crash Investigation",
+      "handle": "@MiniAirCrashInvestigation",
+      "subscribers": 238000,
+      "subscriber_source": "yt-dlp channel_follower_count",
+      "recent_hit_title": "He Flew A Passenger Jet Like A Fighter Jet | El Al 219",
+      "recent_hit_url": "https://www.youtube.com/watch?v=1DSkPJoYVfc",
+      "views": 217717,
+      "why_code_can_replicate": "Animated flight paths, cockpit/ATC timeline narration, diagram overlays—no pilot host required.",
+      "faceless": true,
+      "checked_at": "2026-12-12T12:55:00+08:00"
+    },
+    {
+      "name": "News Direct",
+      "handle": "@NextAnimationNews",
+      "subscribers": 382000,
+      "subscriber_source": "yt-dlp channel_follower_count",
+      "recent_hit_title": "Malaysia Airlines MH17 black boxes show crash caused by rocket shrapnel",
+      "recent_hit_url": "https://www.youtube.com/watch?v=YWEFf-QRGIY",
+      "views": 2710148,
+      "why_code_can_replicate": "News-animation reconstructions of aviation incidents; procedural 3D/2.5D assets map to Three.js scenes.",
+      "faceless": true,
+      "checked_at": "2026-12-12T12:55:00+08:00"
+    }
+  ]
+}

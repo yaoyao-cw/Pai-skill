@@ -1,0 +1,55 @@
+{
+  "id": "oversimplified-history-stage",
+  "station": "05-finance-maps",
+  "stationTitleEn": "Business, Money & Global Maps",
+  "stationTitleZh": "商业拆解、财富逻辑与全球地图",
+  "titleEn": "Comic Character & Map History",
+  "titleZh": "Q版卡通趣味历史地图",
+  "taglineEn": "Two armies cross Europe for one carrot. A horse settles the dispute.",
+  "taglineZh": "两军为最后一根胡萝卜远征，战马一口定胜负。",
+  "demoTitleEn": "The War of the Last Carrot",
+  "demoTitleZh": "最后一根胡萝卜之战",
+  "duration": 24,
+  "fps": 30,
+  "bgm": "editorial_pulse",
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "palette": [
+    "#FAF0E7",
+    "#393536",
+    "#538B34",
+    "#5DAA2A",
+    "#646043",
+    "#3B51B7",
+    "#C31136",
+    "#BC682A"
+  ],
+  "bestForEn": [
+    "History spoofs",
+    "Animated campaign maps",
+    "Rivalry explainers"
+  ],
+  "bestForZh": [
+    "历史喜剧",
+    "战局地图动画",
+    "阵营对抗解说"
+  ],
+  "tech": [
+    "Canvas 2D",
+    "Articulated cutouts",
+    "Curved front arrows",
+    "Reaction zooms"
+  ],
+  "benchmarkChannel": {
+    "name": "OverSimplified",
+    "handle": "@OverSimplified",
+    "url": "https://www.youtube.com/@OverSimplified",
+    "subscribers": 9710000,
+    "subscribersDisplay": "9.71M",
+    "referenceVideo": "https://www.youtube.com/watch?v=mY3SEMTROas",
+    "referenceTitle": "The Napoleonic Wars - OverSimplified (Part 2)"
+  },
+  "order": 84
+}

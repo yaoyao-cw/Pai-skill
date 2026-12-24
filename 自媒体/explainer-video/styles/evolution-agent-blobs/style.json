@@ -1,0 +1,52 @@
+{
+  "id": "evolution-agent-blobs",
+  "station": "06-science-3d",
+  "stationTitleEn": "How Things Work & 3D Cutaways",
+  "stationTitleZh": "万物原理与三维视觉奇观",
+  "order": 99,
+  "titleEn": "Evolutionary Blob Agents",
+  "titleZh": "进化智能体斑点模拟",
+  "taglineEn": "Watch two blobs fight over lunch, then follow the cost of that fight across fifty generations.",
+  "taglineZh": "从两只小斑点争抢午餐开始，看一次争斗的代价如何改变五十代种群。",
+  "palette": [
+    "#1B1C1E",
+    "#F6F3EB",
+    "#F4EC66",
+    "#4799BF",
+    "#EF705B",
+    "#FFBD29"
+  ],
+  "bgm": "bento_warm",
+  "demoTitleEn": "Day 1 to Generation 50: How Cooperation Emerges",
+  "demoTitleZh": "从第一天到第五十代：合作是如何出现的？",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js instanced lathed characters",
+    "Seeded hawk–dove selection model",
+    "Pairwise contact resolution and food trajectories",
+    "Shape-preserving cubic population curves"
+  ],
+  "bestForEn": [
+    "Evolutionary game theory",
+    "Agent-based simulations",
+    "Emergent cooperation"
+  ],
+  "bestForZh": [
+    "演化博弈论",
+    "多智能体模拟",
+    "合作行为的涌现"
+  ],
+  "benchmarkChannel": {
+    "name": "Primer",
+    "handle": "@PrimerBlobs",
+    "url": "https://www.youtube.com/@PrimerBlobs",
+    "subscribers": 1940000,
+    "subscribersDisplay": "1.94M",
+    "referenceVideo": "https://www.youtube.com/watch?v=tCoEYFbDVoI",
+    "referenceTitle": "Simulating the Evolution of Rock, Paper, Scissors"
+  }
+}

@@ -1,0 +1,69 @@
+{
+  "id": "dopamine-brain-spike",
+  "order": 90,
+  "station": "06-science-3d",
+  "stationTitleEn": "How Things Work & 3D Cutaways",
+  "stationTitleZh": "万物原理与三维视觉奇观",
+  "titleEn": "Neural Pathway Medical Diagram",
+  "titleZh": "神经通路医学图解",
+  "taglineEn": "Follow dopamine across a synapse, then compare a sharp spike with a gradual rise.",
+  "taglineZh": "跟随多巴胺穿过突触间隙，再对照尖峰与缓升两条示意曲线。",
+  "palette": [
+    "#000000",
+    "#081478",
+    "#244BFF",
+    "#FFF576",
+    "#48C474",
+    "#FFA36D",
+    "#81E6CA",
+    "#FFFFFF"
+  ],
+  "bgm": "editorial_pulse",
+  "bestForEn": [
+    "Reward-system explainers",
+    "Habit psychology essays",
+    "Qualitative signal comparisons"
+  ],
+  "bestForZh": [
+    "奖赏机制科普",
+    "习惯心理学随笔",
+    "定性信号对比"
+  ],
+  "demoTitleEn": "Dopamine Reward Pathway",
+  "demoTitleZh": "多巴胺奖赏通路",
+  "tech": [
+    "Three.js perspective projection",
+    "Translucent synaptic cutaway",
+    "Depth-sorted vesicles and membrane proteins",
+    "Animated response curves"
+  ],
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "fps": 30,
+  "benchmarkChannel": {
+    "name": "Alila Medical Media",
+    "handle": "@Alilamedicalmedia",
+    "url": "https://www.youtube.com/@Alilamedicalmedia",
+    "subscribers": 1600000,
+    "subscribersDisplay": "1.6M",
+    "referenceVideo": "https://www.youtube.com/watch?v=6J73tzP2zFg",
+    "referenceTitle": "Neuroscience Basics: Dopamine Reward Pathway, Animation."
+  },
+  "darkHorses": [
+    {
+      "name": "Neuroscientifically Challenged",
+      "handle": "@neurochallenged",
+      "subscribers": 720000,
+      "subscriberSource": "yt-dlp channel/videos or ytsearch metadata",
+      "recentHitTitle": "2-Minute Neuroscience: Dopamine",
+      "recentHitUrl": "https://www.youtube.com/watch?v=Wa8_nLwQIpg",
+      "views": 1544775,
+      "whyCodeCanReplicate": "Short diagrammatic neuroscience cards—paths, labels, and simple motion are Canvas-native",
+      "faceless": true,
+      "checkedAt": "2026-12-12T14:30:00+08:00"
+    }
+  ]
+}
