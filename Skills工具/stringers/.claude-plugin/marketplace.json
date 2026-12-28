@@ -1,0 +1,15 @@
+{
+  "name": "stringers",
+  "description": "Free open-source AI Skill & MCP for indie mobile app builders: 300+ real iOS UI styles (DESIGN.md), 100 on-device 60fps SwiftUI & Expo motions, 166+ real-device onboarding & paywall flows (FLOW.md), 814 winning app promo video ads & 26 creative plays, 1,000 top-earning iOS storefronts & ASO teardowns (22 patterns), 520K+ app market intelligence MCP, and an offline App Store preflight scanner.",
+  "owner": {
+    "name": "komako-workshop"
+  },
+  "plugins": [
+    {
+      "name": "stringer",
+      "source": "./",
+      "version": "0.17.0",
+      "description": "All-in-one free AI Skill & MCP for indie mobile app builders: 300+ real iOS UI styles (DESIGN.md), 100 on-device 60fps SwiftUI & Expo motions, 166+ real-device onboarding & paywall flows (FLOW.md), 814 winning app promo video ads & 26 creative plays, 1,000 top-earning iOS storefronts & ASO teardowns (22 conversion patterns), 520K+ App Store & Google Play revenue/review/ad intelligence MCP, and stringer-preflight offline App Store rejection scanner & PreToolUse hook."
+    }
+  ]
+}

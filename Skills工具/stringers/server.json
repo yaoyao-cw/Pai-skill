@@ -1,0 +1,22 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.komako-workshop/stringers",
+  "title": "什么值得做 Stringers",
+  "description": "App intelligence MCP for indie devs & small teams: 400+ app niches, 300+ early-bird apps, 520k apps with 12M+ real reviews, multi-country charts, live Meta/Apple ads & on-demand deep app teardowns",
+  "version": "0.11.0",
+  "repository": { "url": "https://github.com/komako-workshop/stringers", "source": "github" },
+  "websiteUrl": "https://stringers.io",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://stringers.io/mcp/{token}",
+      "variables": {
+        "token": {
+          "description": "Your personal token: 27 characters starting with wt_. Sign in at https://stringers.io/en/start.html (Chinese: https://stringers.io/start.html) and copy your full MCP address; the token is the last path segment. Connecting with the literal {token} placeholder returns 403.",
+          "isRequired": true,
+          "isSecret": true
+        }
+      }
+    }
+  ]
+}

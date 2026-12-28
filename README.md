@@ -56,6 +56,7 @@ PAI 的 agent skill 仓库。按领域分目录存放可被 Grok / Claude / 其�
 Skills工具/
   luban/                          鲁班：打磨可传播的 Skill 资产（LearnPrompt）
   kitter/                         Kitter CLI skill 库管理（what1f）
+  stringers/                      独立开发全流程 skill：设计/动效/付费墙/ASO/预检/广告 + 市场 MCP（komako-workshop，MIT）
   haiming-app-monetization/       App 商业化：onboarding / 付费墙 / 套餐评估（HammingDev）
   browser-capture/                浏览器 CDP + Hook 抓包与逆向 skill / CLI（duwqijlk，MIT；能力为上游自称，未作运行验证）
 ```
@@ -99,6 +100,7 @@ cp -R 自媒体/maitian-publish ~/.grok/skills/maitian-publish
 cp -R 自媒体/live-panel-skill ~/.grok/skills/live-panel-skill
 cp -R Skills工具/luban ~/.grok/skills/luban
 cp -R Skills工具/kitter ~/.grok/skills/kitter
+cp -R Skills工具/stringers/skills/stringers ~/.grok/skills/stringers
 cp -R Skills工具/haiming-app-monetization ~/.grok/skills/haiming-app-monetization
 cp -R 自媒体/native-subtitle-quote-image ~/.grok/skills/native-subtitle-quote-image
 cp -R Skills工具/browser-capture ~/.grok/skills/browser-capture
