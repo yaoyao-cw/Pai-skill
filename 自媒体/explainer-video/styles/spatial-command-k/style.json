@@ -1,0 +1,42 @@
+{
+  "id": "spatial-command-k",
+  "station": "01-product-launch",
+  "stationTitleEn": "Product & App Showcases",
+  "stationTitleZh": "产品揭幕与独立开发",
+  "order": 4,
+  "titleEn": "Command-K Spotlight",
+  "titleZh": "快捷命令流光面板",
+  "taglineEn": "Aurora mesh-gradient shader behind a frosted spotlight bar, keystroke search, and edge deployment pulse.",
+  "taglineZh": "极光流体制图着色器衬底，聚焦毛玻璃搜索栏实时输入与全球节点响应。",
+  "palette": [
+    "#F2EFE9",
+    "#DDD7CC",
+    "#18181B",
+    "#D97706",
+    "#2563EB"
+  ],
+  "bgm": "cyber_grid",
+  "bestForEn": [
+    "Developer productivity & AI CLI/IDE tools",
+    "Cloud edge, serverless & API platform launches",
+    "Linear / Raycast style SaaS feature drops"
+  ],
+  "bestForZh": [
+    "开发者效率工具与 AI 快捷指令产品",
+    "云原生边缘计算与 API 平台首发片",
+    "Linear / Raycast 风格 SaaS 功能更新大片"
+  ],
+  "demoTitleEn": "Ship Global Infrastructure From One ⌘K Bar",
+  "demoTitleZh": "一键 ⌘K 极速部署：空间极光毛玻璃官宣片",
+  "duration": 20,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Machined ceramic keycaps",
+    "Helical brass switches",
+    "Five optical paths",
+    "Three.js contact shadows"
+  ]
+}

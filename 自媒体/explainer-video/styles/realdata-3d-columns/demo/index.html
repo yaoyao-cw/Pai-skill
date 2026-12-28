@@ -1,0 +1,1489 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>World’s Tallest Statues</title>
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from "three";
+import { ExplainerStage } from "/core/runtime/stage.js";
+import { TAU, clamp, lerp, smoothstep, Easing, createRng, noise2D } from "/core/runtime/motion.js";
+import { createPhysicalWorld, PhysicalMaterials } from "/core/runtime/physical-world.js";
+
+const st = new ExplainerStage({
+  id: "realdata-3d-columns",
+  title: document.title,
+  duration: 24,
+  fps: 30,
+  bg: "#DDF9FA",
+  chapters: [
+    { start: 0, title: "Human scale" },
+    { start: 3.6, title: "Across the plaza" },
+    { start: 9.2, title: "The hundred-metre line" },
+    { start: 15.2, title: "Above the clouds" },
+    { start: 20.4, title: "Highest in the line" },
+  ],
+  events: [
+    { t: 0.54, sfx: "stamp" },
+    { t: 3.6, sfx: "whoosh" },
+    { t: 9.2, sfx: "riser" },
+    { t: 15.2, sfx: "whoosh" },
+    { t: 22.6, sfx: "chime" },
+  ],
+});
+st.meta.bgm = "editorial_pulse";
+st.minimalHud = new URLSearchParams(location.search).get("hud") !== "1";
+const ctx = st.ctx;
+const world = createPhysicalWorld("stratosphere-noon", { floor: false, shadowSpan: 22, exposure: 0.97 });
+const { scene, camera, renderer, sun, hemi, rim } = world;
+scene.environmentIntensity = 0.29;
+hemi.intensity = 0.73;
+rim.intensity = 1.93;
+sun.intensity = 3.82;
+scene.add(sun.target);
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const { sin, cos, PI, exp, abs } = Math;
+function group(parent, x = 0, y = 0, z = 0) {
+  const g = new THREE.Group();
+  parent.add(g);
+  g.position.set(x, y, z);
+  return g;
+}
+function mesh(g, geo, mat, x = 0, y = 0, z = 0) {
+  const m = new THREE.Mesh(geo, mat);
+  m.position.set(x, y, z);
+  m.castShadow = m.receiveShadow = true;
+  g.add(m);
+  return m;
+}
+const sphere = new THREE.SphereGeometry(1, 22, 14);
+const cube = new THREE.BoxGeometry();
+function solid(g, geo, m, x, y, z, w, h, d) {
+  const o = mesh(g, geo, m, x, y, z);
+  o.scale.set(w, h, d);
+  return o;
+}
+const oval = (g, m, ...p) => solid(g, sphere, m, ...p);
+const box = (g, m, ...p) => solid(g, cube, m, ...p);
+function drum(g, m, y, r, h, rt = r, n = 64) {
+  return mesh(g, new THREE.CylinderGeometry(rt, r, h, n), m, 0, y, 0);
+}
+function strand(g, m, r, points) {
+  const curve = new THREE.CatmullRomCurve3(points.map((p) => V(...p)));
+  return mesh(g, new THREE.TubeGeometry(curve, points.length * 4, r, 7, false), m);
+}
+// Cross-sections run from sole to crown. Vary both radii and the centre
+// of each ring so knees, waist and shoulders can shift under the drapery.
+function loft(g, m, rings, shape = null, sides = 48) {
+  const pos = [],
+    idx = [],
+    uv = [];
+  rings.forEach(([y, w, d, cx = 0, cz = 0], j) => {
+    for (let i = 0; i <= sides; i++) {
+      const a = (TAU * i) / sides,
+        x = w * sin(a),
+        z = d * cos(a);
+      const q = shape ? shape(x, y, z, a) : [x, y, z];
+      pos.push(q[0] + cx, q[1], q[2] + cz);
+      uv.push(i / sides, j / (rings.length - 1));
+      if (j && i) {
+        const k = j * (sides + 1) + i;
+        idx.push(k - sides - 2, k - sides - 1, k, k - sides - 2, k, k - 1);
+      }
+    }
+  });
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  const n = geo.attributes.normal;
+  for (let i = 0; i < n.count; i += sides + 1) {
+    const v = V()
+      .fromBufferAttribute(n, i)
+      .add(V().fromBufferAttribute(n, i + sides))
+      .normalize();
+    for (const k of [i, i + sides]) n.setXYZ(k, v.x, v.y, v.z);
+  }
+  return mesh(g, geo, m);
+}
+// Consolidate static carving, beads, architectural mouldings and road details by finish.
+function batch(root) {
+  const surfaces = new Map();
+  root.updateWorldMatrix(true, true);
+  const local = root.matrixWorld.clone().invert();
+  root.traverse((o) => {
+    if (!o.isMesh) return;
+    const geo = o.geometry.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(local, o.matrixWorld));
+    if (!surfaces.has(o.material)) surfaces.set(o.material, []);
+    surfaces.get(o.material).push(geo);
+  });
+  root.clear();
+  for (const [mat, parts] of surfaces) {
+    const geom = new THREE.BufferGeometry(),
+      indices = [];
+    for (const key of ["position", "normal", "uv"]) {
+      const count = parts.reduce((sum, p) => sum + p.attributes[key].array.length, 0);
+      const data = new Float32Array(count);
+      let offset = 0;
+      for (const part of parts) {
+        const a = part.attributes[key].array;
+        data.set(a, offset);
+        offset += a.length;
+      }
+      geom.setAttribute(key, new THREE.BufferAttribute(data, key === "uv" ? 2 : 3));
+    }
+    let base = 0;
+    for (const part of parts) {
+      for (const i of part.index.array) indices.push(base + i);
+      base += part.attributes.position.count;
+    }
+    geom.setIndex(indices);
+    mesh(root, geom, mat);
+  }
+}
+const stone = PhysicalMaterials.stone,
+  metal = PhysicalMaterials.brushedMetal;
+const pearl = stone("#c5c1bb"),
+  slate = stone("#89817d"),
+  marble = stone("#a5a9b3");
+const gold = metal("#c58a3e", 0.54, 0.51),
+  gilt = metal("#f4bb60", 0.61, 0.32);
+const bronze = metal("#514746", 0.42, 0.56),
+  patina = metal("#589880", 0.32, 0.63);
+const shade = stone("#282933"),
+  ivory = stone("#bcb8b1");
+
+// Bake a shallow cavity tint into the joined carving, in model coordinates.
+// The probe faces out from each vertex, so an overhanging fold, hair or
+// collar darkens the surface under it even when the camera changes sides.
+function finishCarving(root, weathering = 1) {
+  batch(root);
+  const pitch = 0.127, n = 56, layer = n * n;
+  const occupied = new Uint8Array(layer * 140);
+  const cell = (x, y, z) => Math.floor(x / pitch + 28) + n * Math.floor(z / pitch + 28) +
+    layer * Math.floor(y / pitch + 4);
+  for (const part of root.children) {
+    const pos = part.geometry.attributes.position.array;
+    for (let i = 0; i < pos.length; i += 3) occupied[cell(pos[i], pos[i + 1], pos[i + 2])] = 1;
+  }
+  for (const part of root.children) {
+    const { position, normal } = part.geometry.attributes;
+    const rgb = new Float32Array(position.count * 3);
+    for (let i = 0; i < position.count; i++) {
+      const x = position.getX(i), y = position.getY(i), z = position.getZ(i);
+      const nx = normal.getX(i), ny = normal.getY(i), nz = normal.getZ(i);
+      let occlusion = 0;
+      for (const r of [0.21, 0.36]) {
+        const k = cell(x + nx * r, y + ny * r, z + nz * r);
+        occlusion += 2 * occupied[k] + occupied[k + 1] + occupied[k - 1] +
+          occupied[k + n] + occupied[k - n] + occupied[k + layer] + occupied[k - layer];
+      }
+      const grain = noise2D(6 * x + 3 * z, y * 4, 59) + 0.67 * noise2D(21 * x, y * 28 + z * 15, 83);
+      const fade = 1 - weathering * (0.058 + 0.137 * grain) - 0.035 * occlusion - 0.2 * Math.max(0, -ny);
+      rgb[3 * i] = fade;
+      rgb[3 * i + 1] = fade * (1 + 0.027 * grain);
+      rgb[3 * i + 2] = fade * (1 + 0.045 * grain);
+    }
+    part.geometry.setAttribute("color", new THREE.BufferAttribute(rgb, 3));
+    part.material = part.material.clone();
+    part.material.vertexColors = true;
+  }
+}
+const beadGeo = new THREE.SphereGeometry(1, 9, 7);
+function bead(g, m, x, y, z, r) {
+  return solid(g, beadGeo, m, x, y, z, r, r, r);
+}
+function arc(g, m, y, r, t) {
+  const o = mesh(g, new THREE.TorusGeometry(r, t, 8, 64), m, 0, y, 0);
+  o.rotation.x = PI / 2;
+  return o;
+}
+
+// A continuous brow, orbit, cheek, muzzle and jaw surface under the fine relief.
+function head(parent, y, skin, hair, kind) {
+  const g = group(parent, 0, y, 0.055);
+  const buddha = ["laykyun", "ushiku", "amitabha"].includes(kind),
+    sage = kind === "sage",
+    human = kind === "human";
+  const strong = human || kind === "liberty" || sage;
+  const cheekWidth = strong ? 0.774 : kind === "guanyin" ? 0.74 : 0.855;
+  const rings = [];
+  for (let i = 0; i <= 52; i++) {
+    const a = PI * (i / 52 - 0.5),
+      h = sin(a),
+      r = cos(a);
+    const jaw = (1 - 0.11 * clamp(-h * 1.75)) * (strong ? 1 + 0.18 * exp(-(((h + 0.66) / 0.26) ** 2)) : 1);
+    rings.push([h, cheekWidth * r * jaw, 0.79 * r, 0, 0.24 * clamp(-h * 1.65)]);
+  }
+  const bump = (x, y, w, h) => exp((-x * x) / (w * w) - (y * y) / (h * h));
+  loft(
+    g,
+    skin,
+    rings,
+    (x, h, z) => {
+      const e = abs(x) - 0.298;
+      const relief =
+        (strong ? 0.164 : 0.102) * bump(e, h - 0.105, 0.23, 0.109) -
+        (strong ? 0.114 : 0.059) * bump(e, h + 0.024, 0.18, 0.11) +
+        0.099 * bump(e - 0.067, h + 0.236, 0.198, 0.183) +
+        0.17 * bump(x, h + 0.55, 0.386, 0.28) +
+        0.169 * bump(x, h + 0.799, 0.267, 0.134) +
+        0.15 * bump(x, h + 0.07, 0.103, 0.3) +
+        0.198 * bump(x, h + 0.312, 0.122, 0.119) +
+        0.041 * bump(abs(x) - 0.14, h + 0.346, 0.1, 0.065);
+      return [x, h, z + relief * smoothstep(0, 0.29, z)];
+    },
+    80,
+  );
+  for (const s of [-1, 1]) {
+    oval(g, skin, s * 0.711, -0.17, 0, 0.13, buddha ? 0.432 : 0.24, 0.152).rotation.z = -s * 0.14;
+    oval(g, hair, s * 0.735, -0.157, 0.083, 0.062, 0.15, 0.057);
+    oval(g, skin, s * 0.124, -0.328, 1.03, 0.087, 0.062, 0.083);
+    oval(g, shade, s * 0.112, -0.363, 1.088, 0.036, 0.016, 0.026);
+    const lid = [
+      [0.11, -0.04, 0.867],
+      [0.24, -0.08, 0.786],
+      [0.37, -0.067, 0.729],
+      [0.493, -0.021, 0.621],
+    ];
+    const mirrored = (pts) => pts.map(([x, h, z]) => [s * x, h, z]);
+    if (strong) {
+      oval(g, skin, s * 0.293, -0.047, 0.707, 0.181, 0.085, 0.076).rotation.y = s * 0.4;
+      oval(g, shade, s * 0.275, -0.048, 0.777, 0.043, 0.047, 0.018);
+      strand(g, skin, 0.028, mirrored([[0.113, -0.052, 0.842], [0.268, 0.004, 0.781], [0.474, -0.031, 0.653]]));
+    } else {
+      strand(g, shade, 0.014, mirrored(lid.map(([x, h, z]) => [x, h - 0.02, z + 0.036])));
+    }
+    strand(g, skin, 0.037, mirrored(lid));
+    strand(
+      g,
+      sage ? hair : skin,
+      strong ? 0.047 : 0.029,
+      mirrored([
+        [0.105, 0.094, 0.9],
+        [0.26, 0.171, 0.824],
+        [0.413, 0.172, 0.738],
+        [0.575, 0.109, 0.571],
+      ]),
+    );
+  }
+  const smile = buddha || kind === "guanyin" ? 0.043 : 0;
+  strand(g, skin, 0.044, [
+    [-0.231, -0.583 + smile, 0.944],
+    [-0.092, -0.53, 1.054],
+    [0, -0.543, 1.062],
+    [0.092, -0.53, 1.054],
+    [0.231, -0.583 + smile, 0.944],
+  ]);
+  oval(g, skin, 0, -0.619, 1.011, 0.177, 0.062, 0.079);
+  strand(g, shade, 0.012, [
+    [-0.217, -0.59 + smile, 0.975],
+    [-0.127, -0.575, 1.061],
+    [0, -0.581, 1.104],
+    [0.127, -0.575, 1.061],
+    [0.217, -0.59 + smile, 0.975],
+  ]);
+  if (human) {
+    g.rotation.y = -0.143;
+    return g;
+  }
+  oval(g, hair, 0, 0.44, -0.12, 0.81, 0.716, 0.871);
+  if (buddha) {
+    oval(g, hair, 0, 1.033, -0.09, 0.406, 0.385, 0.45);
+    const rows = kind === "ushiku" ? 10 : 8;
+    for (let j = 0; j < rows; j++) {
+      const a = 0.105 + j * 1.38 / rows,
+        count = Math.ceil(4 * rows * cos(a));
+      for (let i = 0; i < count; i++) {
+        const t = (TAU * (i + 0.5 * (j % 2))) / count;
+        bead(g, hair, 0.816 * cos(a) * sin(t), 0.387 + 0.75 * sin(a) - 0.05 * cos(2 * t), 0.865 * cos(a) * cos(t) - 0.084, 0.747 / rows);
+      }
+    }
+    bead(g, gilt, 0, 0.278, 0.83, 0.052);
+  } else {
+    for (const s of [-1, 1])
+      for (let j = 0; j < 5; j++) {
+        const k = j * 0.043;
+        strand(g, hair, 0.081, [
+          [0, 0.61 + k, 0.648 - k],
+          [s * 0.48, 0.42 + k, 0.604 - k],
+          [s * (0.68 + k), 0.202, 0.31 - k],
+          [s * 0.73, -0.14, -0.1 - k],
+          [s * 0.63, -0.674, -0.466],
+        ]);
+      }
+  }
+  if (sage) {
+    oval(g, hair, 0, 1.28, -0.285, 0.46, 0.423, 0.491);
+    drum(g, bronze, 1.189, 0.493, 0.143);
+    box(g, gold, 0, 1.24, -0.235, 1.73, 0.064, 0.066).rotation.z = 0.115;
+    for (let j = -8; j <= 8; j++) {
+      const s = j / 8;
+      strand(g, hair, 0.079, [
+        [s * 0.536, -0.572, 0.795 - 0.247 * s * s],
+        [s * 0.505, -0.955, 0.839],
+        [s * 0.396, -1.45, 1.076],
+        [s * 0.273 - 0.144, -2.04 + 0.52 * s * s, 1.318],
+      ]);
+    }
+    for (const s of [-1, 1])
+      strand(g, hair, 0.102, [
+        [0, -0.426, 1.045],
+        [0.269 * s, -0.522, 0.973],
+        [0.448 * s, -0.954, 1.017],
+      ]);
+  }
+  return g;
+}
+function hand(g, m, x, y, z, angle = 0, s = 1) {
+  const h = group(g, x, y, z);
+  h.rotation.z = angle;
+  oval(h, m, 0, 0, 0, 0.217, 0.319, 0.12);
+  for (let i = 0; i < 4; i++) {
+    const dx = (i - 1.5) * 0.095;
+    oval(h, m, dx, 0.363 - abs(dx) * 0.64, 0.017, 0.054, 0.263 - abs(dx) * 0.42, 0.074).rotation.z = -dx * 0.65;
+  }
+  oval(h, m, -s * 0.203, 0.018, 0.073, 0.083, 0.204, 0.086).rotation.z = s * 0.414;
+  return h;
+}
+function observer(g) {
+  const chest = [];
+  for (let i = 0; i <= 62; i++) {
+    const h = 4.09 + (i / 62) * 4.11;
+    const muscle = (c, w) => exp(-(((h - c) / w) ** 2));
+    const waist = 0.814 + 0.155 * muscle(4.69, 0.53) + 0.53 * muscle(6.874, 0.943);
+    const neck = smoothstep(7.19, 7.74, h);
+    chest.push([h, lerp(waist, 0.395, neck), lerp(0.544 + 0.187 * muscle(6.724, 0.893), 0.373, neck)]);
+  }
+  loft(
+    g,
+    marble,
+    chest,
+    (x, y, z) => {
+      const pec = exp(-(((abs(x) - 0.557) / 0.512) ** 4) - ((y - 6.891 - 0.136 * abs(x)) / 0.339) ** 4);
+      const absLine = 0.021 * cos(y * 16) * smoothstep(4.6, 5.44, y) * (1 - smoothstep(6.27, 6.6, y));
+      return [x, y, z + smoothstep(0.054, 0.42, z) * (0.157 * pec + absLine - 0.036 * exp(-80 * x * x))];
+    },
+    80,
+  );
+  oval(g, marble, 0, 4.213, -0.025, 0.953, 0.583, 0.579);
+  for (const s of [-1, 1]) {
+    loft(g, marble, [
+      [3.716, 0.183, 0.19, 2.04 * s, 0.36],
+      [4.336, 0.251, 0.284, 1.9 * s, 0.178],
+      [4.877, 0.304, 0.329, 1.782 * s, 0.042],
+      [5.335, 0.261, 0.267, 1.656 * s, -0.052],
+      [6.179, 0.359, 0.417, 1.499 * s, 0],
+      [6.677, 0.388, 0.438, 1.344 * s, 0],
+      [6.963, 0.443, 0.509, 1.249 * s],
+      [7.223, 0.412, 0.436, 1.208 * s],
+      [7.373, 0.272, 0.301, 1.072 * s],
+      [7.437, 0.049, 0.069, 0.977 * s],
+    ]);
+    hand(g, marble, 2.078 * s, 3.61, 0.381, PI + s * 0.19, s).rotation.y = s * 1.194;
+    loft(g, marble, [
+      [0.24, 0.204, 0.275, s * 0.799],
+      [0.744, 0.189, 0.246, s * 0.771],
+      [1.619, 0.34, 0.389, s * 0.691, -0.118],
+      [2.33, 0.292, 0.353, s * 0.649],
+      [2.62, 0.303, 0.359, s * 0.628, 0.09],
+      [3.19, 0.425, 0.51, s * 0.572, 0.026],
+      [4.047, 0.495, 0.6, s * 0.505],
+      [4.63, 0.435, 0.48, s * 0.475],
+    ]);
+    oval(g, marble, s * 0.812, 0.202, 0.239, 0.271, 0.206, 0.579).rotation.y = 0.154 * s;
+  }
+  head(g, 8.636, marble, marble, "human").scale.setScalar(0.669);
+}
+function folds(x, y, z, a) {
+  const f =
+    1 +
+    0.039 * sin(17 * a + 0.51 * y + sin(5 * a + y * 0.85)) +
+    0.024 * sin(29 * a - 0.74 * y) +
+    0.018 * sin(44 * a + 0.43 * y) +
+    0.025 * cos(8 * a + 1.1 * y);
+  return [f * x, y, f * z];
+}
+function robe(g, fabric, trim, kind) {
+  const wide = kind === "sage" || kind === "guanyin";
+  const mantle = kind === "laykyun", bronzeRobe = kind === "ushiku";
+  const w = wide ? 1.67 : mantle ? 1.51 : 1.31;
+  const outline = [
+    [0.15, w, 0.962],
+    [0.31, w * 1.031, 1.04],
+    [0.71, w * 0.999, 0.962],
+    [1.42, w * 0.928, 0.906],
+    [2.19, w * 0.914, 0.882, 0.059],
+    [3.15, w * 0.899, 0.841, 0.105],
+    [4.09, mantle ? 1.364 : 1.102, 0.808, 0.087],
+    [4.86, mantle ? 1.385 : 1.076, 0.763],
+    [5.72, mantle ? 1.312 : 1.15, 0.862],
+    [6.26, 1.27, 0.916],
+    [6.84, 1.394, 0.833],
+    [7.219, 1.32, 0.691],
+    [7.48, 0.681, 0.511],
+    [7.66, 0.388, 0.36],
+  ];
+  const rings = [];
+  for (let j = 1; j < outline.length; j++) {
+    const a = outline[j - 1],
+      b = outline[j];
+    const steps = Math.ceil((b[0] - a[0]) * 17);
+    for (let i = 0; i < steps; i++) rings.push([0, 1, 2, 3].map((k) => lerp(a[k] || 0, b[k] || 0, i / steps)));
+  }
+  rings.push(outline.at(-1));
+  loft(
+    g,
+    fabric,
+    rings,
+    (x, y, z, a) => {
+      const slope = kind === "liberty" ? 0.794 : mantle ? -0.94 : bronzeRobe ? -0.526 : 0.23;
+      const phase = y - (mantle ? 0.14 : 0.39) * x * x + slope * x + 0.117 * sin(y * 2.3 + x * 2);
+      const front = smoothstep(0.08, 0.78, z);
+      const depth = 0.092 * front * (0.65 + 0.35 * sin(phase * 1.452));
+      const [dx, , dz] = folds(x, y, z, a);
+      const crease = cos(phase * 8.24 + 0.534 * sin(y * 3.01 + x));
+      const drape = smoothstep(1.37, 5.91, y) * (wide ? 0.42 : 0.96);
+      const pleats = sin(14 * a + 0.32 * y + 0.46 * sin(2 * y + x)) + 0.31 * cos(27 * a - y);
+      const ridge = lerp(0.89 * pleats, 0.81 * crease - 0.38 * crease * crease, drape);
+      return [lerp(dx, x, front * 0.48), y, lerp(dz, z, front * 0.49) + depth * ridge];
+    },
+    112,
+  );
+  for (const s of [-1, 1]) {
+    if (mantle || bronzeRobe) {
+      if (s === 1) {
+        // Continuous diagonal edge of the outer robe across the chest.
+        for (let i = 0; i < 3; i++) {
+          const off = i * 0.112;
+          strand(g, trim, i === 0 ? 0.069 : 0.032, [
+            [0.514 + off, 7.536 - off * 0.34, 0.421],
+            [0.447 + off, 7.026 - off, 0.729],
+            [0.168 + off, 6.352 - off, 0.937],
+            [-0.521 + off, 5.668 - off, 0.82],
+            [-1.154, 5.067 - off * 2, 0.481],
+          ]);
+        }
+      }
+    } else if (kind !== "liberty" && (kind !== "sage" || s === -1)) strand(g, trim, 0.062, [
+      [s * 0.482, 7.551, 0.39],
+      [s * 0.691, 7.143, 0.65],
+      [s * 0.585, 6.532, 0.874],
+      [s * 0.209, 6.143, 0.946],
+      [-s * 0.314, 5.663, 0.911],
+    ]);
+    const reach = wide ? 1.452 : mantle ? 1.23 : 1.308;
+    const sleeve = group(g);
+    loft(
+      sleeve,
+      fabric,
+      [
+        [wide ? 1.85 : 3.06, 0.115, 0.16, 1.16 * s, 0.215],
+        [wide ? 2.361 : 3.58, 0.382, 0.466, reach * s, 0.211],
+        [4.306, wide ? 0.56 : 0.421, 0.652, reach * s, 0.237],
+        [5.155, 0.476, 0.625, reach * s, 0.152],
+        [6.37, 0.462, 0.599, 1.284 * s],
+        [6.936, 0.477, 0.589, 1.21 * s],
+        [7.168, 0.411, 0.469, 1.164 * s],
+        [7.363, 0.167, 0.297, 0.924 * s],
+      ],
+      folds,
+    );
+  }
+}
+function pedestal(g, m, lotus) {
+  for (const [y, r, h, rt] of [
+    [0.103, 2.13, 0.206, 2.13],
+    [0.262, 2.09, 0.116, 1.929],
+    [0.383, 1.93, 0.131, 1.874],
+    [0.565, 1.811, 0.241, 1.896],
+    [0.744, 1.949, 0.118, 2.031],
+    [0.861, 2.041, 0.121, 2.004],
+  ])
+    drum(g, m, y, r, h, rt);
+  for (const y of [0.218, 0.705, 0.931]) arc(g, lotus ? gilt : m, y, 2.013, 0.043);
+  if (lotus)
+    for (let i = 0; i < 32; i++) {
+      const t = (TAU * i) / 32;
+      const p = group(g, 1.854 * sin(t), 0.565, 1.854 * cos(t));
+      p.rotation.y = t;
+      oval(p, gold, 0, 0, 0, 0.193, 0.326, 0.146).rotation.x = 0.43;
+    }
+}
+function worshipper(g, kind) {
+  const sage = kind === "sage",
+    goddess = kind === "guanyin",
+    gilded = kind === "laykyun";
+  const skin = gilded ? marble : goddess ? ivory : kind === "ushiku" ? bronze : sage ? slate : pearl;
+  const fabric = gilded ? gold : goddess ? marble : skin,
+    trim = goddess || gilded ? gilt : sage ? shade : skin;
+  pedestal(g, gilded || goddess ? gold : skin, goddess || gilded || kind === "amitabha");
+  const body = group(g, 0, 0.91, 0);
+  for (const s of [-1, 1]) oval(body, skin, s * 0.412, 0.131, 0.621, 0.364, 0.153, 0.61);
+  drum(body, skin, 7.688, 0.459, 1.12, 0.384);
+  robe(body, fabric, trim, kind);
+  const face = head(body, 8.453, skin, gilded ? gold : sage || goddess ? shade : skin, kind);
+  face.scale.setScalar(goddess ? 0.706 : gilded ? 0.747 : 0.701);
+  face.rotation.x = sage ? 0.193 : 0.067;
+  face.rotation.y = goddess ? 0.171 : sage ? -0.127 : 0;
+  if (goddess) {
+    const halo = group(body, 0, 8.365, -0.682);
+    for (const [r, t, m] of [
+      [1.746, 0.106, gold],
+      [1.632, 0.039, gilt],
+      [1.384, 0.047, gold],
+      [1.092, 0.077, gilt],
+      [1.012, 0.032, gold],
+    ])
+      mesh(halo, new THREE.TorusGeometry(r, t, 10, 80), m);
+    for (let j = 0; j < 48; j++) {
+      const p = group(halo);
+      p.rotation.z = (j * TAU) / 48;
+      mesh(p, new THREE.ConeGeometry(0.117, j % 4 === 0 ? 1.51 : 0.96, 6), j % 2 ? gold : gilt, 0, 1.409, 0);
+      bead(p, gilt, 0, 1.74, 0.103, 0.048);
+    }
+    const crown = group(body, 0, 8.888, 0);
+    drum(crown, gilt, 0.05, 0.566, 0.16, 0.57);
+    for (let j = 0; j < 12; j++) {
+      const a = (j * TAU) / 12;
+      const lotus = group(crown, 0.49 * sin(a), 0.139, 0.49 * cos(a));
+      lotus.rotation.y = a;
+      lotus.rotation.x = 0.226;
+      const h = 0.539 + 0.215 * cos(3 * a);
+      loft(lotus, gold, [[0, 0.09, 0.06], [0.4 * h, 0.158, 0.075], [h, 0, 0]], null, 12);
+      bead(lotus, gilt, 0, 0.45 * h, 0.067, 0.067);
+    }
+    for (const s of [-1, 1]) {
+      strand(body, pearl, 0.243, [
+        [s * 0.38, 9.008, -0.386],
+        [s * 0.71, 8.188, -0.052],
+        [s * 0.89, 7.406, 0.287],
+        [s * 1.348, 6.883, 0.355],
+      ]);
+      for (let i = 0; i <= 16; i++)
+        bead(body, gold, s * 0.98 * sin((i * PI) / 32), 5.874 + 1.106 * (1 - cos((i * PI) / 32)), 1.014 - (0.338 * i) / 16, 0.06);
+    }
+  }
+  if (sage || kind === "amitabha") {
+    for (const s of [-1, 1]) {
+      strand(body, fabric, 0.431, [
+        [s * 1.36, 5.121, 0.114],
+        [s * 1.376, 4.719, 0.518],
+        [s * 0.951, 5.037, 0.976],
+        [s * 0.449, 5.368, 1.189],
+      ]);
+      hand(body, skin, s * 0.166, 5.45, 1.321, s * 1.234, s);
+    }
+    if (sage) box(body, bronze, 0, 5.347, 1.126, 0.417, 1.984, 0.161).rotation.z = -0.203;
+  } else if (gilded) {
+    for (const s of [-1, 1]) {
+      hand(body, gold, s * 1.254, 3.559, 0.647, PI + 0.13 * s, s);
+      for (let j = 0; j < 3; j++)
+        strand(body, gilt, 0.032, [
+          [s * (0.73 + j * 0.067), 7.33, 0.469],
+          [s * (1 + j * 0.084), 5.693, 0.73],
+          [s * (0.862 + j * 0.067), 3.131, 0.797],
+          [s * (0.914 + j * 0.118), 0.303, 0.802],
+        ]);
+    }
+    mesh(body, new THREE.ConeGeometry(0.189, 0.592, 18), gilt, 0, 9.478, 0);
+  } else {
+    strand(body, fabric, 0.347, [
+      [-1.412, 5.473, 0.382],
+      [-1.361, 5.129, 0.907],
+      [-1.049, 5.503, 1.217],
+      [-0.937, 6.129, 1.255],
+    ]);
+    oval(body, skin, -0.944, 6.099, 1.26, 0.18, 0.263, 0.158);
+    hand(body, skin, -0.922, 6.363, 1.265, 0.129, -1);
+    strand(body, fabric, 0.327, [
+      [1.394, 4.755, 0.403],
+      [1.093, 4.496, 0.903],
+      [0.617, 4.692, 1.127],
+    ]);
+    hand(body, skin, 0.394, 4.73, 1.223, 1.464, 1).rotation.y = -1.112;
+    if (goddess) {
+      const vase = group(body, 0.346, 4.829, 1.192);
+      loft(vase, gilt, [
+        [0, 0.13, 0.13],
+        [0.24, 0.22, 0.22],
+        [0.47, 0.073, 0.073],
+        [0.65, 0.11, 0.11],
+      ]);
+    }
+  }
+}
+function liberty(g) {
+  const base = stone("#908f80");
+  for (const [y, w, h] of [
+    [0.214, 5.655, 0.428],
+    [0.605, 5.189, 0.366],
+    [1.54, 4.317, 1.542],
+    [2.407, 4.813, 0.216],
+    [2.961, 4.134, 0.928],
+    [3.462, 4.69, 0.164],
+    [3.649, 4.404, 0.227],
+  ]) {
+    box(g, base, 0, y, 0, w, h, w);
+  }
+  for (let j = 0; j < 4; j++) {
+    const wall = group(g);
+    wall.rotation.y = (PI / 2) * j;
+    for (let i = -3; i <= 3; i++) box(wall, slate, 0.531 * i, 2.944, 2.075, 0.269, 0.577, 0.06);
+    for (const s of [-1, 1]) box(wall, base, s * 1.817, 1.556, 2.148, 0.459, 1.504, 0.337);
+    for (let i = -3; i <= 3; i++) {
+      box(wall, base, i * 0.428, 1.525, 2.15, 0.331, 1.394, 0.093);
+      box(wall, base, i * 0.531, 3.311, 2.145, 0.447, 0.103, 0.145);
+    }
+  }
+  const b = group(g, 0, 3.589, 0);
+  robe(b, patina, patina, "liberty");
+  drum(b, patina, 7.645, 0.471, 1.04, 0.347);
+  const face = head(b, 8.316, patina, patina, "liberty");
+  face.scale.setScalar(0.657);
+  face.rotation.y = 0.168;
+  drum(face, patina, 0.664, 0.949, 0.313, 0.842);
+  for (let j = 0; j < 16; j++) {
+    const a = (j * TAU) / 16;
+    const o = box(face, shade, 0.895 * sin(a), 0.665, 0.895 * cos(a), 0.183, 0.146, 0.061);
+    o.rotation.y = a;
+  }
+  for (let j = -3; j <= 3; j++) {
+    const ray = group(face, 0, 0.45, 0);
+    ray.rotation.z = 0.49 * j;
+    mesh(ray, new THREE.ConeGeometry(0.191, 1.497, 7), patina, 0, 1.451, 0);
+  }
+  strand(b, patina, 0.374, [
+    [-1.051, 6.821, 0.072],
+    [-1.615, 7.522, 0.154],
+    [-1.907, 8.543, 0.296],
+  ]);
+  strand(b, patina, 0.261, [
+    [-1.904, 8.436, 0.281],
+    [-2.041, 9.392, 0.363],
+    [-2.097, 10.353, 0.337],
+  ]);
+  loft(b, patina, [
+    [6.836, 0.297, 0.38, -1.169, 0.08], [7.203, 0.661, 0.555, -1.438, 0.145],
+    [7.521, 0.591, 0.489, -1.634, 0.181], [7.748, 0.665, 0.56, -1.724, 0.224],
+    [7.94, 0.472, 0.423, -1.804, 0.247], [8.084, 0.406, 0.405, -1.832, 0.263],
+  ], folds);
+  const torch = group(b, -2.1, 10.322, 0.347);
+  drum(torch, patina, 0.076, 0.129, 1.879, 0.218);
+  oval(torch, patina, 0, 0.067, 0, 0.298, 0.354, 0.298);
+  for (let i = 0; i < 4; i++) oval(torch, patina, 0.078, 0.228 - i * 0.112, 0.227, 0.237, 0.076, 0.094);
+  drum(torch, patina, 0.921, 0.321, 0.495, 0.586);
+  arc(torch, patina, 1.169, 0.537, 0.079);
+  arc(torch, patina, 1.391, 0.538, 0.028);
+  for (let i = 0; i < 14; i++) box(torch, patina, 0.535 * cos(i * TAU / 14), 1.27, 0.535 * sin(i * TAU / 14), 0.04, 0.24, 0.04);
+  loft(torch, gilt, [
+    [1.146, 0.257, 0.27],
+    [1.468, 0.361, 0.343],
+    [1.764, 0.21, 0.262, 0.107],
+    [2.197, 0.006, 0.005, -0.106],
+  ]);
+  strand(b, patina, 0.325, [
+    [1.273, 6.54, 0.153],
+    [1.649, 5.139, 0.786],
+    [1.074, 5.452, 1.194],
+  ]);
+  const book = group(b, 1.143, 5.91, 1.043);
+  book.rotation.set(-0.343, -0.289, 0.38);
+  box(book, patina, 0, 0, 0, 1.276, 2.154, 0.347);
+  box(book, patina, 0, 0, 0.176, 1.14, 2.023, 0.053);
+  for (let i = 0; i < 3; i++) box(book, patina, 0, 0.61 - 0.173 * i, 0.21, 0.799 - 0.09 * i, 0.053, 0.027);
+  hand(b, patina, 1.22, 5.362, 1.313, 1.176);
+  for (let i = 0; i < 5; i++)
+    strand(b, patina, 0.077, [
+      [-1.304, 7.322 - i * 0.223, 0.276],
+      [-0.705, 6.452 - i * 0.28, 0.922],
+      [0.173, 5.852 - i * 0.318, 1.054],
+      [1.329, 5.555 - i * 0.343, 0.707],
+    ]);
+}
+
+// Display values and spelling follow the supplied in-video comparison.
+const entries = [
+  { kind: "laykyun", name: "Laykyun Sekkya", country: "Myanmar", code: "MM", metres: 115, x: 0 },
+  { kind: "guanyin", name: "Guanyin of Nanshan", country: "China", code: "CN", metres: 108, x: 6.2 },
+  { kind: "ushiku", name: "Ushiku Daibutsu", country: "Japan", code: "JP", metres: 100, x: 12.1 },
+  { kind: "liberty", name: "Statue of Liberty", country: "USA", code: "US", metres: 93, x: 17.65 },
+  { kind: "sage", name: "Confucius", country: "China", code: "CN", metres: 67, x: 22.97 },
+  { kind: "amitabha", name: "Amitabha Buddha", country: "Vietnam", code: "VN", metres: 42, x: 27.65 },
+];
+const opening = group(scene),
+  plaza = group(scene),
+  towers = group(scene);
+const human = group(opening);
+observer(human);
+finishCarving(human, 0.32);
+for (const e of entries) {
+  const g = group(plaza, e.x);
+  if (e.kind === "liberty") liberty(g);
+  else worshipper(g, e.kind);
+  finishCarving(g);
+  const bounds = new THREE.Box3().setFromObject(g);
+  const scale = e.metres / 10 / (bounds.max.y - bounds.min.y);
+  g.scale.setScalar(scale);
+  g.position.y = -bounds.min.y * scale;
+  g.rotation.y = e.kind === "ushiku" ? -0.39 : e.kind === "sage" ? 0.218 : e.kind === "amitabha" ? 0.381 : -0.095;
+  e.model = g;
+}
+
+function canvas(w, h) {
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  return c;
+}
+function texture(c, u = 1, v = 1) {
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(u, v);
+  map.anisotropy = 4;
+  return map;
+}
+function flag(code) {
+  const c = canvas(360, 216),
+    d = c.getContext("2d");
+  function paint(color, x, y, w, h) {
+    d.fillStyle = color;
+    d.fillRect(x, y, w, h);
+  }
+  function star(x, y, r, color, rot = 0) {
+    d.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const a = (i * PI) / 5 + rot,
+        s = i % 2 ? 0.397 * r : r;
+      d.lineTo(x + s * sin(a), y - s * cos(a));
+    }
+    d.closePath();
+    d.fillStyle = color;
+    d.fill();
+  }
+  paint("#fff", 0, 0, 360, 216);
+  if (code === "US") {
+    for (let j = 0; j < 13; j += 2) paint("#c01430", 0, (j * 216) / 13, 360, 216 / 13);
+    paint("#202960", 0, 0, 158, (216 * 7) / 13);
+    for (let j = 0; j < 9; j++) for (let i = 0; i < 6 - (j % 2); i++) star(14 + i * 26 + 13 * (j % 2), 10 + j * 12, 5.9, "white");
+  } else if (code === "JP") {
+    d.beginPath();
+    d.arc(180, 108, 65, 0, TAU);
+    d.fillStyle = "#ce0633";
+    d.fill();
+  } else if (code === "MM") {
+    ["#ffd31b", "#37a544", "#ea1834"].forEach((color, i) => paint(color, 0, 72 * i, 360, 72));
+    star(180, 116, 104, "white");
+  } else {
+    paint("#e51313", 0, 0, 360, 216);
+    if (code === "VN") star(180, 108, 72, "#ffdf18");
+    if (code === "CN") {
+      star(62, 55, 35, "#ffde19");
+      for (const [x, y] of [
+        [118, 19],
+        [141, 42],
+        [141, 77],
+        [118, 100],
+      ])
+        star(x, y, 12, "#ffde19", Math.atan2(62 - x, y - 55));
+    }
+  }
+  return c;
+}
+for (const e of entries) e.flag = flag(e.code);
+
+// A cool tiled mirror under the human. The waterfront uses the same grid at
+// much lower contrast, with a shaded apron and a two-way viaduct for scale.
+function ground(parent, colors) {
+  const intro = parent === opening;
+  const c = canvas(512, 512),
+    d = c.getContext("2d");
+  for (let i = 0; i < 4; i++) {
+    const x = (i % 2) * 256,
+      y = (i >> 1) * 256;
+    d.fillStyle = colors[(i % 2) ^ (i >> 1)];
+    d.fillRect(x, y, 256, 256);
+    d.strokeStyle = intro ? "rgba(23,47,64,.07)" : "rgba(23,47,64,.28)";
+    d.strokeRect(x, y, 256, 256);
+  }
+  const rng = createRng(718);
+  for (let i = 0; i < 11000; i++) {
+    d.fillStyle = i % 2 ? "rgba(224,237,255,.09)" : "rgba(3,22,48,.065)";
+    d.fillRect(rng() * 512, rng() * 512, 1 + rng() * 9, 1);
+  }
+  const depth = intro ? 440 : 85;
+  const repeat = intro ? 12.7 : 10;
+  const p = mesh(parent, new THREE.PlaneGeometry(440, depth),
+    new THREE.MeshStandardMaterial({
+      map: texture(c, 440 / repeat, depth / repeat), roughness: 0.42, metalness: 0.33,
+      transparent: true, opacity: intro ? 0.88 : 0.76,
+    }), 0, 0, intro ? 0 : depth / 2 - 5.1);
+  p.rotation.x = -PI / 2;
+  p.castShadow = false;
+  p.renderOrder = -2;
+  if (!intro) {
+    box(parent, stone("#8a939a"), 14, 0.022, -5.06, 122, 0.048, 0.089);
+    for (const x of [3.08, 9.22, 14.87, 20.41, 25.39]) {
+      for (const side of [-1, 1]) box(parent, slate, x + side * 0.232, 0.006, 3, 0.021, 0.014, 16);
+    }
+  }
+}
+// Only the lower part of the reflected carving can enter the foreground.
+// Reuse its vertex buffers and trim triangles outside the reflection band.
+function reflection(model) {
+  const mirror = group(model.parent, model.position.x, -model.position.y);
+  mirror.scale.copy(model.scale);
+  mirror.scale.y *= -1;
+  mirror.rotation.y = model.rotation.y;
+  for (const part of model.children) {
+    const { attributes, index } = part.geometry;
+    const indices = [];
+    for (let i = 0; i < index.count; i += 3) {
+      const a = index.getX(i), b = index.getX(i + 1), c = index.getX(i + 2);
+      if (Math.min(attributes.position.getY(a), attributes.position.getY(b), attributes.position.getY(c)) * model.scale.y < 4.5)
+        indices.push(a, b, c);
+    }
+    if (!indices.length) continue;
+    const geo = new THREE.BufferGeometry();
+    for (const attr of ["position", "normal", "color"]) geo.setAttribute(attr, attributes[attr]);
+    geo.setIndex(indices);
+    const reflected = mesh(mirror, geo, new THREE.MeshLambertMaterial({ color: part.material.color, vertexColors: true }));
+    reflected.castShadow = reflected.receiveShadow = false;
+  }
+}
+const road = group(plaza, 14, 0.472, 3.91);
+const asphalt = stone("#444858"),
+  concrete = stone("#9399a3");
+box(road, asphalt, 0, 0, 0, 86, 0.15, 1.279);
+for (const s of [-1, 1]) {
+  box(road, concrete, 0, 0.073, s * 0.637, 86, 0.111, 0.052);
+  box(road, pearl, 0, 0.083, s * 0.532, 86, 0.012, 0.022);
+  for (let i = -165; i <= 165; i++) box(road, ivory, i * 0.261, 0.08, s * 0.234, 0.134, 0.016, 0.016);
+}
+box(road, ivory, 0, 0.08, 0, 86, 0.016, 0.02);
+for (let i = -14; i <= 14; i++) {
+  box(road, concrete, i * 3, -0.27, 0, 0.167, 0.47, 0.877);
+  box(road, slate, i * 3, -0.134, 0, 0.344, 0.12, 1.139);
+}
+for (const s of [-1, 1]) {
+  for (let i = -165; i <= 165; i++) box(road, concrete, i * 0.26, 0.177, s * 0.623, 0.016, 0.11, 0.023);
+  box(road, concrete, 0, 0.216, s * 0.623, 86, 0.015, 0.019);
+}
+batch(road);
+const traffic = [];
+const enamel = ["#da2029", "#eee8cc", "#2d73b8", "#eea027", "#db2d33", "#349250"].map((c) => metal(c, 0.17, 0.31));
+for (let i = 0; i < 26; i++) {
+  const bus = i % 4 === 0,
+    dir = i % 2 ? 1 : -1;
+  const car = group(plaza, 0, 0.564, 3.91 + dir * (i % 3 ? 0.373 : 0.137));
+  const w = bus ? 1.04 : 0.408,
+    h = bus ? 0.269 : 0.131;
+  box(car, enamel[i % 6], 0, h * 0.5, 0, w, h, 0.197);
+  box(car, shade, 0, h * 0.727, 0, w * (bus ? 0.94 : 0.647), h * 0.41, 0.204);
+  box(car, bus ? pearl : enamel[i % 6], 0, h, 0, w * (bus ? 0.987 : 0.532), 0.023, 0.196);
+  if (bus) for (let j = -3; j <= 3; j++) box(car, pearl, j * 0.126, h * 0.734, 0, 0.012, 0.137, 0.21);
+  for (const s of [-1, 1]) solid(car, beadGeo, shade, s * w * 0.319, 0.031, 0, 0.052, 0.052, 0.109);
+  batch(car);
+  traffic.push({ car, dir, start: i * 2.061 + sin(i) * 0.621, speed: 1.53 + (i % 3 === 0 ? 0.32 : 0) });
+}
+
+// Photograph the actual relief once, with a shorter shadow frustum than the plaza.
+// Compositing immediately keeps the WebGL drawing buffer transient.
+function lightAt(x, y, span) {
+  sun.target.position.set(x, y, 0);
+  sun.position.set(x - 26, y + 23, opening.visible ? 4 : 13);
+  Object.assign(sun.shadow.camera, { left: -span, right: span, top: span, bottom: -span });
+  sun.shadow.camera.updateProjectionMatrix();
+}
+function portrait(e) {
+  const goddess = e.kind === "guanyin",
+    lib = e.kind === "liberty";
+  const s = e.model.scale.x,
+    y = (lib ? 11.81 : 9.29) * s;
+  const radius = (goddess ? 2.38 : lib ? 2.27 : e.kind === "sage" ? 1.893 : 1.591) * s;
+  const lens = new THREE.OrthographicCamera(-radius, radius, radius * 0.865, -radius * 0.865, 0.05, 60);
+  lens.position.set(e.x + (e.kind === "ushiku" ? -3.5 : e.kind === "laykyun" ? -5.1 : 3.6), y + 0.187, 18);
+  lens.lookAt(e.x, y, 0);
+  lightAt(e.x, y, 4);
+  e.model.visible = true;
+  renderer.render(scene, lens);
+  e.model.visible = false;
+  const c = canvas(576, 500),
+    d = c.getContext("2d");
+  const bg = d.createRadialGradient(80, 86, 10, 65, 68, 525);
+  bg.addColorStop(0, "#ffdb39");
+  bg.addColorStop(0.45, "#ff5700");
+  bg.addColorStop(1, "#d9000a");
+  d.fillStyle = bg;
+  d.fillRect(0, 0, 576, 500);
+  d.shadowColor = "#350a02eb";
+  d.shadowOffsetX = 5;
+  d.shadowOffsetY = 4;
+  d.shadowBlur = 6;
+  d.filter = "contrast(1.08) saturate(1.16) brightness(1.07)";
+  d.drawImage(world.canvas, 0, 0, 576, 500);
+  return texture(c);
+}
+opening.visible = road.visible = false;
+for (const e of entries) e.model.visible = false;
+for (const { car } of traffic) car.visible = false;
+renderer.setSize(576, 500, false);
+scene.fog = null;
+// A broad frontal bounce keeps the bronze eyes and patina legible at thumbnail scale.
+const portraitFill = new THREE.DirectionalLight("#ffead2", 1.24);
+portraitFill.position.set(4, 3, 10);
+scene.add(portraitFill);
+for (const e of entries) e.photo = portrait(e);
+scene.remove(portraitFill);
+for (const e of entries) e.model.visible = true;
+for (const { car } of traffic) car.visible = true;
+road.visible = true;
+ground(opening, ["#91949c", "#66798b"]);
+ground(plaza, ["#6b798e", "#747e92"]);
+reflection(human);
+for (const e of entries) reflection(e.model);
+
+// Soft contact darkening where each foot or plinth meets the polished tiles.
+const contactCanvas = canvas(128, 128),
+  contact = contactCanvas.getContext("2d");
+const falloff = contact.createRadialGradient(64, 64, 0, 64, 64, 64);
+falloff.addColorStop(0, "rgba(12,16,32,.8)");
+falloff.addColorStop(0.58, "rgba(12,16,32,.49)");
+falloff.addColorStop(1, "rgba(12,16,32,0)");
+contact.fillStyle = falloff;
+contact.fillRect(0, 0, 128, 128);
+const shadowInk = new THREE.MeshBasicMaterial({
+  map: texture(contactCanvas),
+  transparent: true,
+  depthWrite: false,
+  toneMapped: false,
+});
+function contactPatch(parent, x, z, w, d) {
+  const patch = mesh(parent, new THREE.PlaneGeometry(w, d), shadowInk, x, 0.012, z);
+  patch.rotation.x = -PI / 2;
+  patch.castShadow = patch.receiveShadow = false;
+}
+for (const s of [-1, 1]) contactPatch(opening, s * 0.811, 0.25, 1.389, 2.245);
+for (const e of entries) {
+  const diameter = (e.kind === "liberty" ? 9.5 : 6.8) * e.model.scale.x;
+  contactPatch(plaza, e.x, 0, diameter, diameter);
+}
+
+// Reflective window mosaic. Rows are individual panes with narrow bright edges.
+function tileMap() {
+  const c = canvas(576, 1152),
+    d = c.getContext("2d"),
+    rng = createRng(142);
+  d.fillStyle = "#385975";
+  d.fillRect(0, 0, c.width, c.height);
+  for (let j = 0; j < 48; j++)
+    for (let i = 0; i < 24; i++) {
+      const bank = noise2D(i * 0.11, j * 0.13, 7) * 11 + noise2D(i * 0.26, j * 0.31, 8) * 7;
+      const l = 50 + bank + rng() * 14 + 8 * cos(0.16 * i + j * 0.15);
+      d.fillStyle = "hsl(" + (198 + rng() * 12) + ",30%," + l + "%)";
+      d.fillRect(i * 24 + 1, j * 24 + 1, 23, 23);
+      d.fillStyle = "rgba(245,253,255,.33)";
+      d.fillRect(i * 24 + 1, j * 24 + 1, 1, 23);
+      d.fillRect(i * 24 + 1, j * 24 + 1, 23, 1);
+      if (i % 4 === 0 || j % 5 === 0) {
+        d.fillStyle = "rgba(18,33,62,.41)";
+        d.fillRect(i * 24, j * 24, i % 4 === 0 ? 2 : 24, j % 5 === 0 ? 2 : 24);
+      }
+    }
+  const glint = d.createLinearGradient(0, 0, c.width, 0);
+  glint.addColorStop(0, "#defaff76");
+  glint.addColorStop(0.37, "#d5f3ff25");
+  glint.addColorStop(0.76, "#0b25422a");
+  glint.addColorStop(1, "#0c164200");
+  d.fillStyle = glint;
+  d.fillRect(0, 0, c.width, c.height);
+  return texture(c);
+}
+const windows = tileMap();
+const nickel = metal("#bdcddd", 0.59, 0.21),
+  charcoal = metal("#17202a", 0.25, 0.36);
+const step = 7.56,
+  width = 4.56;
+function tower(e, i) {
+  // A common 16-unit shaft keeps the foot of each column below the cloud deck.
+  const x = i * step,
+    top = 16 + e.metres * 0.077;
+  const g = group(towers, x, top, 0);
+  const map = windows.clone();
+  map.repeat.set(1, top / (2 * width));
+  map.offset.y = 0.39 * i;
+  const glass = new THREE.MeshStandardMaterial({ map, roughness: 0.28, metalness: 0.21 });
+  box(g, glass, 0, -top / 2, -1.99, width, top, 3.98);
+  for (const s of [-1, 1]) box(g, nickel, s * (width / 2 - 0.019), -top / 2, 0.01, 0.048, top, 0.056);
+  box(g, nickel, 0, -0.04, -1.972, width + 0.09, 0.12, 4.147);
+  box(g, charcoal, 0, -2.364, 0.057, width - 0.033, 4.68, 0.133);
+  const image = mesh(
+    g,
+    new THREE.PlaneGeometry(4.393, 3.814),
+    new THREE.MeshBasicMaterial({ map: e.photo, toneMapped: false }),
+    0,
+    -2.012,
+    0.129,
+  );
+  image.castShadow = false;
+  const mast = drum(g, nickel, -1.64, 0.033, 3.31);
+  mast.position.x = 2.31;
+  bead(g, gilt, 2.31, 0.038, 0, 0.075);
+  const cloth = mesh(
+    g,
+    new THREE.PlaneGeometry(2.84, 1.699, 30, 12),
+    new THREE.MeshStandardMaterial({ map: texture(e.flag), side: THREE.DoubleSide, roughness: 0.67 }),
+    2.338,
+    -0.122,
+    0,
+  );
+  e.tower = { x, top, cloth };
+}
+entries.forEach(tower);
+function wind(t) {
+  for (const [
+    i,
+    {
+      tower: { cloth },
+    },
+  ] of entries.entries()) {
+    const { position, uv } = cloth.geometry.attributes;
+    for (let k = 0; k < position.count; k++) {
+      const u = uv.getX(k),
+        v = uv.getY(k),
+        phase = 8.9 * u - 4.64 * t + i * 1.82 + v * 0.81;
+      position.setXYZ(
+        k,
+        2.556 * u - 0.101 * u * cos(phase),
+        -(1 - v) * 1.493 - u * (0.92 - 0.21 * cos(1.69 * t + i)) + u * 0.126 * sin(phase),
+        u * (0.404 * sin(phase) + 0.138 * sin(2.13 * phase + v)),
+      );
+    }
+    position.needsUpdate = true;
+    cloth.geometry.computeVertexNormals();
+    cloth.geometry.computeBoundingSphere();
+  }
+}
+
+// A distant, slowly sliding cumulus layer. Denser patches cast a blue-grey
+// underside onto the adjacent cloud bank. No image or network dependencies.
+function cloudBank() {
+  const c = canvas(1440, 448),
+    d = c.getContext("2d");
+  const img = d.createImageData(c.width, c.height),
+    rgba = img.data;
+  function field(x, y) {
+    let f = 0,
+      amp = 1;
+    for (let i = 0; i < 7; i++) {
+      f += amp * noise2D(x, y, 42 + i);
+      x = x * 2.07 + 41;
+      y = y * 2.07;
+      amp *= 0.53;
+    }
+    return f;
+  }
+  const density = new Float32Array(c.width * c.height);
+  for (let y = 0; y < c.height; y++)
+    for (let x = 0; x < c.width; x++) {
+      const i = y * c.width + x;
+      density[i] = field(x / 76, y / 98) + 0.26 * sin(x * 0.009) - 0.24;
+      const a = smoothstep(-0.23, 0.35, density[i]);
+      const shade = clamp((density[i - 29 * c.width - 12] || 0) * 0.92) * smoothstep(0, 0.59, y / c.height);
+      rgba[i * 4] = 255 - 55 * shade;
+      rgba[i * 4 + 1] = 255 - 38 * shade;
+      rgba[i * 4 + 2] = 255 - 19 * shade;
+      rgba[i * 4 + 3] = 255 * a * (1 - smoothstep(0.66, 1, y / c.height));
+    }
+  d.putImageData(img, 0, 0);
+  return c;
+}
+const clouds = cloudBank();
+// Foreshorten the spacing of the swells and the sun flecks toward the horizon.
+function waterMap() {
+  const c = canvas(1536, 384), d = c.getContext("2d");
+  const img = d.createImageData(c.width, c.height);
+  for (let y = 0; y < c.height; y++) {
+    const v = y / c.height;
+    const distance = 31 / (0.238 + v);
+    for (let x = 0; x < c.width; x++) {
+      const u = (x - 768) * distance / 1980;
+      const crest = noise2D(u, distance * 1.26, 42) + 0.56 * noise2D(3.7 * u, 3.44 * distance, 16) +
+        0.33 * noise2D(u * 6.81, distance * 6.88, 21);
+      const sunPath = exp(-(((x / c.width - 0.395) * 4.15) ** 2));
+      const reflection = (crest * 11 + smoothstep(0.47, 1.31, crest) * (7 + 27 * sunPath)) *
+        smoothstep(0, 0.18, v) * (1 - smoothstep(0.52, 1, v));
+      const k = 4 * (y * c.width + x);
+      img.data[k] = 200 - v * 75 + reflection;
+      img.data[k + 1] = 233 - v * 62 + reflection;
+      img.data[k + 2] = 233 - v * 42 + reflection;
+      img.data[k + 3] = 255;
+    }
+  }
+  d.putImageData(img, 0, 0);
+  return c;
+}
+const water = waterMap();
+function waterfront(t, horizon) {
+  const { W: w, H: h } = st;
+  const shift = camera.position.x * 4.3 + t * 1.63;
+  const bay = Math.max(0.49 * h, h - horizon);
+  ctx.fillStyle = "#475971";
+  ctx.fillRect(0, horizon, w, h - horizon);
+  const swell = Math.max(w * 1.52, bay * 2.73);
+  ctx.drawImage(water, (w - swell) * 0.41 - shift, horizon, swell, bay * 0.77);
+  // Two distant, slightly offset ridges behind the quay.
+  for (let i = 0; i < 2; i++) {
+    const y = horizon + h * (0.032 + 0.046 * i);
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    for (let x = 0; x <= w + 5; x += 5) {
+      const u = (x + shift * (1 + i)) / w;
+      const relief = 0.039 + 0.023 * noise2D(u * 8, i, 73) + 0.007 * noise2D(u * 33, i, 24);
+      ctx.lineTo(x, y - h * relief * smoothstep(0.089, 0.35, abs(u - 0.53 + 0.15 * i)));
+    }
+    ctx.lineTo(w, y);
+    ctx.fillStyle = i ? "#74a7a72f" : "#99bcc335";
+    ctx.fill();
+  }
+  const fade = ctx.createLinearGradient(0, horizon + bay * 0.32, 0, horizon + bay * 0.757);
+  fade.addColorStop(0, "#61789800");
+  fade.addColorStop(1, "#475971");
+  ctx.fillStyle = fade;
+  ctx.fillRect(0, horizon, w, h);
+}
+function sky(t, isHigh) {
+  const w = st.W,
+    h = st.H;
+  const horizon = clamp(project(camera.position.x, camera.position.y, -5000).y, h * 0.08, h * 0.8);
+  const sky = ctx.createLinearGradient(0, 0, 0, horizon);
+  sky.addColorStop(0, isHigh ? "#629ce2" : "#b6d6e7");
+  sky.addColorStop(0.81, isHigh ? "#c5eaff" : "#eafffe");
+  sky.addColorStop(1, "#e1f9fa");
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, w, h);
+  ctx.save();
+  ctx.globalAlpha = isHigh ? 0.97 : 0.174;
+  const cw = Math.max(w * 1.5, horizon * 3.23);
+  ctx.drawImage(clouds, (w - cw) * 0.48 - camera.position.x * 3 - t * 1.5, 0, cw, horizon);
+  ctx.restore();
+  if (plaza.visible) waterfront(t, horizon);
+  if (opening.visible) {
+    const reflectedSky = ctx.createLinearGradient(0, horizon, 0, h);
+    reflectedSky.addColorStop(0, "#d4f9fc");
+    reflectedSky.addColorStop(0.58, "#998b88");
+    reflectedSky.addColorStop(1, "#63687a");
+    ctx.fillStyle = reflectedSky;
+    ctx.fillRect(0, horizon, w, h - horizon);
+  }
+  if (isHigh) {
+    const sea = ctx.createLinearGradient(0, horizon, 0, h);
+    sea.addColorStop(0, "#e1f9fa");
+    sea.addColorStop(0.19, "#bad7f6");
+    sea.addColorStop(1, "#445f98");
+    ctx.fillStyle = sea;
+    ctx.fillRect(0, horizon, w, h - horizon);
+    ctx.save();
+    ctx.globalAlpha = 0.117;
+    ctx.translate(0, h);
+    ctx.scale(1, -1);
+    ctx.drawImage(clouds, -w * 0.23 + camera.position.x * 4, 0, w * 1.4, h - horizon);
+    ctx.globalAlpha = 0.099;
+    ctx.drawImage(water, -0.17 * w + camera.position.x * 3, 0, w * 1.3, h - horizon);
+    ctx.restore();
+  }
+}
+
+// Frame the target plane in world units. A portrait take travels farther along
+// the ranks so every subject has a turn at the centre of the narrower gate.
+function track(x, y, span, yaw, pitch, fov) {
+  camera.fov = fov;
+  camera.aspect = st.W / st.H;
+  const r = span / (2 * Math.tan((fov * PI) / 360));
+  camera.position.set(x + r * cos(pitch) * sin(yaw), y + r * sin(pitch), r * cos(pitch) * cos(yaw));
+  camera.lookAt(x, y, 0);
+  camera.updateProjectionMatrix();
+  camera.updateMatrixWorld();
+  lightAt(x, y, span * 1.42);
+  scene.fog = new THREE.Fog("#ddf7f8", r + 1, r + 76);
+}
+function project(x, y, z = 0) {
+  const p = V(x, y, z).project(camera);
+  return { x: ((1 + p.x) * st.W) / 2, y: ((1 - p.y) * st.H) / 2 };
+}
+function direct(t) {
+  const p = st.isPortrait;
+  opening.visible = t < 3.6;
+  plaza.visible = t >= 3.6 && t < 15.2;
+  towers.visible = t >= 15.2;
+  if (opening.visible) {
+    const u = lerp(t / 3.6, Easing.easeOutQuad(t / 3.6), 0.58);
+    track(p ? 1.21 : 2.367 + 0.536 * u, p ? 4.64 : 4.025,
+      p ? 15.9 + u : 13.59 + 1.294 * u, 0.49 - 0.297 * u, p ? 0.22 : 0.35 + 0.025 * u, 39);
+    scene.fog.near = 21;
+    scene.fog.far = 104;
+  } else if (plaza.visible) {
+    const first = t < 9.2;
+    const v = first ? (t - 3.6) / 5.6 : (t - 9.2) / 6;
+    const u = lerp(v, smoothstep(0, 1, v), p ? 0.29 : 0.136);
+    if (first) {
+      track(
+        p ? lerp(27.47, 17.7, u) : lerp(23.97, 17.62, u + 0.31 * u * (1 - u)),
+        p ? lerp(3.21, 4.87, u) : lerp(4.12, 4.69, u),
+        lerp(p ? 10.98 : 12.97, p ? 13.95 : 13.87, u),
+        -0.215 + 0.148 * u,
+        0.146 - 0.036 * u,
+        36,
+      );
+    } else {
+      track(
+        lerp(p ? 13.85 : 16.34, p ? 0.32 : 9.267, u),
+        lerp(5.23, 5.566, u),
+        lerp(p ? 15.57 : 15.96, p ? 16.33 : 17.947, u),
+        -0.207 - 0.254 * u,
+        0.119 + 0.009 * u,
+        34,
+      );
+    }
+    for (const { car, dir, start, speed } of traffic) car.position.x = ((start + dir * t * speed + 54) % 54) - 13;
+  } else {
+    const final = t >= 20.4;
+    const v = final ? (t - 20.4) / 3.6 : (t - 15.2) / 5.2;
+    const u = final ? lerp(v, Easing.easeOutQuad(v), 0.85) : v;
+    const travel = final ? lerp(p ? 1.055 : 1.327, p ? 0.039 : 0.924, u) : lerp(p ? 5 : 4.12, p ? 1.993 : 1.838, u);
+    const rank = travel - ((p ? 0.61 : final ? 0 : 0.16) * sin(TAU * travel)) / TAU;
+    const i = Math.floor(rank),
+      other = Math.min(i + 1, entries.length - 1);
+    const top = lerp(entries[i].tower.top, entries[other].tower.top, lerp(rank - i, smoothstep(0, 1, rank - i), 0.49));
+    // Pull back between subjects so the vertical frame can hold two portraits.
+    const crossing = 0.5 - 0.5 * cos(TAU * travel);
+    const span = p
+      ? lerp(final ? lerp(16.04, 13.972, u) : 17.35, 21.67, crossing)
+      : final ? lerp(15.48, 13.116, u) : 14.726;
+    track(
+      rank * step,
+      top - (p ? 4.31 : final ? lerp(4.56, 4.34, u) : 4.61),
+      span,
+      final ? lerp(0.167, -0.205, u) : 0.13 - 0.183 * u,
+      final ? 0.068 + 0.044 * u : 0.108,
+      final ? 39 : 35,
+    );
+    wind(t);
+  }
+}
+
+const heavy = '"Arial Black", "Helvetica Neue", Arial, sans-serif';
+const labelFont = '"Arial", "Helvetica Neue", sans-serif';
+function text(str, x, y, size, limit, opts = {}) {
+  st.drawText(str, x, y, {
+    family: heavy,
+    size,
+    weight: 900,
+    align: "center",
+    baseline: "middle",
+    maxWidth: limit,
+    color: "#ffffff",
+    role: "metric",
+    ...opts,
+  });
+}
+// Draw the sides as one bevel. Only the front face contributes a text box.
+function embossed(str, x, y, size, limit, number = false) {
+  const depth = Math.round(size * (number ? 0.034 : 0.066));
+  const outline = number ? "#ffda59" : "#201924";
+  const gradient = ctx.createLinearGradient(0, y - size * 0.46, 0, y + size * 0.403);
+  gradient.addColorStop(0, number ? "#461d21" : "#ffe357");
+  gradient.addColorStop(0.49, number ? "#170f16" : "#f4ce1e");
+  gradient.addColorStop(1, number ? "#090910" : "#e2a61d");
+  for (let j = depth; j > 0; j--)
+    text(str, x + j * (number ? 0.69 : 1.246), y + j * (number ? 0.61 : 0.232), size, limit, {
+      color: "#211c25",
+      strokeColor: number ? "#320f15" : "#131626",
+      strokeWidth: size * (number ? 0.065 : 0.043),
+      shadowBlur: j === depth ? 7 : 0,
+      decorative: true,
+    });
+  text(str, x, y, size, limit, { color: gradient, strokeColor: outline, strokeWidth: size * (number ? 0.036 : 0.024) });
+}
+function placard(name, value, place, flag, x, y, w, angle, alpha = 1) {
+  const h = w * (flag ? 0.591 : 0.65);
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.translate(x, y);
+  ctx.rotate(angle);
+  const ink = ctx.createLinearGradient(0, -h / 2, 0, h / 2);
+  ink.addColorStop(0, "rgba(9,9,15,.95)");
+  ink.addColorStop(0.41, "rgba(17,18,24,.85)");
+  ink.addColorStop(1, "rgba(19,19,26,.71)");
+  ctx.fillStyle = ink;
+  ctx.fillRect(-w / 2, -h / 2, w, h);
+  ctx.fillStyle = "#09091055";
+  ctx.fillRect(-w / 2, -h / 2, w, h * 0.308);
+  ctx.fillStyle = "#ffffff32";
+  ctx.fillRect(-w / 2, -h * 0.192, w, 1.1);
+  const inset = flag ? -0.434 * w : 0;
+  const align = flag ? "left" : "center";
+  text(name, inset, -h * 0.343, w * (flag ? 0.111 : 0.134), w * 0.884, { family: labelFont, align, role: "name" });
+  text(value, inset, h * 0.029, w * 0.231, w * (flag ? 0.865 : 0.763), { family: labelFont, align, shadowBlur: 4 });
+  text(place, flag ? inset : w * 0.23, h * 0.353, w * (flag ? 0.079 : 0.106), w * 0.827, {
+    family: labelFont,
+    weight: 500,
+    align,
+    role: "location",
+  });
+  if (flag) ctx.drawImage(flag, -w * 0.496, h * 0.491, w * 0.239, w * 0.134);
+  ctx.restore();
+}
+function openingTitles(t) {
+  const p = st.isPortrait,
+    { left, w, top } = st.safe;
+  const plaqueWidth = p ? 407 : 446;
+  placard(
+    "Average human",
+    "176 cm",
+    "height",
+    null,
+    p ? st.safe.right - plaqueWidth * 0.53 : st.W * 0.562,
+    top + (p ? 418 : 161),
+    plaqueWidth,
+    0.035,
+  );
+  // The lower line builds from left to right, then travels with the heading.
+  const words = ["WORLD’S", "TALLEST", "STATUES"];
+  ctx.save();
+  const travel = t / 3.6;
+  ctx.translate(left + w * (p ? 0.5 : 0.416 + 0.031 * travel), st.H * (p ? 0.528 : 0.486));
+  ctx.transform(1, p ? 0.034 : 0.081 - 0.024 * travel, -0.016, 1, 0, 0);
+  words.forEach((str, i) => {
+    const delay = p ? 0.437 * i : [0, 0.63, 1.074][i];
+    const enter = Easing.easeOutQuart((t - delay) / 1.041);
+    if (i && !enter) return;
+    const x = p || !i ? 0 : 139 + (i === 1 ? -1 : 1) * w * 0.221;
+    const y = p ? i * 199 : i ? 264 : 0;
+    ctx.save();
+    ctx.globalAlpha = i === 0 ? 1 : enter;
+    ctx.translate(x - 42 * (1 - enter), y + 39 * (1 - enter));
+    const k = 0.759 + 0.241 * enter - 0.022 * travel;
+    ctx.scale(k, k);
+    embossed(str, 0, 0, p ? 163 : !i ? 222 : 158, w * (p ? 0.897 : !i ? 0.844 : 0.404));
+    ctx.restore();
+  });
+  ctx.restore();
+}
+function labels() {
+  const p = st.isPortrait,
+    { left, right, top, bottom } = st.safe;
+  const items = entries.map((e) => {
+    const point = project(e.x, e.metres * 0.046);
+    return { ...point, e };
+  });
+  const anchor = items.reduce((a, b) => (abs(a.x - st.W / 2) < abs(b.x - st.W / 2) ? a : b));
+  for (const [i, { x, y, e }] of items.entries()) {
+    const gap = Math.min(i ? x - items[i - 1].x : Infinity, i + 1 < items.length ? items[i + 1].x - x : Infinity);
+    const w = Math.min(gap * 0.738, p ? st.safe.w * 0.43 : 333);
+    const cx = clamp(x, left + w * 0.54, right - w * 0.54);
+    const cy = clamp(y, top + w * 0.345, bottom - w * 0.47);
+    const primaryX = clamp(anchor.x, left + w * 0.54, right - w * 0.54);
+    const spacing = p && anchor.e !== e ? smoothstep(w * 1.047, w * 1.192, abs(cx - primaryX)) : 1;
+    const alpha = spacing * (1 - smoothstep(w * 0.019, w * (p ? 0.798 : 0.267), abs(x - cx)));
+    if (alpha <= 0.001) continue;
+    const edge = project(e.x + 0.7, e.metres * 0.046);
+    const angle = clamp(Math.atan2(edge.y - y, edge.x - x) * 0.44, -0.035, 0.035);
+    placard(e.name, e.metres + " m", e.country, e.flag, cx, cy, w, angle, alpha);
+  }
+}
+// Compute a fresh slice of the front face at each text baseline. A near
+// building's lintel, flag tab and numeral have different vanishing lines.
+function towerType(t) {
+  const p = st.isPortrait, { left, right } = st.safe;
+  const activeX = st.W * (p ? 0.5 : lerp(0.5, 0.187, smoothstep(20.4, 22.68, t)));
+  for (const { name, country, metres, tower: { x, top } } of entries) {
+    function band(drop) {
+      const a = project(x - width / 2, top - drop, 0.14);
+      const b = project(x + width / 2, top - drop, 0.14);
+      const start = Math.max(a.x, left + 6), end = Math.min(b.x, right - 6);
+      const w = end - start, full = b.x - a.x;
+      const cx = (start + end) / 2;
+      const y = lerp(a.y, b.y, (cx - a.x) / full);
+      return { x: cx, y, w, full, angle: Math.atan2(b.y - a.y, full) };
+    }
+    const lintel = band(4.313);
+    const visible = lintel.w / lintel.full;
+    const alpha = p ? smoothstep(0.41, 0.802, visible) : smoothstep(0.545, 0.905, visible);
+    if (alpha <= 0.001) continue;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(lintel.x, lintel.y);
+    ctx.rotate(lintel.angle);
+    // The black lintel is part of the 3D mesh. Keep its type on the face,
+    // including while a neighbouring building enters the vertical shot.
+    text(name, 0, 0, lintel.w * 0.126, lintel.w * 0.927, { family: labelFont, role: "name" });
+    ctx.restore();
+
+    const tab = band(3.628);
+    const w = tab.w * 0.945;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(tab.x, tab.y);
+    ctx.rotate(tab.angle);
+    const halfHeight = Math.min(0.052 * tab.full, w * 0.083);
+    const tabWidth = w * (p ? 0.545 : 0.497);
+    ctx.translate(w / 2 - tabWidth, 0);
+    ctx.fillStyle = "#ce0c19";
+    ctx.beginPath();
+    ctx.moveTo(-0.059 * w, halfHeight);
+    ctx.lineTo(0, -halfHeight);
+    ctx.lineTo(tabWidth, -halfHeight);
+    ctx.lineTo(tabWidth, halfHeight);
+    ctx.fill();
+    ctx.fillStyle = "#151da0";
+    ctx.beginPath();
+    ctx.moveTo(-0.036 * w, halfHeight);
+    ctx.lineTo(w * 0.022, -halfHeight);
+    ctx.lineTo(tabWidth, -halfHeight);
+    ctx.lineTo(tabWidth, halfHeight);
+    ctx.fill();
+    text(country.toUpperCase(), tabWidth / 2, 0, halfHeight * 1.596, tabWidth * 0.944, {
+      family: labelFont, role: "location",
+    });
+    ctx.restore();
+
+    const focus = 1 - smoothstep(0, st.W * (p ? 0.47 : 0.31), abs(lintel.x - activeX));
+    const metric = band(6.203 + 0.147 * focus);
+    const unit = band(7.532 + 0.935 * focus);
+    const size = metric.w * (0.395 + 0.223 * focus);
+    const limit = Math.min(metric.w * (p ? 1.22 : 1.294), (Math.min(metric.x - left, right - metric.x) - 7) * 1.81);
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(metric.x, metric.y);
+    ctx.rotate(metric.angle);
+    embossed(String(metres), 0, 0, size, limit, true);
+    ctx.restore();
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(unit.x, unit.y);
+    ctx.rotate(unit.angle);
+    text("METERS", 0, 0, unit.w * (0.139 + 0.016 * focus), unit.w * 0.89, {
+      color: "#ffeb39", strokeColor: "#514323", strokeWidth: 2, shadowBlur: 6,
+    });
+    ctx.restore();
+  }
+}
+st.start((t) => {
+  if (world.canvas.width !== st.W || world.canvas.height !== st.H) renderer.setSize(st.W, st.H, false);
+  direct(t);
+  sky(t, towers.visible);
+  renderer.render(scene, camera);
+  ctx.drawImage(world.canvas, 0, 0);
+  if (opening.visible) openingTitles(t);
+  else if (plaza.visible) labels();
+  else towerType(t);
+});
+</script>
+</body>
+</html>

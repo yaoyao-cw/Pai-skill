@@ -1,0 +1,55 @@
+{
+  "id": "split-timeline-heist",
+  "station": "04-documentary",
+  "stationTitleEn": "Investigations, Scams & True Crime",
+  "stationTitleZh": "起底调查、塌房与真实悬案",
+  "order": 43,
+  "titleEn": "Split Timeline Heist",
+  "titleZh": "双线同步逃脱复盘",
+  "taglineEn": "One clock follows a figure at a window and a car on the street until their paths meet.",
+  "taglineZh": "窗边的人与街上的车共用一个倒计时，两条时间线在车顶交汇。",
+  "palette": [
+    "#C5B8A4",
+    "#F5EBD6",
+    "#17232B",
+    "#EAB565",
+    "#FF560B",
+    "#F32809",
+    "#FFFFFF"
+  ],
+  "bgm": "docu_drone",
+  "bestForEn": [
+    "Escape and heist reconstructions",
+    "Parallel eyewitness accounts",
+    "Timed chains of events"
+  ],
+  "bestForZh": [
+    "逃脱与劫案场景还原",
+    "多视角目击叙事",
+    "关键时刻连锁事件复盘"
+  ],
+  "demoTitleEn": "The Ten Seconds Before the Landing",
+  "demoTitleZh": "落地前的十秒钟",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Synchronized orthographic cameras",
+    "Articulated figure and coachwork",
+    "Filmic lighting and contact shadows",
+    "Projected callout arrows"
+  ],
+  "fps": 30,
+  "benchmarkChannel": {
+    "name": "Primal Space",
+    "handle": "@primalspace",
+    "url": "https://www.youtube.com/@primalspace",
+    "subscribers": 1950000,
+    "subscribersDisplay": "1.95M",
+    "referenceVideo": "https://www.youtube.com/watch?v=P0BUbWXvySE",
+    "referenceTitle": "The Escape of Europe’s Smartest Criminal"
+  },
+  "darkHorses": []
+}
