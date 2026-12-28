@@ -17,6 +17,7 @@ PAI 的 agent skill 仓库。按领域分目录存放可被 Grok / Claude / 其�
   hand-drawn-styles/              内置 22 种手绘画风配方 + 3.1 稳定版，输出可复制的生图提示词（不生图；threerocks，MIT）
   huashu-design/                  花叔Design：HTML 做原型/PPTX/动画/信息图 + 设计评审，先出三方向（alchaincyf，MIT）
   fantastic-posters/              31 种风格海报生成（GPT Image 2，自动选风格；robonuggets，MIT）
+  motionsites-web-builder/        MotionSites 电影感落地页/hero（高赞样例+媒体架+截图自检；Motionsites-AI，MIT+媒体条款）
   brands-design-md/               品牌 DESIGN.md / tokens 参考库（ricocc，无 SKILL.md）
   ux-ui-agent-skills/             UX/UI 指令层：DTCG token + 19 个 Claude skill（plugin87）
   emilkowalski-skills/            设计师/工程师 UI 与动画 skill 包（emilkowalski，13 个）
@@ -73,6 +74,7 @@ cp -R 设计和UI/tinycharts ~/.grok/skills/tinycharts
 cp -R 设计和UI/hand-drawn-styles ~/.grok/skills/hand-drawn-styles
 cp -R 设计和UI/huashu-design ~/.grok/skills/huashu-design
 cp -R 设计和UI/fantastic-posters ~/.grok/skills/fantastic-posters
+cp -R 设计和UI/motionsites-web-builder ~/.grok/skills/motionsites-web-builder
 cp -R 设计和UI/stageshow ~/.grok/skills/stageshow
 cp -R 设计和UI/gif-factory ~/.grok/skills/gif-factory
 cp -R 品牌IP与形象/pai-infinite-loop-ip ~/.grok/skills/pai-infinite-loop-ip
