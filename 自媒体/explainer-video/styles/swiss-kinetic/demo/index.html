@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Zürich · Studies in Counterform</title>
+</head>
+<body>
+<script type="module">
+  import { ExplainerStage } from "/core/runtime/stage.js";
+  import { TAU, Easing, createRng, lerp, smoothstep, withAlpha } from "/core/runtime/motion.js";
+  import { resolveScene, drawCutTransition } from "/core/runtime/cinema.js";
+  import { computeBeatCamera, drawSpotlightBackdrop, drawBokehDust, drawLiquidGlassCard,
+    drawEnergyConduit, drawImpactFlash } from "/core/runtime/cinema-fx.js";
+
+  // Older motion.js builds omit the easing used by the shared camera rig.
+  Easing.easeOutSine ??= u => Math.sin(u * Math.PI / 2);
+  const studies = [
+    { start: 0,     words: ["Set the", "grid."],       note: "Six columns set the measure.", name: "Raster", angle: 0 },
+    { start: 3.35,  words: ["Bend the", "rule."],     note: "An arc can share a straight baseline.", name: "Bogen", angle: -0.08 },
+    { start: 6.7,   words: ["Find the", "interval."], note: "Wider intervals slow the eye.", name: "Abstand", angle: 0 },
+    { start: 10,    words: ["Leave it", "open."],     note: "The eye completes the missing circle.", name: "Gegenform", angle: 0.10 },
+    { start: 13.35, words: ["Tilt the", "axis."],     note: "One diagonal moves the centre of gravity.", name: "Achse", angle: -0.12 },
+    { start: 16.7,  words: ["Hold the", "tension."],  note: "Two opposing weights come to rest.", name: "Balance", angle: 0 },
+  ];
+  const cuts = studies.slice(1).map(s => s.start);
+  const scenes = studies.map((s, i) => ({ ...s, end: studies[i + 1]?.start ?? 20 }));
+  const captions = scenes.map(s => ({ start: s.start, end: s.end, text: s.note }));
+  const stage = new ExplainerStage({ id: "swiss-kinetic", title: "Zürich · Studies in Counterform",
+    duration: 20, fps: 30, bg: "#eee9dc", captions,
+    chapters: studies.map(s => ({ start: s.start, title: s.name })),
+    events: studies.map((s, i) => ({ t: s.start, sfx: i === 0 ? "stamp" : "shutter" })),
+  });
+  stage.meta.narration = captions.map(c => c.text).join(" ");
+  stage.meta.bgm = "editorial_pulse";
+
+  const paper = "#f6f1e5", black = "#161714", red = "#e83f22", blue = "#1946a2";
+  const grotesk = '"Helvetica Neue", Helvetica, Arial, sans-serif';
+  const mono = 'Menlo, Consolas, monospace';
+  const stock = document.createElement("canvas");
+  stock.width = stock.height = 191;
+  const grain = stock.getContext("2d"), rng = createRng(4208);
+  for (let n = 0; n < 860; n++) {
+    grain.fillStyle = n % 3 ? "rgba(30,26,19,.064)" : "rgba(255,251,236,.23)";
+    grain.fillRect(rng() * 191, rng() * 191, 0.6 + rng() * 1.2, 0.6 + rng() * 0.8);
+  }
+
+  function cross(ctx, x, y, r, col) {
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(x - r, y); ctx.lineTo(x + r, y);
+    ctx.moveTo(x, y - r); ctx.lineTo(x, y + r);
+    ctx.stroke();
+  }
+
+  // A continuous ink line is reset on the press: parallel rules, arch, stair, open disc, slash, S-curve.
+  function linePoint(study, band, u, t) {
+    const v = band / 17, pulse = Math.sin(t * 1.07);
+    switch (study) {
+      case 0:
+        return [-0.86 + v * 1.67, 0.79 - u * (1.07 + 0.46 * Math.cos(v * 3.6 + t * 0.68))];
+      case 1: {
+        const a = Math.PI + u * Math.PI, r = 0.23 + v * 0.82;
+        return [Math.cos(a) * r, 0.46 + Math.sin(a) * r * (1.14 + pulse * 0.06)];
+      }
+      case 2: {
+        const step = Math.floor(band / 3), shift = 0.085 * Math.sin(t * 0.87 + step * 0.4);
+        return [-1.03 + step * 0.22 + shift + u * (0.49 + step * 0.06), -0.85 + v * 1.72];
+      }
+      case 3: {
+        const r = 0.18 + v * 0.84, a = (-0.62 + u * 1.55) * Math.PI + t * 0.15;
+        return [Math.cos(a) * r, Math.sin(a) * r];
+      }
+      case 4: {
+        const d = 0.10 * Math.cos(v * 2.8 + t);
+        return [-1.14 + v * 1.43 + u * 0.84 + d, 0.90 - u * (1.43 + 0.21 * Math.sin(v * 3))];
+      }
+      default: {
+        const side = band < 9 ? -1 : 1, r = 0.32 + (band % 9) * 0.077;
+        const a = Math.PI * u + 0.09 * Math.sin(t * 0.7);
+        return [side * (0.43 + Math.cos(a) * r * 0.78), side * (Math.sin(a) * r - 0.09)];
+      }
+    }
+  }
+
+  const slabSets = [
+    [[-1.02,-0.99,0.64,0.39], [0.47,0.37,0.55,0.62]],
+    [[-1.03,0.44,2.06,0.43], [-0.95,-0.95,0.31,0.31]],
+    [[-0.99,-0.98,0.47,1.92], [0.49,-0.95,0.52,0.46]],
+    [[0.03,-1.01,0.97,1.99], [-0.98,0.55,0.41,0.42]],
+    [[-1,-0.96,1.99,0.37], [-0.97,-0.59,0.36,1.56]],
+    [[0.12,-1,0.90,0.98], [-1,0.02,0.92,0.94]],
+  ];
+  function printPlate(ctx, index, t, localT, r) {
+    const previous = (index + 5) % 6;
+    ctx.save();
+    ctx.scale(r, r);
+    for (let i = 0; i < 2; i++) {
+      const blend = index ? smoothstep(i * 0.09, 0.84 + i * 0.09, localT) : 1;
+      const s = slabSets[index][i].map((v, j) => lerp(slabSets[previous][i][j], v, blend));
+      s[0] += 0.026 * Math.sin(t * 0.87 + i * Math.PI);
+      ctx.fillStyle = withAlpha(black, 0.115);
+      ctx.fillRect(s[0] + 0.022, s[1] + 0.035, s[2], s[3]);
+      ctx.fillStyle = i ? blue : red;
+      ctx.fillRect(...s);
+      ctx.fillStyle = "rgba(255,255,255,.53)";
+      ctx.fillRect(s[0], s[1], s[2], 1.5 / r);
+    }
+    ctx.rotate(studies[index].angle + Math.sin(t * 0.53) * 0.022);
+    for (let band = 0; band < 18; band++) {
+      const blend = index ? smoothstep(0.011 * band, 0.91 + 0.011 * band, localT) : 1;
+      ctx.beginPath();
+      for (let j = 0; j <= 52; j++) {
+        const u = j / 52, before = linePoint(previous, band, u, t), after = linePoint(index, band, u, t);
+        const x = lerp(before[0], after[0], blend), y = lerp(before[1], after[1], blend);
+        if (j) ctx.lineTo(x, y);
+        else ctx.moveTo(x, y);
+      }
+      ctx.lineWidth = index === 2 ? 0.063 : 0.041;
+      ctx.strokeStyle = band % 6 === 5 ? paper : black;
+      ctx.lineJoin = "round";
+      ctx.lineCap = "butt";
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  stage.start((t, st) => {
+    const { ctx, W, H, isPortrait: p, safe } = st;
+    const { scene, localT, index } = resolveScene(t, scenes);
+    const left = safe.left + 24, right = safe.right - 24, top = safe.top + 18;
+    const bottom = H * (p ? 0.76 : 0.78) - 20, span = right - left;
+    drawSpotlightBackdrop(ctx, W, H, t, { bgTop: "#faf6e9", bgBottom: "#e8e2d4", primaryGlow: "#d4bc91",
+      secondaryGlow: "#ada79d", glowAlpha: 0.11, gridAlpha: 0, coneAlpha: 0 });
+    const pitch = span / 6, gridY = p ? 100 : 85;
+    ctx.strokeStyle = withAlpha(black, 0.105);
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let x = left - pitch; x < W + pitch; x += pitch) {
+      ctx.moveTo(x, 0); ctx.lineTo(x, H);
+    }
+    for (let y = top + 61 - gridY; y < H; y += gridY) {
+      ctx.moveTo(0, y); ctx.lineTo(W, y);
+    }
+    ctx.stroke();
+    if (!p) {
+      ctx.strokeStyle = withAlpha(black, 0.05);
+      ctx.beginPath();
+      for (let x = left - pitch / 2; x < W; x += pitch) {
+        ctx.moveTo(x, 0); ctx.lineTo(x, H);
+      }
+      ctx.stroke();
+    }
+    drawBokehDust(ctx, W, H, t, { count: 32, color: "#827968", accent: "#b67052", alpha: 0.20, seed: 426 });
+
+    const centerX = p ? W * 0.55 : left + span * 0.748;
+    const centerY = H * (p ? 0.454 : 0.445);
+    const radius = p ? W * 0.263 : Math.min(span * 0.196, H * 0.294);
+    const whip = (1 - smoothstep(0, 0.47, localT)) * (index % 2 ? -1 : 1);
+    const cam = computeBeatCamera(t, cuts, { pushZoom: 0.046, punchZoom: 0.036, driftX: 6, driftY: 4, punchShake: 1.8 });
+    st.useCamera({ ...cam, x: cam.x + whip * radius * 0.44, rotate: cam.angle }, () => {
+      ctx.translate(centerX, centerY);
+      for (const x of [-1.09, 1.09]) for (const y of [-1.09, 1.09]) cross(ctx, x * radius, y * radius, 12, withAlpha(black, 0.54));
+      printPlate(ctx, index, t, localT, radius);
+    });
+    ctx.fillStyle = ctx.createPattern(stock, "repeat");
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.fillStyle = black;
+    ctx.fillRect(left, top + 49, span, 3);
+    st.drawText("ZÜRICH   /   TYPOGRAFISCHE STUDIEN", left, top, {
+      family: grotesk, weight: 700, size: p ? 23 : 24, baseline: "top", color: black, maxWidth: span * 0.73 });
+    st.drawText("0" + (index + 1) + "  /  06", right, top, {
+      family: mono, size: 22, baseline: "top", color: black, align: "right", maxWidth: span * 0.23 });
+
+    const typeY = p ? top + 86 : H * 0.256;
+    const fontSize = p ? 109 : 139;
+    const typeW = p ? span * 0.92 : span * 0.488;
+    const enter = 1 - smoothstep(0, 0.77, localT);
+    scene.words.forEach((word, i) => {
+      const inset = i ? 32 + 60 * enter : 54 * (1 - enter);
+      st.drawText(word, left + inset, typeY + i * (fontSize + 24), {
+        size: fontSize, maxWidth: typeW - inset - 8, weight: 800, letterSpacing: -4.5, family: grotesk,
+        color: i ? red : black, baseline: "top", role: "headline",
+      });
+    });
+
+    const bandW = p ? span : span * 0.474, bandH = p ? 192 : 155, bandY = bottom - bandH;
+    const gaugeW = p ? 178 : 150, gaugeH = 54;
+    drawLiquidGlassCard(ctx, left, bandY, gaugeW, gaugeH, { radius: 1, accent: "#e3d8b3", sheenTime: t,
+      glow: true, tintTop: "rgba(37,39,35,.97)", tintBottom: "rgba(17,18,16,.98)", shadowBlur: 6 });
+    const gaugeX = left + 16;
+    drawEnergyConduit(ctx, [[gaugeX, bandY + 32],[left + gaugeW - 16, bandY + 32]], t, {
+      width: 1.35, color: "#ffaf82", pulses: 1, speed: 0.53 });
+    for (let i = 0; i < 21; i++) {
+      ctx.fillStyle = i % 5 ? "#aaa99f" : paper;
+      ctx.fillRect(gaugeX + (gaugeW - 32) * i / 20, bandY + 12, 1.5, i % 5 ? 5 : 12);
+    }
+    st.drawText(scene.name, left + gaugeW + 28, bandY + 13, { size: 26, family: mono, weight: 600,
+      baseline: "top", color: black, maxWidth: bandW - gaugeW - 40 });
+    st.drawText(scene.note, left, bandY + (p ? 91 : 83), {
+      size: p ? 40 : 34, family: grotesk, weight: 600, color: black, baseline: "top", maxWidth: bandW - 4, role: "caption" });
+    ctx.fillStyle = black;
+    ctx.fillRect(left, bottom - 3, span, 3);
+    drawImpactFlash(st, t, cuts, { color: "#fff6d9", window: 0.105, strength: 0.18 });
+    drawCutTransition(st, t, cuts, "shutter", { color: red, secondary: black, window: 0.118 });
+  });
+</script>
+</body>
+</html>

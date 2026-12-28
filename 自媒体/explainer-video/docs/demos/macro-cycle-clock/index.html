@@ -1,0 +1,690 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How the Credit Cycle Works</title>
+  <script type="importmap">{"imports":{"three":"../../vendor/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from "three";
+import { ExplainerStage } from "../../runtime/stage.js";
+import { TAU, clamp, lerp, smootherstep, spring, createRng, noise2D } from "../../runtime/motion.js";
+
+const shots = [
+  { start: 0, title: "How the Credit Cycle Works" },
+  { start: 3.2, title: "Lower rates", display: ["INTEREST", "RATES FALL"],
+    lines: ["New loans can cost less."] },
+  { start: 7.2, title: "Borrowing", display: ["CREDIT", "EXPANDS"],
+    lines: ["As borrowing grows,", "spending can rise."] },
+  { start: 11.6, title: "Demand", display: ["PRICES", "CLIMB"],
+    lines: ["Demand can lift prices", "for goods and homes."] },
+  { start: 15.8, title: "Tightening", display: ["RATES", "RISE"],
+    lines: ["Central banks may act", "to curb inflation."] },
+  { start: 19.8, title: "The credit cycle", display: ["THE CREDIT CYCLE"],
+    lines: ["Costlier loans", "can slow spending over time."] }
+];
+const chapters = shots.map(({title, start}, i) => ({ title, start, end: shots[i+1]?.start ?? 24 }));
+const captions = shots.slice(1).map(({lines}, i) => ({ ...chapters[i+1], text: lines.join(" ") }));
+const st = new ExplainerStage({
+  id: "macro-cycle-clock", title: chapters[0].title, duration: 24, fps: 30, bg: "#030921",
+  chapters, captions, events: [
+    {t: 0.2, sfx: "data_tick"}, {t: 3.2, sfx: "click"}, {t: 4.35, sfx: "chime"},
+    {t: 7.2, sfx: "whoosh"}, {t: 9.1, sfx: "click"}, {t: 11.6, sfx: "data_tick"},
+    {t: 15.8, sfx: "shutter"}, {t: 17, sfx: "click"}, {t: 19.8, sfx: "chime"}
+  ]
+});
+const params = new URLSearchParams(location.search);
+st.minimalHud = params.get("hud") !== "1";
+st.meta.bgm = "docu_drone";
+st.meta.narration = captions.map(c => c.text).join(" ");
+const g = st.ctx, ivory = "#fbf8ee", gold = "#f0d096", ink = "#030921";
+const { PI, cos, sin } = Math;
+function line(path, color, width, fill) {
+  const d = typeof path === "string" ? new Path2D(path) : path;
+  if (fill) { g.fillStyle = fill; g.fill(d); }
+  if (width) { g.lineWidth = width; g.strokeStyle = color; g.stroke(d); }
+}
+function circle(r, fill, stroke, w = 0, x = 0, y = 0) {
+  const d = new Path2D();
+  d.arc(x,y,r,0,TAU);
+  line(d,stroke,w,fill);
+}
+function gradient(grad, stops) {
+  stops.forEach(([at, color]) => grad.addColorStop(at,color));
+  return grad;
+}
+
+// Single-stroke nib drawings, in hundredths of a cap height. The uneven
+// shoulder and baseline are part of the lettering and stay fixed on seeks.
+const alphabet = {
+  A:[34,"M0 99L16 1L19 1L34 100M6 66L28 65"],
+  B:[32,"M0 99L1 1C37 -6 36 38 10 47C41 47 39 103 0 99"],
+  C:[30,"M29 20C29 -10 0 -14 0 49C0 109 26 111 30 79"],
+  D:[32,"M0 99L1 1C43 -6 43 103 0 99Z"],
+  E:[27,"M27 0L1 1L0 99L27 100M1 47H22"],
+  F:[28,"M28 0L1 1L0 100M1 48L22 47"],
+  G:[32,"M30 21C27 -12 0 -11 0 52C0 113 33 113 31 76L31 58H18"],
+  H:[32,"M1 1L0 100M32 0L31 99M1 47L31 46"],
+  I:[2,"M1 0L0 99"],
+  K:[32,"M0 0L1 100M32 0L1 53L32 100"],
+  L:[26,"M1 0L0 99L26 100"],
+  M:[44,"M0 100L2 0L22 63L42 1L44 99"],
+  N:[34,"M0 100L1 0L33 99L34 0"],
+  O:[33,"M17 0C-6 0 -5 100 16 100C39 100 39 0 17 0Z"],
+  P:[30,"M1 100L0 1C39 -7 40 52 1 53"],
+  R:[32,"M1 100L0 1C39 -8 38 46 3 48L32 100"],
+  S:[30,"M29 18C27 -11 0 -4 1 19C2 41 31 57 30 79C29 107 3 106 0 81"],
+  T:[34,"M0 1L34 0M17 1L16 100"],
+  U:[32,"M0 1L1 75C2 109 30 108 31 76L32 0"],
+  W:[49,"M0 0L11 100L25 22L38 99L49 0"],
+  X:[34,"M0 0L34 99M33 0L0 100"],
+  Y:[35,"M0 0L18 49L35 0M18 49L17 100"],
+  " ":[18,""]
+};
+for (const glyph of Object.values(alphabet)) glyph[1] = new Path2D(glyph[1]);
+function lettering(text, x, y, height, maxWidth, color = ivory, role = "title", stretch = 1) {
+  const glyphs = Array.from(text, c => alphabet[c]);
+  const small = role === "hub", tracking = small ? 16 : 19;
+  const advance = glyphs.reduce((w,[a]) => w+a+tracking, -tracking);
+  const scale = Math.min(height/100, maxWidth/((advance+14)*stretch));
+  g.save();
+  g.translate(x,y);
+  g.scale(scale*stretch,scale);
+  g.translate(-advance/2,-50);
+  glyphs.forEach(([w,d],i) => {
+    g.save();
+    g.translate(0,0.85*sin(i*8));
+    g.transform(1,0,0.013*cos(i*7),1,0,0);
+    line(d,color,small ? 10.5 : 8.2 + 0.4*cos(i*4));
+    g.restore();
+    g.translate(w+tracking,0);
+  });
+  g.restore();
+  // Path outlines have no browser font metrics, so register their ink bounds directly.
+  const dx = (advance/2+7)*scale*stretch, dy = 57*scale;
+  if (g.globalAlpha >= 0.25) st.frameTexts.push({
+    text,role,x0:x-dx,x1:x+dx,y0:y-dy,y1:y+dy,alpha:g.globalAlpha
+  });
+}
+function script(text, x, y, size, maxWidth, role = "caption") {
+  if (role === "caption" && params.get("nocap") === "1") return;
+  st.drawText(text,x,y,{
+    family: 'Georgia, "Times New Roman", serif', style:"italic", weight:700,
+    size,maxWidth,align:"center",baseline:"middle",color:ivory,role
+  });
+}
+
+// Continuous binding cloth. A soft pool follows the machinery across the page.
+function paper() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 512;
+  const ctx = c.getContext("2d"), img = ctx.createImageData(512,512), rng = createRng("vellum");
+  for (let i=0; i<512*512; i++) {
+    const x=i%512, y=i>>9;
+    const grain = noise2D(x/32,y/26,9)*2.1 + noise2D(x/6,y/3,2)*1.3 + (rng()-.5)*5;
+    img.data.set([7+grain,15+grain,39+grain,255],i*4);
+  }
+  ctx.putImageData(img,0,0);
+  return g.createPattern(c,"repeat");
+}
+const cloth = paper();
+function background(cx,cy,opening) {
+  g.fillStyle=cloth;
+  g.fillRect(0,0,st.W,st.H);
+  g.fillStyle=gradient(g.createRadialGradient(cx,cy,0,cx,cy,opening?1180:945),[
+    [0,opening?"#040b2340":"#345c8eaa"],[.38,opening?"#03091f38":"#18315b85"],
+    [.79,"#02082255"],[1,"#010319a6"]
+  ]);
+  g.fillRect(0,0,st.W,st.H);
+}
+function frame() {
+  const x = st.isPortrait?46:81, y = st.isPortrait?84:90;
+  const w = st.W-2*x, h = st.H-2*y;
+  g.save();
+  g.translate(x,y);
+  g.globalAlpha=0.91;
+  line(`M0 0H${w}V${h}H0Z`,"#ede4cf",3.6);
+  for (const i of [0,1]) for (const j of [0,1]) {
+    g.save();
+    g.translate(i*w,j*h);
+    g.scale(1-2*i,1-2*j);
+    line("M30 0C-11 0 -4 -36 15 -34C35 -32 36 -8 21 -12M0 30C0 -11 -36 -4 -34 15C-32 35 -8 36 -12 21","#ede4cf",3.6);
+    g.restore();
+  }
+  g.restore();
+}
+function crest(x,y,t,k) {
+  g.save();
+  g.translate(x,y); g.scale(k,k);
+  for (const sign of [-1,1]) {
+    g.save();
+    g.scale(sign,1);
+    line("M171 61H83C56 61 59 31 77 34C91 36 91 53 82 50",ivory,3.3);
+    g.restore();
+  }
+  const oval = new Path2D();
+  oval.ellipse(0,0,48,64,0,0,TAU);
+  line(oval,ivory,3);
+  circle(30,"#08132b",gold,2.6,0,7);
+  circle(8,null,gold,2.5,0,-36);
+  line("M-5 -27H5V-22H-5ZM-16 44Q0 54 16 44",gold,2.8);
+  g.translate(0,7);
+  for (let i=0;i<12;i++) {
+    line(i%3?"M0 -25V-22":"M0 -26V-19",ivory,i%3?1.7:2.5);
+    g.rotate(TAU/12);
+  }
+  g.rotate(-1.13+TAU*t/48);
+  line("M0 0V-14",gold,3.2);
+  g.rotate(1.53+TAU*t*11/48);
+  line("M0 6V-20",ivory,2.5);
+  circle(3.5,gold,ink,1);
+  g.restore();
+}
+function cover(t) {
+  const p=st.isPortrait, x=st.W/2, y=st.safe.top+st.safe.h/2, w=st.safe.w-40;
+  const u=t/3.2, z=.98+.055*u+.036*(1-(1-u)**3), dy=10*(1-spring(t));
+  crest(x,y-(p?432:340),t,(p?1.47:1)*z);
+  const words=p?["HOW THE","CREDIT CYCLE","WORKS"]:["HOW THE CREDIT","CYCLE WORKS"];
+  words.forEach((word,i) => lettering(word,x,y+(p?-203+i*184:-133+i*176)+dy,
+    (p?140:124)*z,w,ivory,"title",p?1.035:1.13));
+  const rule=y+(p?316:187), r=(p?279:286)*(.55+.45*smootherstep(0,1.2,t));
+  line(`M${x-r} ${rule}h${2*r}`,ivory,3.3);
+  script("In 24 Seconds",x,rule+(p?110:95),p?76:70,w,"subtitle");
+  script("A Clockwork Model",x,rule+(p?217:181),p?42:35,w,"subtitle");
+}
+
+// Orthographic vector renderer. Project the actual extrusion walls, then ink
+// the planar caps as continuous paths to keep fine engraving sharp at any zoom.
+const scene = new THREE.Scene(), train = new THREE.Group();
+scene.add(train);
+const camera = new THREE.OrthographicCamera(-1,1,1,-1,1,5000);
+camera.position.z = 2000;
+const thickness = 29;
+function gearGeometry(n,r) {
+  const shape = new THREE.Shape(), cap = new Path2D();
+  function contour(path, points) {
+    points.forEach(([angle, radius], i) => {
+      const x = cos(angle)*radius, y = sin(angle)*radius;
+      const op = i ? "lineTo" : "moveTo";
+      path[op](x,y); cap[op](x,-y);
+    });
+    path.closePath();
+    cap.closePath();
+  }
+  const teeth = [];
+  for (let i=0; i<n; i++) {
+    for (const [u,h] of [[-.50,-14],[-.32,-14],[-.26,-12],[-.15,9],[-.11,10.5],
+                          [.11,10.5],[.15,9],[.26,-12],[.32,-14]]) {
+      teeth.push([(i+u)*TAU/n,r+h]);
+    }
+  }
+  contour(shape,teeth);
+  for (let i=0;i<8;i++) {
+    const a = TAU*(i+.5)/8, slot = new THREE.Path(), points=[];
+    // Radiused corners where each spoke meets the rim and the boss.
+    for (let j=-6;j<=6;j++) points.push([a+j*.044,r*.747]);
+    const corner=[[.286,.743],[.300,.731],[.303,.714],[.269,.57],[.257,.554],[.238,.547]];
+    for (const [u,v] of corner) points.push([a+u,r*v]);
+    for (let j=5;j>=-5;j--) points.push([a+j*.042,r*.545]);
+    for (const [u,v] of corner.reverse()) points.push([a-u,r*v]);
+    contour(slot,points);
+    shape.holes.push(slot);
+  }
+  const geo = new THREE.ExtrudeGeometry(shape,{depth:thickness,bevelEnabled:false});
+  // Each pair of triangles in the straight extrusion forms one flat brass flank.
+  const {position,normal} = geo.attributes, walls=[];
+  for (let i=geo.groups[1].start;i<position.count;i+=6) {
+    walls.push({
+      normal:new THREE.Vector3().fromBufferAttribute(normal,i),
+      vertices:[0,1,4,2].map(j => new THREE.Vector3().fromBufferAttribute(position,i+j))
+    });
+  }
+  return {geo,cap,walls};
+}
+const gears=[];
+function addWheel(label,teeth,driver,angle,copper=false) {
+  const r=teeth*6, {geo,cap,walls}=gearGeometry(teeth,r);
+  const rotor=new THREE.Mesh(geo), axle=new THREE.Group();
+  if (driver) {
+    const span = r+driver.r;
+    axle.position.copy(driver.axle.position).add(new THREE.Vector3(span*cos(angle),span*sin(angle),0));
+  }
+  train.add(axle); axle.add(rotor);
+  const wheel={label,teeth,driver,angle,r,rotor,axle,cap,walls,copper};
+  gears.push(wheel);
+  return wheel;
+}
+const bank=addWheel("RATES",34);
+const credit=addWheel("CREDIT",24,bank,.48);
+const shop=addWheel("SPENDING",30,credit,-.51);
+const tag=addWheel("INFLATION",22,shop,.59,true);
+const house=addWheel("ASSETS",24,shop,-.69);
+function drive(t) {
+  // The area under a smooth speed ramp. The train brakes through zero at 17 s.
+  const ramp = (start,span) => {
+    const u=clamp((t-start)/span);
+    return span*u*u*u*(1-.5*u)+Math.max(0,t-start-span);
+  };
+  bank.rotor.rotation.z = -.16*t - .42*ramp(3.6,2.1) + 1.16*ramp(15.9,2.2);
+  for (const {rotor,driver,angle,teeth} of gears.slice(1)) {
+    rotor.rotation.z = angle+PI + (driver.teeth*(angle-driver.rotor.rotation.z)-PI)/teeth;
+  }
+}
+const proj = new THREE.Matrix4(), tmp = new THREE.Vector3();
+function matrix(object) {
+  return new THREE.Matrix4().multiplyMatrices(proj,object.matrixWorld);
+}
+function onPlane(m,z,paint) {
+  // Flip local y as well as projected y so illustrations are upright.
+  const e=m.elements;
+  g.save();
+  g.transform(e[0],e[1],-e[4],-e[5],e[12]+z*e[8],e[13]+z*e[9]);
+  paint();
+  g.restore();
+}
+const key=new THREE.Vector3();
+function drawFlanks(wheel,m) {
+  const rot = new THREE.Matrix3().getNormalMatrix(wheel.rotor.matrixWorld);
+  const n=new THREE.Vector3();
+  const edge=Math.min(1,thickness*Math.hypot(m.elements[8],m.elements[9])/10);
+  if (edge<.001) return;
+  for (const {normal,vertices} of wheel.walls) {
+    n.copy(normal).applyMatrix3(rot);
+    if (n.z<=0) continue;
+    const l=Math.max(0,n.dot(key)), shine=Math.pow(l,12);
+    const rim=Math.max(0,.86*n.x-.45*n.y+.22*n.z)**6;
+    const v=.162+.55*l+.4*shine+.36*rim;
+    g.fillStyle=`rgb(${232*v+40*rim} ${(wheel.copper?108:157)*v+76*rim} ${63*v+121*rim})`;
+    g.strokeStyle=g.fillStyle;
+    g.lineWidth=.8;
+    g.beginPath();
+    for (const point of vertices) {
+      tmp.copy(point).applyMatrix4(m);
+      g.lineTo(tmp.x,tmp.y);
+    }
+    g.closePath(); g.fill(); g.stroke();
+    // Engraved line around the back lip, only on the exposed side walls.
+    tmp.copy(vertices[0]).lerp(vertices[3],.14).applyMatrix4(m);
+    g.beginPath(); g.moveTo(tmp.x,tmp.y);
+    tmp.copy(vertices[1]).lerp(vertices[2],.14).applyMatrix4(m);
+    g.lineTo(tmp.x,tmp.y);
+    g.strokeStyle=`rgba(255,218,145,${edge*(.16+.36*l+.27*rim)})`;
+    g.lineWidth=1.1; g.stroke();
+  }
+}
+const brass=["#512e1b","#aa6c30","#ffe8a6","#ce9641","#714024","#e5a955","#fff1b9","#985526"];
+const copper=["#581f1f","#b74e2e","#ffc689","#cb6237","#752823","#e47742","#ffda94","#953621"];
+function alloy(r,a,warm) {
+  const x=r*cos(a), y=r*sin(a);
+  const colors=warm?copper:brass;
+  return gradient(g.createLinearGradient(-x,-y,x,y),
+    [0,.09,.23,.39,.56,.78,.87,1].map((at,i)=>[at,colors[i]]));
+}
+function screw(x,y,size,a) {
+  g.save(); g.translate(x,y); g.rotate(a);
+  circle(size*1.32,"#3c200e","#ffe6a6",.54);
+  circle(size,alloy(size,1.2-a,false),"#ffeabc",.6);
+  line(`M${-.71*size} .65h${1.42*size}`,"#fff4bf",size*.48);
+  line(`M${-.71*size} 0h${1.42*size}`,"#543619",size*.44);
+  g.restore();
+}
+// Light travels across the turned edges, independently of the rotating spokes.
+function rimLight(a) {
+  return gradient(g.createConicGradient(a,0,0),[
+    [0,"#ffe1a100"],[.08,"#fff8cecc"],[.11,"#fffeea"],[.17,"#ffc75600"],
+    [.33,"#ffc75600"],[.42,"#bddeffcc"],[.47,"#fff9e4"],[.54,"#b0dfff00"],
+    [.78,"#ffc34c00"],[.87,"#fff9d4"],[.92,"#fff4c190"],[1,"#ffe1a100"]
+  ]);
+}
+function face({cap,r,teeth,copper},angle) {
+  const metal=alloy(r,angle,copper);
+  const bevel=alloy(r,angle+PI,copper);
+  const glint=rimLight(angle);
+  g.fillStyle=metal;
+  g.fill(cap,"evenodd");
+  line(cap,"#331a11",3.6);
+  line(cap,bevel,2.25);
+  line(cap,glint,1.7);
+  circle(r*.79,null,"#5c351b",r*.044);
+  circle(r*.79,null,bevel,r*.025);
+  circle(r*.78,null,glint,1.8);
+  circle(r*.753,null,"#ffe8a8",.9);
+  circle(r*.537,null,"#55311a",2);
+  for (let i=0;i<8;i++) {
+    g.save(); g.rotate(i*TAU/8);
+    // Fluted ribs fan outward from a recessed, slotted fixing.
+    const rib=`M0 ${r*.552}L${-r*.033} ${r*.672}H${r*.033}Z`;
+    line(rib,"#693419b3",1,bevel);
+    line(`M0 ${r*.573}V${r*.664}`,"#fff0bdc4",1.4);
+    screw(0,r*.692,r*.027,i*1.91);
+    g.restore();
+  }
+  // Each tooth gets one crisp cut with a glint along its polished shoulder.
+  const cuts=new Path2D(), grooves=new Path2D();
+  for (let i=0;i<teeth*3;i++) {
+    const a=i*TAU/(teeth*3), r1=r*.818, r2=i%3===0?r-11:r-18;
+    const path=i%3?grooves:cuts;
+    path.moveTo(r1*cos(a),r1*sin(a)); path.lineTo(r2*cos(a),r2*sin(a));
+  }
+  line(grooves,"#4b250b99",1);
+  line(cuts,"#502709b3",1.8);
+  g.rotate(.008); line(cuts,glint,.98);
+}
+
+// Five miniature line engravings share a 100-unit field. The bearing stays
+// stationary while the toothed rim and its eight pierced spokes rotate.
+function engraving(wheel,t,wide,arrival) {
+  const pen = (path,w=3,fill=null,color=ivory) => line(path,color,w,fill);
+  const gilt = (path,w=2) => pen(path,w,null,gold);
+  const navy="#0b1b33";
+  if (wheel===bank) {
+    pen("M-46 -15L0 -39L46 -15Z M-42 -8H42 M-42 28H42 M-47 35H47",3.5);
+    if (wide) circle(4,gold,null,0,0,-23);
+    else {
+      // The cover watch becomes the clock in the pediment.
+      circle(6.4,navy,gold,1.8,0,-25);
+      g.save(); g.translate(0,-25);
+      gilt("M-2 -2L0 0",1.4);
+      g.rotate(.4+TAU*t/4); pen("M0 0V-4",1.3);
+      g.restore();
+      gilt("M-37 31.5H37",1.2);
+    }
+    for (const x of [-32,-11,11,32]) {
+      gilt(`M${x-5} -3h10M${x-5} 22h10`,3.4);
+      if (wide) gilt(`M${x} -2V21`,4);
+      else pen(`M${x-3} 0h6l1 20h-8Z`,1.2,"#c68f4b",gold);
+      if (!wide) pen(`M${x-1} 1v18`,1.35);
+    }
+  } else if (wheel===credit) {
+    const fan=.35+.4*arrival+.24*smootherstep(7.2,8.2,t)+.09*sin(t*3);
+    for (let i=2;i>=0;i--) {
+      g.save();
+      g.translate(0,5-i*(3+3*fan));
+      g.rotate(-.04-i*(.05+.11*fan));
+      pen("M-44 -22H44V22H-44Z",3,navy);
+      gilt("M-31 -16H31Q31 -9 38 -9V9Q31 9 31 16H-31Q-31 9 -38 9V-9Q-31 -9 -31 -16Z");
+      circle(12,null,ivory,2.5);
+      if (!wide) gilt("M4 -5C-5 -9 -8 -1 0 0S5 9 -5 5M0 -8V8",1.8);
+      for (const x of [-25,25]) circle(3,gold,null,0,x,0);
+      g.restore();
+    }
+  } else if (wheel===shop) {
+    if (!wide) {
+      g.save();
+      g.globalAlpha=.2+.65*arrival;
+      pen("M2 5H26V22H2Z",0,"#bf803d");
+      g.restore();
+      circle(1.4,gold,null,0,-12,21);
+      gilt("M0 26H28",1.7);
+    }
+    pen("M-35 -6V33H35V-6M-41 34H41 M-26 33V6H-7V33M2 5H26V22H2Z");
+    pen("M8 17L15 10M15 17L22 10",2.2);
+    for (let i=-2;i<=2;i++) {
+      pen(`M${i*13-6.5} -31h13L${i*17+8.5} -12q-8.5 16 -17 0Z`,2.6,i%2?navy:gold);
+    }
+    pen("M-34 -33H34",4);
+  } else if (wheel===tag) {
+    const swing=Math.max(0,t-12.72);
+    g.rotate(-.53+.04*sin(t*4)-.31*sin(swing*8)*Math.exp(-2*swing));
+    pen("M-43 -23H18L42 0L18 23H-43Z",3.4,navy);
+    if (!wide) gilt("M7 -17v4m0 7v4m0 7v4m0 6v2",1.8);
+    circle(4.5,null,gold,2.8,23,0);
+    gilt("M25 0Q65 -22 49 8",2.5);
+    pen("M-8 -11C-27 -19 -30 -3 -17 0S-7 17 -26 11M-17 -17V17");
+  } else {
+    pen("M-32 -4V32H32V-4M-43 2L0 -34L43 2M19 -19V-31H29V-10",3.8);
+    if (!wide) {
+      gilt("M-25 -5L0 -26L25 -5M-21 27H-1",1.5);
+      circle(1.3,ivory,null,0,-7,17);
+      g.save(); g.globalAlpha=arrival;
+      pen("M7 4H22V19H7Z",0,"#fff2bc");
+      g.restore();
+    }
+    gilt("M-19 31V4H-3V31M7 4H22V19H7ZM14 4V19M7 11H22M-40 33H40",3);
+    circle(5,null,gold,2.4,0,-12);
+  }
+}
+function bearing(wheel,angle,t,active,wide,roll) {
+  const {r}=wheel;
+  const cue=impulses.findLast(([start,to])=>to===wheel && t>=start);
+  const arrival=cue?smootherstep(.58,1.13,t-cue[0]):0;
+  g.rotate(roll);
+  g.scale(r/100,r/100);
+  circle(53,"#382110","#311b0b",2);
+  circle(51.5,alloy(52,angle,false),"#fff3b7",.8);
+  circle(50.9,null,rimLight(angle),1.5);
+  circle(47.5,"#331a0d","#55311c",.58);
+  const enamel=gradient(g.createRadialGradient(-16+6*cos(angle*2),-24,1,0,0,47),[
+    [0,wheel.copper?"#b04e32":active?"#38668a":"#284a70"],
+    [.72,wheel.copper?"#501824":"#0a1b36"],[1,"#010418"]
+  ]);
+  circle(45.7,enamel,gold,1);
+  circle(42.8,null,"#f0cb825c",.66);
+  arc(44,angle+1.99,angle+3.31,"#f5fbff88",.8);
+  g.save();
+  // Clear the label even at the lowest point of the swinging price tag.
+  if (wide) g.translate(0,wheel===tag ? -12.5 : -10);
+  const size=wide ? (wheel===tag ? .44 : .49) : .74;
+  g.scale(size,size);
+  engraving(wheel,t,wide,arrival);
+  g.restore();
+  if (active && wheel===bank && !wide) {
+    g.rotate(rateScale(t).needle);
+    line("M44 -4L54 0L44 4Z","#482311",.9,"#fff1c5");
+  }
+}
+
+// Project the full disks, including the rear edges of the teeth and the dial.
+// This envelope does not change with tooth phase, so the framing cannot flutter.
+function envelope(shown,hero) {
+  let l=Infinity, r=-Infinity, top=Infinity, bottom=-Infinity;
+  for (const wheel of shown) {
+    const e=wheel.axle.matrixWorld.elements;
+    function include(radius,z) {
+      const x=e[12]+e[8]*z, y=-e[13]-e[9]*z;
+      const dx=radius*Math.hypot(e[0],e[4]), dy=radius*Math.hypot(e[1],e[5]);
+      l=Math.min(l,x-dx); r=Math.max(r,x+dx);
+      top=Math.min(top,y-dy); bottom=Math.max(bottom,y+dy);
+    }
+    include(wheel.r+13,0);
+    include(wheel.r+13,thickness);
+    if (wheel===hero) include(wheel.r+(wheel===bank?61:44),thickness+4);
+  }
+  return {x:(r+l)/2,y:(top+bottom)/2,w:r-l,h:bottom-top};
+}
+
+// Lean into each contact, follow the split to the house, then square up
+// for the labeled view. All camera cues are functions of absolute shot time.
+function compose(i,t,u,p) {
+  const wide=i===5, right=i===2 || i===4;
+  const roll=p?-PI/2:0;
+  const move=.42*u+.58*smootherstep(0,.83,u);
+  const brake=smootherstep(15.8,17.05,t)-smootherstep(17.05,19.8,t);
+  const branch=smootherstep(12.6,14.5,t);
+  const [hero,shown,pan,tilt,fill] = [
+    null,
+    [bank,[bank,credit],.53-.47*move,-.24+.28*move,.86+.14*move],
+    [credit,[credit,shop],-.49+.63*move,.27-.36*move,.9+.092*sin(PI*u)],
+    [tag,[shop,tag,house],.38-.5*move,.28-.41*move,1-.115*move],
+    [bank,[bank],-.69+.65*move,-.31+.42*move,.91+.088*brake],
+    [null,gears,0,0,1-.066*move]
+  ][i];
+  train.position.z=-thickness;
+  scene.rotation.set(tilt,pan,roll,"XYZ");
+  scene.updateMatrixWorld(true);
+  const box=envelope(shown,hero);
+  // The unoccupied part of the illustration area is the available dolly travel.
+  const [l,top,r,bottom] = p
+    ? (wide?[94,338,986,1512]:[88,510,992,1438])
+    : (wide?[132,239,1788,871]:right?[116,124,1105,956]:[806,124,1804,956]);
+  const z=fill*Math.min((r-l)/box.w,(bottom-top)/box.h);
+  const track=1-2*move;
+  const offsetX=i===3 ? .28-.51*move : (i===4 ? -.22 : .33)*track;
+  const offsetY=i===3 ? .33-.59*branch : (i===1 ? -.24 : .3)*track;
+  const cx=(l+r)/2+(r-l-z*box.w)*(wide?0:p?-offsetY:offsetX);
+  const cy=(top+bottom)/2+(bottom-top-z*box.h)*(wide?0:p?offsetX:offsetY);
+  camera.left=-st.W/2; camera.right=st.W/2;
+  camera.top=st.H/2; camera.bottom=-st.H/2;
+  camera.zoom=z;
+  camera.updateProjectionMatrix();
+  camera.updateMatrixWorld();
+  proj.set(st.W/2,0,0,cx-box.x*z, 0,-st.H/2,0,cy-box.y*z, 0,0,1,0, 0,0,0,1);
+  proj.multiply(camera.projectionMatrix).multiply(camera.matrixWorldInverse);
+  key.set(-.78+.25*sin(t),.8,.52).normalize();
+  return {cx,cy,z,hero,wide,roll,right,shown,light:1.06+.27*sin(t*1.37)+pan};
+}
+
+// Counter-rotate the scale along with the engraving. Both pointers lie on
+// the same projected plane, including when the portrait train turns 90°.
+function rateScale(t) {
+  const low=t<15.8?-3.02:-2.64, high=t<15.8?-1.42:-.5;
+  const eased=smootherstep(3.55,4.95,t)-smootherstep(15.9,17.4,t);
+  return {low,high,needle:lerp(high,low,eased)};
+}
+function arc(radius,start,end,color,width) {
+  const path=new Path2D();
+  path.arc(0,0,radius,start,end);
+  line(path,color,width);
+}
+function dial(wheel,m,t,roll) {
+  const r=wheel.r+31;
+  onPlane(m,thickness+4,()=>{
+    g.rotate(roll);
+    circle(r+8,null,"#dac18873",1);
+    circle(r-4,null,"#dac18861",1);
+    for (let j=0;j<120;j++) {
+      const a=TAU*j/120, major=j%5===0, d=major?12:7;
+      line(`M${cos(a)*r} ${sin(a)*r}l${d*cos(a)} ${d*sin(a)}`,major?"#f4d29bd1":"#e5c5887a",major?1.8:1);
+    }
+    if (wheel!==bank) return;
+    const {low,high,needle}=rateScale(t);
+    arc(r+20,low,high,"#978566",2);
+    if (t<15.8) arc(r+20,needle,high,gold,3.2);
+    else arc(r+20,low,needle,gold,3.2);
+    for (const a of [low-.108,high+.108]) {
+      g.save();
+      g.translate((r+20)*cos(a),(r+20)*sin(a));
+      line(a<low?"M-6 0H6":"M-6 0H6M0 -6V6",ivory,2.7);
+      g.restore();
+    }
+    g.rotate(needle);
+    g.translate(r+20,0);
+    line("M-27 0L-1 -8L7 0L-1 8Z",ivory,1.5,"#c88636");
+    circle(2.6,ink);
+  });
+}
+// Follow the impulse across each mesh. A short reflection runs down the
+// driver, crosses the pitch point and picks out the next enamel bezel.
+const impulses = [
+  [4.4,credit], [8.05,shop], [12.13,tag], [13.32,house],
+  [20.03,credit], [20.75,shop], [21.47,tag], [21.83,house]
+];
+function transmit(t,view) {
+  for (const [start,to] of impulses) {
+    const dt=t-start;
+    if (dt<0 || dt>1.85 || !view.shown.includes(to)) continue;
+    const from=to.driver;
+    const p=smootherstep(0,.87,dt);
+    const distance=lerp(from.r*.51,from.r+to.r*.49,p);
+    const x=distance-from.r-to.r;
+    onPlane(matrix(to.axle),thickness+6,()=>{
+      g.rotate(-to.angle);
+      g.globalAlpha=smootherstep(0,.19,dt)*(1-smootherstep(.65,.94,dt));
+      const length=33*sin(PI*p);
+      line(`M${x-length} 0H${x}`,gold,2.5);
+      const halo=gradient(g.createRadialGradient(x,0,0,x,0,34),
+        [[0,"#fff9d9"],[.18,"#ffdc72bd"],[1,"#ffa52d00"]]);
+      circle(34,halo,null,0,x,0);
+      line(`M${x-12} 0l9 -3l3 -13l3 13l9 3l-9 3l-3 13l-3 -13Z`,null,0,ivory);
+      const progress=smootherstep(.67,1.43,dt);
+      g.globalAlpha=smootherstep(.65,.85,dt)*(1-smootherstep(1.27,1.85,dt));
+      if (progress>0) {
+        const edge=new Path2D();
+        edge.arc(0,0,to.r*.516,PI*(1-progress),PI*(1+progress));
+        g.shadowColor="#ffbb46"; g.shadowBlur=11;
+        line(edge,"#fff5c4",3);
+      }
+    });
+  }
+}
+function machine(t,view) {
+  const {hero,wide,roll,light,z} = view;
+  const visible=[];
+  for (const wheel of view.shown) {
+    const m=matrix(wheel.rotor), bearingMatrix=matrix(wheel.axle);
+    const center=new THREE.Vector3(0,0,thickness).applyMatrix4(m);
+    visible.push({wheel,m,bearingMatrix,center});
+  }
+  visible.sort((a,b)=>b.center.z-a.center.z);
+  for (const {wheel,m,bearingMatrix} of visible) {
+    if (wheel===hero) dial(wheel,bearingMatrix,t,roll);
+    onPlane(m,-28,()=>{
+      g.shadowBlur=21*z;
+      g.shadowColor="#000008ea";
+      g.shadowOffsetX=7*z; g.shadowOffsetY=17*z;
+      g.fillStyle="#000411b3"; g.fill(wheel.cap,"evenodd");
+    });
+  }
+  for (const {wheel,m} of visible) drawFlanks(wheel,m);
+  for (const {wheel,m,bearingMatrix,center} of visible) {
+    onPlane(m,thickness,()=>face(wheel,light+wheel.rotor.rotation.z+roll));
+    onPlane(bearingMatrix,thickness+4,()=>bearing(wheel,light,t,wheel===hero,wide,roll));
+    if (wide) {
+      const radius=wheel.r*z;
+      lettering(wheel.label,center.x,center.y+radius*.208,radius*.182,radius*.683,ivory,"hub",.93);
+    }
+  }
+  transmit(t,view);
+}
+function typeset(i,t,u,view) {
+  const {safe:s,isPortrait:p}=st, {right,wide}=view;
+  const {display,lines}=shots[i];
+  const x=p||wide?st.W/2:right?st.W-464:454;
+  const lift=13*(1-spring(t-shots[i].start));
+  if (wide) {
+    lettering(display[0],x,s.top+(p?94:95)+lift*.35,p?109:82,s.w-62);
+    if (p) lines.forEach((str,j)=>script(str,x,s.bottom-126+j*64,53,s.w-55));
+    else script(lines.join(" "),x,s.bottom-60,46,s.w-55);
+    return;
+  }
+  const w=p?s.w-80:672;
+  const h=p?117:129;
+  const y=p?s.top+116:s.top+270;
+  const gap=p?150:162;
+  const ruleY=p?s.bottom-225:y+gap+136;
+  const radius=lerp(155,210,smootherstep(0,.28,u));
+  display.forEach((word,j) => lettering(word,x,y+gap*j+lift,h,w));
+  line(`M${x-radius} ${ruleY}h${radius-17}m34 0h${radius-17}`,gold,2.5);
+  g.save();
+  g.translate(x,ruleY); g.rotate(PI/4);
+  g.fillStyle=gold; g.fillRect(-6,-6,12,12);
+  g.restore();
+  lines.forEach((str,j) => script(str,x,ruleY+(p?100:91)+(j-(lines.length-1)/2)*(p?66:58),p?55:48,w));
+}
+st.start(t => {
+  const i=shots.findLastIndex(shot=>shot.start<=t);
+  const u=(t-shots[i].start)/(chapters[i].end-shots[i].start);
+  g.save();
+  g.lineCap="round"; g.lineJoin="round";
+  if (i===0) {
+    background(st.W/2,st.H/2,true);
+    cover(t);
+  } else {
+    drive(t);
+    const view=compose(i,t,u,st.isPortrait);
+    background(view.cx,view.cy,false);
+    g.save();
+    const x=st.isPortrait?46:81, y=st.isPortrait?84:90;
+    g.beginPath(); g.rect(x,y,st.W-2*x,st.H-2*y); g.clip();
+    machine(t,view);
+    g.restore();
+    typeset(i,t,u,view);
+  }
+  frame();
+  g.restore();
+});
+</script>
+</body>
+</html>

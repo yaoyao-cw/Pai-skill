@@ -1,0 +1,945 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hawaii’s Logistics Problem</title>
+  <script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from "three";
+import { ExplainerStage } from "/core/runtime/stage.js";
+import { createPhysicalWorld } from "/core/runtime/physical-world.js";
+import { TAU, clamp, lerp, smoothstep, noise2D, createRng } from "/core/runtime/motion.js";
+
+const stage = new ExplainerStage({
+  id: "spotlight-map-flyover", title: "Hawaii’s Logistics Problem", duration: 24, fps: 30,
+  chapters: [
+    { start: 0, end: 4.2, title: "Landfall" },
+    { start: 4.2, end: 8.4, title: "Honolulu" },
+    { start: 8.4, end: 13, title: "The transfer" },
+    { start: 13, end: 18.6, title: "Interisland" },
+    { start: 18.6, end: 24, title: "Hilo" },
+  ],
+  events: [{ t: 0.1, sfx: "sub_drop" }, { t: 4.1, sfx: "whoosh" },
+    { t: 8.45, sfx: "click" }, { t: 12.75, sfx: "click" },
+    { t: 18.5, sfx: "whoosh" }, { t: 21, sfx: "chime" }],
+});
+stage.meta.bgm = "docu_drone";
+stage.meta.narration = "This container is bound for Hilo. So why is its ship pulling into Honolulu? Here, a crane lifts the box off the ship and loads it onto a barge. A tug takes it past Maui and into Hilo Bay. One box, two voyages.";
+
+const world = createPhysicalWorld("stratosphere-noon", { floor: false, shadowSpan: 8 });
+const { scene, camera, sun, hemi, rim, renderer } = world;
+const V = (x=0,y=0,z=0) => new THREE.Vector3(x,y,z);
+function group(parent) {
+  const g = new THREE.Group();
+  parent.add(g);
+  return g;
+}
+function mesh(parent, geo, mat, shadow = true) {
+  const m = new THREE.Mesh(geo, mat);
+  m.castShadow = m.receiveShadow = shadow;
+  parent.add(m);
+  return m;
+}
+const paint = (color, opts={}) => new THREE.MeshStandardMaterial({color, roughness: 0.73, ...opts});
+const daylight = group(scene), chart = group(scene);
+const ship = group(daylight), terminal = group(daylight);
+const white = "#fffdf5", ink = "#102336", ochre = "#ffad08", red = "#e73725";
+const cube = new THREE.BoxGeometry();
+const dummy = new THREE.Object3D();
+// Batch steelwork, railings and cargo separately so a lifting box can leave the stack.
+function batch(parent, parts, material = paint(0xffffff)) {
+  const m = new THREE.InstancedMesh(cube, material, parts.length);
+  parts.forEach(([color,x,y,z,w,h,d,rx=0,ry=0,rz=0],i) => {
+    dummy.position.set(x,y,z);
+    dummy.scale.set(w,h,d);
+    dummy.rotation.set(rx,ry,rz);
+    dummy.updateMatrix();
+    m.setMatrixAt(i,dummy.matrix);
+    m.setColorAt(i,new THREE.Color(color));
+  });
+  m.castShadow = m.receiveShadow = true;
+  parent.add(m);
+  return m;
+}
+
+// The data texture is sampled in world coordinates, including under moving hulls.
+function field(w,h,bytes,repeat=false) {
+  const tex = new THREE.DataTexture(bytes,w,h,THREE.RedFormat);
+  tex.magFilter = tex.minFilter = THREE.LinearFilter;
+  if (repeat) {
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.generateMipmaps = true;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+  }
+  tex.needsUpdate = true;
+  return tex;
+}
+const rng = createRng("trade winds");
+const grain = field(256,256,Uint8Array.from({length:65536},()=>rng()*256),true);
+const clock = {value:0}, detail = {value:grain};
+const surfaceVertex = `
+  varying vec3 p;
+  void main(){
+    p = (modelMatrix * vec4(position,1.)).xyz;
+    gl_Position = projectionMatrix * viewMatrix * vec4(p,1.);
+  }`;
+const noiseGLSL = `
+  varying vec3 p;
+  uniform sampler2D detail;
+  uniform float seconds;
+  float n(vec2 q){ return texture2D(detail,q/256.).r; }`;
+function surface(parent, span, uniforms, fragment) {
+  const plane = new THREE.PlaneGeometry(span,span).rotateX(-Math.PI/2);
+  return mesh(parent,plane,new THREE.ShaderMaterial({
+    uniforms:{detail, seconds:clock, ...uniforms},
+    vertexShader:surfaceVertex, fragmentShader:noiseGLSL+fragment
+  }),false);
+}
+
+// Match the far edge of the water to the same ray through the trade-wind haze.
+const skyGLSL = `
+  vec3 skyColor(vec3 ray,float t){
+    float h=max(0.,ray.y);
+    vec3 sky=mix(vec3(.83,.90,.94),vec3(.27,.58,.81),1.-exp(-h*4.7));
+    vec2 drift=ray.xz/(.16+h)*vec2(2.1,4.)+vec2(.045*t,0.);
+    float clouds=.53*n(drift)+.28*n(drift*2.7)+.13*n(drift*6.)+.06*n(drift*15.);
+    return mix(sky,vec3(1.,.983,.93),.57*smoothstep(.48,.78,clouds)*smoothstep(.0,.09,h));
+  }`;
+mesh(daylight,new THREE.SphereGeometry(175,32,16),new THREE.ShaderMaterial({
+  side:THREE.BackSide,depthWrite:false,uniforms:{detail,seconds:clock},vertexShader:surfaceVertex,
+  fragmentShader:noiseGLSL+skyGLSL+`
+    void main(){gl_FragColor=vec4(skyColor(normalize(p-cameraPosition),seconds),1.);}`
+}),false).renderOrder=-1;
+
+// One broad volcanic shoulder, deeply cut on the seaward face, between two coves.
+function coastHeight(x,z) {
+  const bend = noise2D(x*.35,z*.31,38) + .35*noise2D(x*.94,z*.61,24);
+  const point = Math.exp(-((x+2.15+.48*bend)**2)*.55);
+  const beach = -6.85+1.44*Math.cos((x+2.65)*.72)+1.7*point+.54*bend
+    +(.13+.24*point)*noise2D(x*3,z*2,14)+.055*noise2D(x*7,z*6,8);
+  const inland = beach-z;
+  const outcrop=point*smoothstep(.23,.84,noise2D(x*5,z*4,13))*(1-smoothstep(.14,1.02,Math.abs(inland)));
+  if(inland<0) return inland*(.31+.12*point)+outcrop*.26;
+  const u=x+.42*bend;
+  const peak=(cx,cz,rise,wx,wz)=>rise*Math.exp(-(((u-cx)/wx)**2+((z-cz)/wz)**2));
+  const ridge=peak(-3.9,-10.95,2.62,4.65,5.1)+peak(-.32,-11.6,1.86,2.43,4.76)
+    +peak(-2.3,-6.2,.63,1.58,3.27)+peak(10,-14,2.19,5.82,5)
+    +peak(-15,-15,1.87,5,5.8)+peak(2,-20,2.12,14,4.65);
+  const gully=Math.abs(noise2D(u*1.46+z*.48,z*.49,58));
+  const volcanic=.96-.18*gully+.077*bend+.036*noise2D(u*3,z*1.65,96);
+  const slope=smoothstep(.18-.18*point,4.95-.62*point,inland);
+  return lerp(-.4,.134*smoothstep(0,.84,inland)+.26*outcrop+slope*
+    (.23+ridge*volcanic+.14*bend+.036*noise2D(x*5,z*5,1)+.013*noise2D(x*9,z*9,7)),smoothstep(-27,-23,z));
+}
+const nx=512, nz=288;
+const coast = new THREE.PlaneGeometry(48,27,nx-1,nz-1).rotateX(-Math.PI/2).translate(0,0,-13.5);
+const cp=coast.attributes.position, depths=new Uint8Array(cp.count);
+for (let i=0;i<cp.count;i++){
+  const y=coastHeight(cp.getX(i),cp.getZ(i));
+  cp.setY(i,y);
+  depths[i]=255*clamp(.5+y*.21);
+}
+coast.computeVertexNormals();
+const colors = new Float32Array(cp.count*3);
+const leaf = new THREE.Color("#163d2b"), lime = new THREE.Color("#8a953f");
+const rock = new THREE.Color("#634136"), sand = new THREE.Color("#ffe4b1");
+const lava = new THREE.Color("#342e2b");
+for(let i=0;i<cp.count;i++){
+  const x=cp.getX(i), y=cp.getY(i), z=cp.getZ(i), steep=1-coast.attributes.normal.getY(i);
+  const spur=Math.exp(-((x+2.15)**2)*.56);
+  const c=leaf.clone().lerp(lime,clamp(.34+noise2D(x*1.43,z*1.43,72)*.49))
+    .lerp(rock,smoothstep(.24,.64,steep+.083*y+.16*noise2D(x*.81,z*.81,31)))
+    .lerp(sand,1-smoothstep(.064,.162,y+.027*noise2D(x*7,z*7,86)))
+    .lerp(lava,smoothstep(.18,.74,spur)*(1-smoothstep(.13,.58,y)));
+  c.multiplyScalar(.76+.46*rng()).toArray(colors,i*3);
+}
+coast.setAttribute("color",new THREE.BufferAttribute(colors,3));
+const foliage = paint(0xffffff,{vertexColors:true,roughness:.98});
+foliage.onBeforeCompile = shader => {
+  shader.uniforms.leafNoise=detail;
+  shader.vertexShader="varying vec3 terrainPos;\n"+shader.vertexShader.replace("#include <begin_vertex>",
+    "#include <begin_vertex>\nterrainPos = position;");
+  shader.fragmentShader="varying vec3 terrainPos; uniform sampler2D leafNoise;\n"+shader.fragmentShader
+    .replace("#include <color_fragment>",`#include <color_fragment>
+    // Blend independent projections on the cliffs so the canopy never streaks.
+    vec3 slope=abs(normalize(cross(dFdx(terrainPos),dFdy(terrainPos))));
+    vec3 weights=slope*slope;
+    vec3 tc=terrainPos*.175;
+    float crowns=dot(weights,vec3(texture2D(leafNoise,tc.zy).r,
+      texture2D(leafNoise,tc.xz).r,texture2D(leafNoise,tc.xy).r));
+    float thickets=texture2D(leafNoise,vec2(tc.x+tc.z*.36,tc.z-tc.y)*.31).r;
+    float fleck=texture2D(leafNoise,vec2(tc.x,tc.z-tc.y)*2.7).r;
+    diffuseColor.rgb*=mix(.89+.22*fleck,.22+.69*crowns+.47*thickets+.36*fleck,
+      smoothstep(.04,.23,terrainPos.y));`);
+};
+const headland = mesh(daylight,coast,foliage);
+const sea = surface(daylight,240,{
+  seabed:{value:field(nx,nz,depths)}, hull:{value:new THREE.Vector3()}, sailing:{value:1}
+},skyGLSL+`
+  uniform sampler2D seabed;
+  uniform vec3 hull;
+  uniform float sailing;
+  void main(){
+    vec2 q=p.xz;
+    float t=seconds;
+    float ground=texture2D(seabed,vec2(q.x/48.+.5,(q.y+6.*(1.-sailing))/27.+1.)).r;
+    float reef=n(q*1.4)*.52+n(q*4.)*.27+n(q*14.)*.21;
+    float shoal=smoothstep(.008,.47,ground+(reef-.5)*.36);
+    vec3 sea=mix(vec3(.006,.178,.243),vec3(.008,.484,.55),smoothstep(-4.,5.,-q.y));
+    sea=mix(sea,vec3(.12,.866,.805),shoal*.93);
+    sea+=vec3(.05,.21,.19)*(reef-.48);
+    vec2 swell=vec2(q.x+.06*sin(q.y*5.+t),q.y+.019*sin(3.*q.x+.72*t))*vec2(8.,39.);
+    float ripple=.6*n(swell+vec2(t,2.7*t))+.4*n(swell*2.3-vec2(t,3.*t));
+    float glitter=smoothstep(.676,.95,ripple)*smoothstep(-4.,6.,q.x-q.y*.48);
+    sea+=(ripple-.5)*vec3(.10,.17,.18)+glitter*vec3(.9,.89,.81);
+    float breaker=ground+(reef-.5)*.055;
+    float surf=1.-smoothstep(.004,.056,abs(breaker-.489));
+    surf+=.59*smoothstep(.66,.99,sin(breaker*105.-t*2.9))*smoothstep(.33,.465,breaker);
+    // Kelvin arms and prop wash in the moving ship's reference frame.
+    vec2 d=q-hull.xy;
+    float a=cos(hull.z), b=sin(hull.z);
+    vec2 local=vec2(d.x*a-d.y*b,d.x*b+d.y*a);
+    float back=3.92-local.y;
+    float lateral=abs(local.x);
+    float foam=.43*n(q*35.+t*.83)+.34*n(q*13.-t*.56)+.23*n(q*5.4+t*.32);
+    float run=max(back,0.);
+    float arm=.75*sqrt(smoothstep(-.12,1.56,run))+.174*max(0.,run-1.25);
+    float crest=lateral-arm+(foam-.5)*(.46+.053*run);
+    float wake=(1.-smoothstep(.025,.20+.044*run,abs(crest)))*(1.-smoothstep(3.,14.,run));
+    wake+=.7*(1.-smoothstep(.01,.23,abs(crest+.41)))*(1.-smoothstep(1.5,7.,run));
+    wake+=.95*(1.-smoothstep(.12,1.1+.095*run,lateral))*smoothstep(7.,8.5,run)*(1.-smoothstep(9.,22.,run));
+    wake+=.92*(1.-smoothstep(.03,.32,abs(lateral-.72)))*(1.-smoothstep(6.,8.,run));
+    wake+=1.35*(1.-smoothstep(.08,.64,length(vec2(lateral,back*1.28))+(foam-.5)*.42));
+    wake*=smoothstep(-.48,-.12,back)*sailing;
+    sea*=.60+.40*smoothstep(.55,1.18,lateral+.8*max(0.,abs(local.y)-3.25));
+    // Occlusion under the quay and the opposite berth.
+    float dock=1.-smoothstep(.89,1.46,abs(q.y+2.05));
+    float barge=1.-smoothstep(.68,1.,max(abs(q.x)-2.13,abs(q.y+4.29)));
+    sea*=1.-.57*max(dock,barge)*(1.-sailing);
+    float froth=clamp((surf+wake)*(.12+1.68*foam),0.,1.);
+    sea=mix(sea,vec3(.94,1.,.985),froth);
+    float haze=smoothstep(27.,75.,distance(cameraPosition,p));
+    gl_FragColor=vec4(mix(sea,skyColor(normalize(p-cameraPosition),t),haze),1.);
+  }`);
+
+// Cross sections run aft to forward. Each strake changes width with freeboard.
+const stations = [
+  [-3.86,.52],[-3.79,.615],[-3.69,.68],[-3.43,.722],[-3.18,.74],[2.42,.74],[2.72,.732],
+  [2.96,.704],[3.15,.652],[3.32,.58],[3.48,.484],[3.63,.36],[3.75,.236],[3.83,.136],[3.91,.012],
+];
+function marinePaint(shader){
+  shader.uniforms.saltNoise=detail;
+  shader.uniforms.swellTime=clock;
+  shader.vertexShader="varying vec3 plate;\n"+shader.vertexShader.replace("#include <begin_vertex>",
+    "#include <begin_vertex>\nplate=position;");
+  shader.fragmentShader="varying vec3 plate; uniform sampler2D saltNoise; uniform float swellTime;\n"+shader.fragmentShader
+    .replace("#include <color_fragment>",`#include <color_fragment>
+      float seam=plate.z+.24*abs(plate.x);
+      vec2 uvHull=vec2(seam,plate.y);
+      float streaks=texture2D(saltNoise,uvHull*vec2(.19,.013)).r;
+      float oxidized=texture2D(saltNoise,uvHull*.082).r;
+      vec2 weld=abs(fract(uvHull*vec2(2.7,7.)+.5)-.5);
+      float joint=1.-smoothstep(.006,.043,min(weld.x,weld.y));
+      diffuseColor.rgb*=.76+.49*streaks-.27*joint;
+      diffuseColor.rgb+=vec3(.075,.025,.006)*smoothstep(.60,.86,streaks)*oxidized;
+    `)
+    .replace("#include <opaque_fragment>",`
+      float caustic=texture2D(saltNoise,uvHull*vec2(.047,.19)+swellTime*.012).r;
+      outgoingLight+=vec3(.006,.057,.065)*(.25+caustic*caustic)*(1.-smoothstep(.0,.57,plate.y));
+      #include <opaque_fragment>`);
+}
+function strake(y0,y1,w0,w1,color) {
+  const geo=new THREE.BufferGeometry(), verts=[];
+  const ring=(y,w)=>[1,-1].flatMap(s=>(s>0?stations:stations.slice().reverse()).map(([z,x])=>{
+    const bow=smoothstep(2.94,3.91,z);
+    return [s*x*w,y+.116*bow*smoothstep(.13,.68,y),z-.27*bow*(1-smoothstep(-.1,.65,y))];
+  }));
+  const lo=ring(y0,w0), hi=ring(y1,w1);
+  for(let i=0;i<lo.length;i++){
+    const j=(i+1)%lo.length;
+    verts.push(...lo[i],...hi[i],...lo[j],...lo[j],...hi[i],...hi[j]);
+    if(y1===.68) verts.push(0,y1,0,...hi[j],...hi[i]);
+  }
+  geo.setAttribute("position",new THREE.Float32BufferAttribute(verts,3));
+  geo.computeVertexNormals();
+  const enamel=paint(color,{side:THREE.DoubleSide,metalness:.17,roughness:.44});
+  if(y1<.66) enamel.onBeforeCompile=marinePaint;
+  mesh(ship,geo,enamel);
+}
+strake(-.12,.135,.84,.93,"#ad301e");
+strake(.135,.63,.93,1,"#223748");
+strake(.63,.66,1,1,white);
+strake(.66,.68,1,1,"#354657");
+const fittings = [
+  [white,0,1.1,-2.66,1.08,.88,.51],[white,0,1.54,-2.64,1.51,.14,.46],
+  [ink,0,1.65,-2.63,1.39,.11,.39],[white,0,1.73,-2.64,1.5,.055,.49],
+  [red,0,1.14,-3.32,.56,.92,.38],[ink,0,1.62,-3.32,.58,.19,.41],
+  [white,0,1.97,-2.64,.027,.48,.027],[white,0,2.08,-2.64,.45,.024,.027],
+  [white,.33,1.87,-2.64,.025,.23,.025],[white,.33,1.98,-2.64,.22,.04,.061],
+  [white,0,.986,3.57,.024,.51,.024],[white,0,1.11,3.57,.27,.02,.02],
+  [ink,0,.778,3.48,.16,.073,.18],[ochre,0,1.26,3.57,.032,.048,.032],
+  [white,0,1.804,-2.66,.61,.11,.3],[ink,0,1.857,-2.66,.46,.019,.16],
+  [white,0,2.18,-2.64,.16,.018,.02],[red,0,2.237,-2.64,.025,.046,.025],
+  [white,0,1.334,-3.32,.566,.133,.396],
+];
+for(let i=-6;i<=6;i++) fittings.push([white,i*.102,1.65,-2.424,.014,.112,.026]);
+for(const side of [-1,1]){
+  for(let i=0;i<3;i++){
+    fittings.push([ink,side*.545,1.01+i*.17,-2.63,.016,.065,.32],
+      [white,side*.575,.965+i*.17,-2.63,.148,.028,.52]);
+  }
+  fittings.push(["#ff5809",side*.605,.91,-3.19,.19,.18,.45],
+    [white,side*.711,.767,-.33,.017,.016,5.94]);
+  for(let i=0;i<38;i++) fittings.push([white,side*.71,.723,-3.29+i*.16,.012,.088,.012]);
+  for(let j=0;j<6;j++){
+    const z=2.74+.19*j;
+    const x=.704-.426*(z-2.74)**2;
+    fittings.push([white,side*x,.729+.116*smoothstep(2.94,3.91,z),z,.012,.104,.012]);
+  }
+  fittings.push([white,side*.627,.815,3.036,.014,.014,.619,-.16,-side*.302],
+    [white,side*.294,.879,3.61,.014,.014,.74,-.12,-side*.755],
+    [ink,side*.194,.735,3.26,.15,.07,.22],[white,side*.194,.782,3.26,.081,.026,.135],
+    [ink,side*.612,.485,3.185,.035,.11,.142,0,-side*.394],
+    ["#a4aaa3",side*.629,.483,3.185,.027,.073,.1,0,-side*.394],
+    [white,side*.72,.733,-.33,.011,.01,5.94],
+    [white,side*.538,1.79,-2.63,.03,.095,.031],
+    [side>0?"#0dc781":red,side*.538,1.85,-2.63,.048,.05,.048]);
+  for(let j=0;j<9;j++) fittings.push(
+    [white,side*.704,.188+.033*j,-3.31,.013,.012,j%3===0 ? .095 : .048],
+    [white,side*.729,.188+.033*j,2.54,.013,.012,j%3===0 ? .095 : .048]);
+  for(let j=0;j<5;j++) fittings.push([ink,side*.724,.569,2.17+j*.139,.022,.044,.079]);
+  for(let j=0;j<4;j++) fittings.push([white,side*.688,1.65,-2.805+j*.114,.021,.124,.013]);
+  for(const z of [-3.36,-3.03]) fittings.push([white,side*.618,1.011,z,.027,.193,.028]);
+}
+batch(ship,fittings);
+
+// Paint corrugation, locking bars and small white placards directly on the cargo.
+const cargoPaint=paint(0xffffff);
+cargoPaint.onBeforeCompile=shader=>{
+  shader.vertexShader="varying vec3 crateFace; varying vec2 crateUV;\n"+shader.vertexShader
+    .replace("#include <begin_vertex>","#include <begin_vertex>\ncrateFace=abs(normal); crateUV=uv;");
+  shader.fragmentShader="varying vec3 crateFace; varying vec2 crateUV;\n"+shader.fragmentShader
+    .replace("#include <color_fragment>",`#include <color_fragment>
+      vec2 c=crateUV;
+      float u=mix(c.x,c.y,crateFace.y);
+      float flutes=mix(21.,6.,crateFace.z);
+      float rib=sin(u*flutes*6.283185);
+      float atten=1.-smoothstep(.16,.62,fwidth(u)*flutes);
+      vec2 edge=min(c,1.-c);
+      diffuseColor.rgb*=(.92+.22*clamp(1.67*rib,-1.,1.)*atten)*(.8+.28*smoothstep(0.,.24,edge.y));
+      float border=min(edge.x*.99,edge.y*.57);
+      diffuseColor.rgb*=.58+.42*smoothstep(.007,.019,border);
+      if(crateFace.z>.5 && abs(fract(c.x*4.)-.5)<.061) diffuseColor.rgb=vec3(.48);
+      if (crateFace.y < .5) {
+        if (edge.x < .043 && edge.y < .076) diffuseColor.rgb=vec3(.22,.24,.25);
+        if (edge.x < .023 && edge.y < .047) diffuseColor.rgb=vec3(.028);
+        if (c.x>.72 && c.x<.92 && c.y>.73 && c.y<.85 && crateFace.z<.5) {
+          diffuseColor.rgb=vec3(.86);
+          if (c.y>.76 && c.y<.82 && c.x>.74 && c.x<.90)
+            diffuseColor.rgb*=.12+.84*step(.32,fract(c.x*83.));
+        }
+        if (c.x>.08 && c.x<.15 && c.y>.69 && c.y<.90)
+          diffuseColor.rgb=mix(vec3(.036),vec3(.96,.83,.36),step(.5,fract(23.*c.x+9.*c.y)));
+      }
+    `);
+};
+const paints=["#d33720","#f46329","#135499","#c4d2cc","#e4e2cf","#316692","#9a2019","#1c7571",white];
+const cargoColor=()=>paints[Math.floor(rng()*paints.length)];
+const cargo=[], cw=.252, ch=.246, cl=.639;
+for(let row=-3;row<=4;row++){
+  for(let col=-2;col<=2;col++){
+    // Leave a clear diagonal to the box from both the bow and the crane camera.
+    const sightline=row===0 || row===1 || (col===0 && row>0);
+    const count=row===4 || sightline ? 2 : 2+Math.floor(rng()*2);
+    for(let k=0;k<count;k++){
+      cargo.push([cargoColor(),col*.264,.68+ch*(k+.5),row*.66,cw,ch,cl]);
+    }
+  }
+}
+batch(ship,cargo,cargoPaint);
+const freight = batch(daylight,[["#ffb719",0,0,0,cw,ch,cl]],cargoPaint);
+// The handling frame stays with the hero box from the stack to the receiving deck.
+const frame=[];
+for(const side of [-1,1]){
+  for(const end of [-1,1]){
+    frame.push(["#bd6309",side*.123,0,end*.311,.009,.232,.015],
+      ["#ffca45",side*.124,end*.113,0,.011,.016,.625]);
+    for(const h of [-1,1]) frame.push(["#555859",side*.121,h*.114,end*.307,.018,.019,.025]);
+  }
+  for(let j=0;j<3;j++) frame.push([white,side*.127,-.075,-.22+.045*j,.004,.019,.027,-.45]);
+}
+batch(freight,frame);
+const stackY=.68+ch*2.5;
+
+// Pier between two berths, parallel to both hulls. The gantry spans both decks.
+const yard=[
+  ["#465465",0,.1,-2.05,22,.42,1.92],["#bbb7a6",0,.33,-2.05,22,.06,1.92],
+  [ink,0,.12,-4.29,5.65,.4,1.47],[red,0,.305,-4.29,5.68,.065,1.48],
+  ["#7e887f",0,.354,-4.29,5.61,.04,1.43],
+];
+const apron=[];
+for(let j=-20;j<=20;j++){
+  yard.push([ink,j*.5,.14,-1.06,.12,.37,.088],[ochre,j*.5,.366,-2,.26,.014,.036]);
+  if(Math.abs(j)>4) for(let k=0;k<2;k++) {
+    apron.push([cargoColor(),j*.49,.36+(k+.5)*ch,-2.15,cw,ch,cl]);
+  }
+}
+for(let row=-3;row<=3;row++) for(let col=-2;col<=2;col++){
+  apron.push([cargoColor(),row*.66,.374+ch*.5,-4.29+col*.264,cw,ch,cl,0,Math.PI/2]);
+}
+batch(terminal,yard);
+batch(terminal,apron,cargoPaint);
+const steel=[];
+for(const x of [0,-4.2,4.2,-8.4,8.4]){
+  for(const s of [-1,1]){
+    const u=x+s*1.04;
+    for(const z of [-1.4,-2.7]){
+      steel.push([ink,u,.48,z,.37,.24,.26],[red,u,1.96,z,.129,2.88,.13],
+        [white,u,2.82,z,.14,.19,.14],[red,u,3.8,z,.091,.88,.092],
+        ["#a6201b",u,1.71,z,.158,2.2,.076],[ochre,u,.632,z,.18,.058,.171],
+        [ink,u,3.136,z,.164,.064,.19]);
+      for(let j=0;j<8;j++) steel.push(["#ff7254",u,1.02+j*.24,z,.143,.022,.14]);
+    }
+    // Catwalk, handrail and triangulated boom web.
+    steel.push([red,u,3.705,-2.05,.061,.066,6.57],[white,u+s*.081,3.54,-2.05,.014,.015,6.56]);
+    for(let j=0;j<18;j++){
+      const z=-5.1525+j*.365;
+      steel.push([red,u,3.539,z,.036,.036,.46,j%2 ? .693 : -.693],
+        [white,u+s*.081,3.463,z,.012,.151,.013]);
+    }
+    for(const z of [-1.64,-2.46]) steel.push([red,u,2.898,z,.069,.81,.061,z<-2 ? .613 : -.613]);
+    steel.push([red,u,3.32,-2.05,.13,.17,6.57],[white,u,3.21,-2.05,.14,.055,6.57],
+      [red,u,4.26,-2.05,.13,.12,1.45],[ink,u,3.84,-.16,.026,.026,2.62,.332],
+      [ink,u,3.84,-3.94,.026,.026,2.62,-.332]);
+  }
+  for(const z of [-1.4,-2.7]) steel.push([red,x,3.34,z,2.17,.18,.17],[red,x,4.23,z,2.12,.11,.12]);
+}
+batch(terminal,steel);
+const trolley=batch(terminal,[[ochre,0,3.116,0,2.21,.148,.38],[ink,0,3.22,0,.94,.19,.34],
+  [white,-.744,2.968,0,.302,.25,.325],["#144654",-.744,2.987,0,.309,.122,.33]]);
+const spreader=batch(terminal,[
+  [ochre,0,0,0,.69,.075,.289],[ink,0,.05,0,.43,.04,.24],
+  ["#ffcc37",0,.039,0,.694,.008,.298],["#6a3d13",0,-.035,0,.694,.008,.295],
+  ...[-1,1].flatMap(s=>[-1,1].map(d=>[ink,s*.273,.052,d*.105,.066,.047,.047])),
+  ...Array.from({length:12},(_,i)=>[ink,(i-5.5)*.052,0,0,.024,.072,.293,0,0,-.33]),
+]);
+for(const x of [-.273,.273]) for(const z of [-.105,.105]){
+  const pulley=mesh(spreader,new THREE.CylinderGeometry(.03,.03,.054,16),paint("#78776d",{metalness:.55}));
+  pulley.position.set(x,.058,z);
+  pulley.rotation.x=Math.PI*.5;
+}
+const cables=batch(terminal,[-1,1].flatMap(s=>[-1,1].map(d=>[ink,s*.273,0,d*.105,.012,1,.012])));
+function hoist(t){
+  const lift=smoothstep(8.53,9.63,t), travel=smoothstep(9.51,11.69,t), lower=smoothstep(11.58,12.65,t);
+  const z=-4.29*travel, y=lerp(lerp(stackY,2.37,lift),.374+ch*1.5,lower);
+  freight.position.set(0,y,z);
+  freight.rotation.set(0,Math.PI/2,0);
+  trolley.position.z=z;
+  spreader.position.set(0,y+ch*.5+.038+smoothstep(12.7,13.26,t)*.62,z);
+  cables.position.set(0,(spreader.position.y+3.06)*.5,z);
+  cables.scale.y=3.06-spreader.position.y;
+}
+
+// Hand-drawn shorelines in degrees west / north. Vertical relief is exaggerated.
+// The final array for each island gives summit positions, relative rise and radius.
+const geo = (west,north,y=0) => V((157-west)*4.2,y,(20.6-north)*4.5);
+const islands=[
+  // Kaua‘i, Ni‘ihau
+  [[[159.79,22.06],[159.64,22.18],[159.34,22.23],[159.29,22.04],[159.34,21.96],[159.45,21.87],[159.61,21.89],[159.75,21.98]],[[159.54,22.08,.83,1.24]]],
+  [[[160.24,21.79],[160.15,21.91],[160.09,22.02],[160.04,21.99],[160.1,21.83],[160.21,21.77]],[]],
+  // O‘ahu
+  [[[158.28,21.58],[158.12,21.58],[158.04,21.62],[157.99,21.69],[157.96,21.71],[157.92,21.66],
+    [157.84,21.55],[157.85,21.46],[157.79,21.42],[157.74,21.46],[157.75,21.41],[157.71,21.38],
+    [157.69,21.33],[157.65,21.31],[157.7,21.26],[157.77,21.27],[157.81,21.25],[157.88,21.3],
+    [157.96,21.31],[157.97,21.36],[158.01,21.32],[158.11,21.29],[158.14,21.37],[158.19,21.44],[158.22,21.5]],
+    [[158.15,21.5,.58,.63],[158.1,21.42,.4,.52],[157.97,21.61,.54,.59],[157.92,21.49,.66,.58],[157.86,21.39,.52,.57],[157.76,21.32,.35,.4]]],
+  // Moloka‘i, Lāna‘i, Kaho‘olawe
+  [[[157.31,21.1],[157.26,21.22],[157.18,21.2],[157.06,21.16],[156.98,21.18],[156.98,21.22],
+    [156.94,21.18],[156.78,21.16],[156.7,21.07],[156.82,21.03],[157.04,21.09],[157.2,21.1]],
+    [[156.85,21.11,.49,.82],[157.21,21.15,.22,.43]]],
+  [[[157.06,20.92],[156.98,20.94],[156.81,20.86],[156.83,20.76],[156.9,20.74],[157.01,20.79]],[[156.91,20.83,.41,.59]]],
+  [[[156.71,20.55],[156.6,20.59],[156.54,20.53],[156.63,20.5]],[]],
+  // Maui
+  [[[156.7,20.94],[156.61,21.04],[156.53,20.98],[156.49,20.9],[156.38,20.94],[156.27,20.93],
+    [156.13,20.87],[155.99,20.79],[156.05,20.65],[156.24,20.62],[156.42,20.58],[156.46,20.67],
+    [156.45,20.78],[156.51,20.8],[156.57,20.77],[156.65,20.85]],
+    [[156.59,20.91,.57,.6],[156.26,20.72,.92,1.24]]],
+  // Hawai‘i
+  [[[156.06,19.73],[156.04,19.84],[155.91,19.97],[155.82,20.04],[155.88,20.19],[155.87,20.27],
+    [155.73,20.22],[155.61,20.13],[155.44,20.09],[155.26,20.03],[155.1,19.91],[155.09,19.78],
+    [155.08,19.73],[155.01,19.74],[154.94,19.64],[154.81,19.52],[154.89,19.42],[155.05,19.33],
+    [155.28,19.26],[155.51,19.12],[155.67,18.91],[155.78,19.03],[155.91,19.1],[155.88,19.34],
+    [155.95,19.47],[155.98,19.62]],
+    [[155.79,20.13,.61,1.14],[155.47,19.82,1.64,2.41],[155.61,19.46,1.53,2.98],
+      [155.87,19.69,.91,1.56],[155.28,19.41,.57,1.9]]],
+];
+function shoreline(points){
+  const edges=points.map(({x,z},i)=>{
+    const next=points[(i+1)%points.length], dx=next.x-x, dz=next.z-z;
+    return {x,z,dx,dz,inv:1/(dx*dx+dz*dz)};
+  });
+  return (x,z)=>{
+    let inside=false, sq=Infinity;
+    for(const e of edges){
+      const a=x-e.x, b=z-e.z;
+      if((b<0)!==(b<e.dz) && a<e.dx*b/e.dz) inside=!inside;
+      const f=clamp((a*e.dx+b*e.dz)*e.inv);
+      sq=Math.min(sq,(a-f*e.dx)**2+(b-f*e.dz)**2);
+    }
+    return (inside?1:-1)*Math.sqrt(sq);
+  };
+}
+const atlasSize=1280, scale=atlasSize/32;
+const bathy=new Uint8Array(atlasSize**2);
+const beacon={value:V()};
+const stone=paint(0xffffff,{vertexColors:true,roughness:.89});
+stone.onBeforeCompile=shader=>{
+  shader.uniforms.grit=detail;
+  shader.uniforms.focus=beacon;
+  shader.vertexShader="varying vec3 land;\n"+shader.vertexShader.replace("#include <begin_vertex>",
+    "#include <begin_vertex>\nland=position;");
+  shader.fragmentShader="varying vec3 land; uniform sampler2D grit; uniform vec3 focus;\n"+shader.fragmentShader
+    .replace("#include <color_fragment>",`#include <color_fragment>
+      float level=land.y*10.;
+      float width=max(.018, fwidth(level));
+      float line=(1.-smoothstep(.0,width,abs(fract(level+.5)-.5)))*(1.-smoothstep(.25,.58,width));
+      float grainStone=texture2D(grit,land.xz*.26).r;
+      diffuseColor.rgb *= .73+.48*grainStone;
+      diffuseColor.rgb += vec3(.095,.125,.106)*line;
+    `)
+    .replace("#include <opaque_fragment>",`
+      float grazing=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),3.);
+      float lightPool=1.-smoothstep(.22,1.78,distance(land.xz,focus.xz));
+      float coastEdge=1.-smoothstep(.015,.091,land.y);
+      outgoingLight+=vec3(.007,.063,.073)*(grazing+.9*coastEdge);
+      outgoingLight+=vec3(.047,.024,.005)*lightPool*(.4+grainStone);
+      #include <opaque_fragment>
+    `);
+};
+const forest=new THREE.Color("#296459"), basalt=new THREE.Color("#516768");
+const rimrock=new THREE.Color("#c8ad80"), shoals=new THREE.Color("#7edacb");
+const lights=[];
+for(const [coastline,peaks] of islands){
+  const polygon=coastline.map(([w,n])=>geo(w,n));
+  const sd=shoreline(polygon);
+  const {min,max}=new THREE.Box3().setFromPoints(polygon);
+  const summits=peaks.map(([w,n,h,r])=>[geo(w,n),h,r]);
+  // A shared distance field keeps the offshore depth lines tied to the carved edge.
+  for(let j=Math.floor((min.z+14)*scale);j<(max.z+18)*scale;j++){
+    for(let i=Math.floor((min.x+16)*scale);i<(max.x+20)*scale;i++){
+      if(i<0||i>=atlasSize||j<0||j>=atlasSize) continue;
+      const d=sd((i+.5)/scale-18,(j+.5)/scale-16);
+      const k=j*atlasSize+i;
+      bathy[k]=Math.max(bathy[k],Math.round(255*clamp(1+d/2)));
+    }
+  }
+  const w=max.x-min.x+.18, d=max.z-min.z+.18;
+  const geoLand=new THREE.PlaneGeometry(w,d,Math.ceil(w*44),Math.ceil(d*44));
+  geoLand.rotateX(-Math.PI/2).translate((min.x+max.x)/2,0,(min.z+max.z)/2);
+  const vertices=geoLand.attributes.position, rgb=new Float32Array(vertices.count*3);
+  for(let i=0;i<vertices.count;i++){
+    const x=vertices.getX(i),z=vertices.getZ(i);
+    const fine=noise2D(x*34,z*34,5);
+    const dist=sd(x,z)+.024*noise2D(x*9,z*9,903)+.012*fine;
+    const fold=noise2D(x*4,z*4,84);
+    let height=0;
+    const warp=noise2D(x*3,z*3,385);
+    for(const [center,h,r] of summits){
+      // Valleys radiate from the caldera, broadening as they reach the sea.
+      const dx=x-center.x+.039*fold, dz=z-center.z+.044*warp;
+      const radius=Math.hypot(dx,dz)/r;
+      if(radius>=1) continue;
+      const a=Math.atan2(dz,dx)+.05*fold;
+      const cuts=Math.abs(Math.sin(a*8+warp*1.39)+.45*Math.sin(a*17+2*radius));
+      const flute=1-.108*cuts*smoothstep(.025,.24,radius);
+      height=Math.max(height,h*(1-smoothstep(0,1,Math.pow(radius,.74)))*flute);
+    }
+    const gullies=Math.abs(noise2D(7*x+fold,6*z,82));
+    const y=dist<0 ? Math.max(-.07,dist*3) : .035+smoothstep(0,.27,dist)*
+      (.046+height*(1-.092*gullies+.072*fold)+.022*fold+.009*fine);
+    vertices.setY(i,y);
+    forest.clone().lerp(basalt,clamp(.16+.31*fold+y*.75)).lerp(rimrock,smoothstep(.5,1.43,y))
+      .lerp(shoals,1-smoothstep(0,.048,dist)).multiplyScalar(.87+.18*fine).toArray(rgb,i*3);
+    if(dist>.025 && dist<.14 && noise2D(x*3,z*3,555)>.17 && rng()<.17) lights.push(x,y+.014,z);
+  }
+  geoLand.setAttribute("color",new THREE.BufferAttribute(rgb,3));
+  geoLand.computeVertexNormals();
+  mesh(chart,geoLand,stone);
+}
+const towns=new THREE.BufferGeometry();
+towns.setAttribute("position",new THREE.Float32BufferAttribute(lights,3));
+chart.add(new THREE.Points(towns,new THREE.PointsMaterial({size:.014,color:"#ffdc8c",toneMapped:false})));
+
+const vessel={value:new THREE.Vector4()};
+surface(chart,160,{shelf:{value:field(atlasSize,atlasSize,bathy)},focus:beacon,vessel},`
+  uniform sampler2D shelf;
+  uniform vec3 focus;
+  uniform vec4 vessel;
+  float contour(float v){
+    float aa=max(.001,fwidth(v));
+    return (1.-smoothstep(.0,1.05*aa,abs(fract(v+.5)-.5)))*(1.-smoothstep(.2,.5,aa));
+  }
+  void main(){
+    vec2 q=p.xz;
+    float shelfDepth=texture2D(shelf,(q+vec2(18.,16.))/32.).r;
+    float trenches=n(q*.83)*.51+n(q*2.1)*.26+n(q*6.2)*.15+n(q*24.)*.08;
+    float depth=shelfDepth*(.967+.066*trenches);
+    float edge=pow(depth,6.);
+    float lamp=1.-smoothstep(.1,2.36,distance(q,focus.xz));
+    vec3 c=mix(vec3(.015,.064,.107),vec3(.03,.22,.28),depth*.76+trenches*.24);
+    c+=vec3(.03,.08,.09)*(trenches-.5);
+    c+=vec3(.015,.233,.263)*edge;
+    c+=vec3(.15,.45,.395)*smoothstep(.96,1.01,depth);
+    c+=vec3(.055,.129,.15)*contour(depth*9.+trenches*.32)*smoothstep(0.,.68,depth);
+    float meridian=contour(q.x/2.1);
+    float parallel=contour(q.y/2.25);
+    c+=vec3(.055,.102,.115)*(.55*max(meridian,parallel)+min(meridian,parallel));
+    c+=vec3(.038,.127,.145)*lamp+vec3(.24,.14,.028)*pow(lamp,6.);
+    // Bow curls and twin fans turn in the tangent frame of the actual tow.
+    if(vessel.w>0. && lamp>.01){
+      vec2 d=(q-focus.xz)/vessel.z;
+      vec2 local=vec2(abs(dot(d,vec2(vessel.y,-vessel.x))),dot(d,vessel.xy));
+      float spray=n(local*vec2(98.,36.)+vec2(0.,seconds*5.));
+      float aft=.15-local.y;
+      float curl=abs(local.x-.13-.164*aft+(spray-.5)*.085);
+      float foam=(1.-smoothstep(.004,.063+.05*max(aft,0.),curl))*
+        smoothstep(-.04,.16,aft)*(1.-smoothstep(.34,1.73,aft));
+      foam+=.72*(1.-smoothstep(.028,.11,abs(local.x-.08+.14*(local.y-.39))))*
+        smoothstep(.12,.34,local.y)*(1.-smoothstep(.4,.555,local.y));
+      float shadow=1.-smoothstep(.125,.21,max(local.x,abs(local.y+.115)-.176));
+      c=mix(c,vec3(.73,.94,.92),foam*spray*vessel.w);
+      c*=1.-shadow*.69*vessel.w;
+    }
+    gl_FragColor=vec4(c,1.);
+  }`);
+const lamp=new THREE.SpotLight(0xffda92,185,15,.392,.78,2);
+chart.add(lamp,lamp.target);
+
+// Both the illuminated trail and the model use arc length, including around bends.
+const honolulu=geo(157.882,21.275,.074), hilo=geo(155.066,19.757,.074);
+const basic = color=>new THREE.MeshBasicMaterial({color,toneMapped:false});
+function lane(points){
+  const path=new THREE.CatmullRomCurve3(points);
+  path.arcLengthDivisions=800;
+  const count=840;
+  const groupLane=group(chart);
+  const lines=[["#db6417",.04],["#ffbe27",.029],["#fff4b4",.014]].map(([c,r],i)=>{
+    const mat=basic(c);
+    const tip={value:0};
+    mat.onBeforeCompile=shader=>{
+      shader.uniforms.tip=tip;
+      shader.vertexShader="varying float along;\n"+shader.vertexShader.replace("#include <begin_vertex>",
+        "#include <begin_vertex>\nalong=uv.x;");
+      shader.fragmentShader="uniform float tip; varying float along;\n"+shader.fragmentShader
+        .replace("#include <clipping_planes_fragment>",`#include <clipping_planes_fragment>
+          if(along>tip) discard;`);
+    };
+    const line=mesh(groupLane,new THREE.TubeGeometry(path,count,r,8,false),mat,false);
+    line.position.y=[0,.02,.04][i];
+    line.userData.tip=tip;
+    return line;
+  });
+  return {path,show(p,wide){
+    groupLane.visible=p>0;
+    lines.forEach((l,i)=>{
+      l.visible=wide||i!==0;
+      l.userData.tip.value=p;
+      l.geometry.setDrawRange(0,Math.ceil(p*count)*48);
+    });
+  }};
+}
+function seaPoint(x,z){return V(x,.074,z)}
+const inbound=lane([seaPoint(11.5,-11),seaPoint(4.8,-7.5),seaPoint(-.65,-4.84),seaPoint(-2.28,-3.32),
+  seaPoint(-3.08,-2.76),seaPoint(-3.63,-2.86),honolulu]);
+// Start the visible approach the same distance from port, regardless of overscan.
+const approach=1-7.14/inbound.path.getLength();
+const onward=lane([honolulu,seaPoint(-3.59,-2.48),seaPoint(-2.39,-1.08),seaPoint(.84,.85),
+  seaPoint(2.21,.94),seaPoint(4.78,.81),seaPoint(6.94,1.69),seaPoint(8.48,3.23),hilo]);
+const tow=group(chart);
+const deck=[
+  [ink,0,.047,-.14,.26,.083,.56],[red,0,.092,-.14,.268,.038,.565],
+  ["#667078",0,.114,-.14,.263,.013,.558],
+  [ink,0,.065,.354,.18,.102,.227],[red,0,.098,.356,.186,.026,.235],
+  [white,0,.143,.382,.136,.067,.146],[ink,0,.189,.39,.132,.041,.117],
+  [ochre,0,.216,.39,.155,.019,.142],[white,0,.267,.382,.011,.094,.011],
+  [white,0,.293,.382,.064,.008,.012],[red,0,.329,.382,.017,.024,.017],
+  [ink,0,.135,.278,.09,.04,.041],["#ffc323",0,.228,-.147,.075,.071,.227]
+];
+const load=[];
+for(const j of [-1,1]){
+  for(let i=-1;i<2;i++) load.push([i===0?"#205586":j<0?red:white,i*.079,.159,-.14+j*.13,.074,.079,.249]);
+  deck.push([white,j*.123,.128,-.14,.007,.021,.554],[white,j*.048,.19,.449,.009,.046,.009],
+    [red,j*.07,.184,.29,.023,.14,.029],[ink,j*.07,.259,.29,.025,.023,.032],
+    [white,j*.038,.104,.189,.007,.006,.153,0,-j*.54]);
+  for(let i=0;i<5;i++) deck.push([ink,j*.134,.064,-.393+i*.123,.017,.074,.034]);
+  for(let i=0;i<3;i++){
+    const tyre=mesh(tow,new THREE.TorusGeometry(.023,.009,6,12),paint("#07131f"));
+    tyre.position.set(j*.093,.071,.292+.076*i);
+    tyre.rotation.y=Math.PI/2;
+  }
+}
+batch(tow,deck);
+batch(tow,load,cargoPaint);
+for(const [y,h,color] of [[.06,.102,ink],[.099,.027,red],[.116,.014,white]]){
+  const prow=mesh(tow,new THREE.CylinderGeometry(.093,.09,h,20),paint(color));
+  prow.position.set(0,y,.462);
+}
+
+function aim(st,point,angle,pitch,distance,fov,x=.5,y=.5){
+  camera.fov=fov;
+  camera.position.set(Math.sin(angle)*Math.cos(pitch),Math.sin(pitch),Math.cos(angle)*Math.cos(pitch))
+    .multiplyScalar(distance).add(point);
+  camera.lookAt(point);
+  // A shifted optical centre preserves parallel screen-space title baselines.
+  camera.setViewOffset(st.W,st.H,(.5-x)*st.W,(.5-y)*st.H,st.W,st.H);
+  camera.updateMatrixWorld();
+}
+function sunlight(isDay,center){
+  sun.target.position.copy(center);
+  sun.position.copy(center).add(isDay ? V(8,10,8) : V(-8,7,-4));
+  sun.color.set(isDay ? 0xffefda : 0xc4e4ff);
+  sun.intensity=isDay ? 3.32 : 1.97;
+  sun.shadow.normalBias=.007;
+  sun.shadow.bias=-.00016;
+  hemi.intensity=isDay ? 1.12 : .66;
+  hemi.groundColor.set(isDay?0x86b5bd:0x77b8c6);
+  rim.color.set(isDay?0xfff3d5:0x64d7eb);
+  rim.position.set(isDay?-7:5,isDay?4:2,-9);
+  rim.intensity=isDay ? 1.56 : 1.21;
+  renderer.toneMappingExposure=isDay ? 1.055 : 1.03;
+  scene.environmentIntensity=isDay ? .33 : .18;
+  scene.fog.color.set(isDay ? 0xd5e6ef : 0x071526);
+  scene.fog.near=isDay ? 19 : 17;
+  scene.fog.far=isDay ? 43 : 48;
+}
+scene.add(sun.target);
+scene.fog=new THREE.Fog(0xd5e6ef,17,44);
+function coastalShot(t,st,port){
+  const P=st.isPortrait;
+  terminal.visible=port;
+  headland.position.z=port ? -6 : 0;
+  sea.material.uniforms.sailing.value=port ? 0 : 1;
+  if(!port){
+    const u=t/4.2;
+    ship.position.set(.97-1.98*u,.013+.014*Math.sin(2.1*t),-1.09+2.49*u);
+    ship.rotation.set(.008*Math.sin(1.7*t),-.673,.012*Math.sin(1.56*t));
+    freight.position.copy(ship.localToWorld(V(0,stackY,0)));
+    freight.quaternion.copy(ship.quaternion);
+    aim(st,ship.position.clone().add(V(0,.66,0)),P ? .043-.29*u : .17-.341*u,
+      P ? .465-.117*u : .39-.069*u, P ? 15.52-2.62*u : 16.76-3.16*u,P ? 50 : 30,
+      P ? .517 : .741-.014*u,P ? .423 : .594);
+  }else{
+    ship.position.set(0,0,0);
+    ship.rotation.set(0,Math.PI/2,0);
+    hoist(t);
+    // Cut under the crossbeam for the traverse, then reverse to the barge side.
+    const insert=t>=9.86 && t<11.37;
+    const drop=t>=11.37;
+    const u=insert ? (t-9.86)/1.51 : drop ? (t-11.37)/1.63 : (t-8.4)/1.46;
+    const center=freight.position.clone();
+    center.y=lerp(1.2,center.y,insert ? 1 : .82);
+    if(insert){
+      const arc=Math.sin(Math.PI*u);
+      aim(st,center,.53-.87*u,.092+.258*u,(P ? 2.59 : 2.59)-.48*arc,P ? 48 : 27,
+        P ? .53-.06*u : .633-.088*u,.498+.08*u);
+    }else{
+      aim(st,center,drop ? 2.28+.46*u : .9-.46*u,drop ? .31+.17*u : .36-.16*u,
+        drop ? 4.5+1.98*u : 6.16-1.71*u,P ? 47 : 30,P ? .50 : .56,P ? .50 : .54);
+    }
+  }
+  sea.material.uniforms.hull.value.set(ship.position.x,ship.position.z,ship.rotation.y);
+  sunlight(true,port ? V(0,0,-2) : ship.position);
+}
+function atlasShot(t,st){
+  const P=st.isPortrait, first=t<8.4, wide=t>=18.6;
+  const u=first ? (t-4.2)/4.2 : wide ? (t-18.6)/5.4 : (t-13)/5.6;
+  const arrival=clamp((t-18.6)/3.05);
+  const progress=first ? lerp(approach,1,1-(1-u)**1.58)
+    : wide ? lerp(.705,1,1-(1-arrival)**1.32) : lerp(.041,.705,u);
+  const docking=smoothstep(20.97,21.51,t);
+  const modelScale=(wide ? .84 : 1.03)*(1-docking);
+  inbound.show(first ? progress : wide ? 1 : 0,wide);
+  onward.show(first ? 0 : Math.max(0,progress-.414*modelScale/onward.path.getLength()),wide);
+  const route=first ? inbound : onward;
+  const focus=route.path.getPointAt(progress);
+  const direction=route.path.getTangentAt(progress);
+  tow.visible=!first && modelScale>.005;
+  tow.position.copy(focus);
+  tow.position.y=.01;
+  tow.rotation.y=Math.atan2(direction.x,direction.z);
+  tow.scale.setScalar(Math.max(.005,modelScale));
+  vessel.value.set(direction.x,direction.z,Math.max(.005,modelScale),first?0:1-docking);
+  beacon.value.copy(focus);
+  lamp.position.copy(focus).add(V(-.72,5.6,1.25));
+  lamp.target.position.copy(focus);
+  if(first){
+    const target=honolulu.clone().lerp(focus,.37*(1-u)).add(V(-.10,0,-.45));
+    const descend=u+.33*u*(1-u);
+    aim(st,target,P ? -.69+1.04*u : -.46+.52*u,.94-.35*descend,
+      P ? 14.25-6.95*descend : 10.7-4.45*descend,P ? 50 : 36,.49,.47);
+  }else if(!wide){
+    const lift=smoothstep(.65,1,u);
+    const target=focus.clone().add(V(.17,0,-.29));
+    aim(st,target,P ? .39+.37*u : -.52+.48*u,.52+.26*u+.16*lift,
+      P ? 7.5+.87*u+1.34*lift : 6.1+1.53*u+1.65*lift,P ? 51 : 36,
+      P ? .50 : .447+.049*u,P ? .565 : .575);
+  }else{
+    const ease=1-(1-u)**2.4;
+    const target=V(2.28,0,.02).lerp(focus,.14*(1-ease));
+    aim(st,target,P ? .61+.115*u : -.46+.155*u,1.02+.25*ease,
+      P ? 23.6+3.91*ease : 19.7+1.76*ease,P ? 50 : 35,.50,P ? .407 : .399);
+  }
+  sunlight(false,focus);
+}
+
+// Editorial layer. All copy is registered in the same pixel space as the artwork.
+const face='"Arial Black", "Avenir Next", "Helvetica Neue", Arial, sans-serif';
+const stripes=["#ffda38","#ffad29","#ff7429","#ed383a","#152333"];
+function signature(st){
+  const {ctx:c,W,H,safe,isPortrait:P}=st;
+  const r=P?89:113;
+  c.save();
+  c.translate(safe.left+r,safe.top+r+6);
+  c.shadowBlur=26;
+  c.shadowOffsetY=9;
+  c.shadowColor="#03182f99";
+  c.beginPath(); c.arc(0,0,r,0,TAU);
+  c.fillStyle="#162638";c.fill();
+  c.clip();c.shadowColor="transparent";
+  for(let i=0;i<5;i++){
+    c.fillStyle=[stripes[3],stripes[2],stripes[1],stripes[0],white][i];
+    c.beginPath(); c.arc(0,0,r*(1-.133*i),0,TAU); c.fill();
+  }
+  c.fillStyle="#162638";
+  c.beginPath();c.moveTo(-r,-r*.16);c.lineTo(-.43*r,.31*r);c.lineTo(0,-.04*r);
+  c.lineTo(.42*r,.34*r);c.lineTo(r,-r*.12);c.lineTo(r,r);c.lineTo(-r,r);c.fill();
+  c.fillStyle="#0a1623";
+  c.beginPath();c.moveTo(-r,r);c.lineTo(0,-.04*r);c.lineTo(r,r);c.fill();
+  c.restore();
+  c.save();
+  c.translate(W,H);c.rotate(-Math.PI/4);
+  stripes.forEach((s,i)=>{
+    c.fillStyle=s;
+    const step=P?31:38;
+    c.fillRect(-430,-step*(6.5-i),860,i===4?step*3:step+1);
+  });
+  c.restore();
+}
+function headline(st,lines,limit,cap,bottom,t,at=0){
+  const {ctx:c,safe}=st;
+  c.save();
+  c.font='900 100px '+face;
+  const size=Math.min(cap,100*(limit-40)/Math.max(...lines.map(l=>c.measureText(l).width)));
+  const pitch=size*1.032, pad=size*.145;
+  const rows=lines.map((line,i)=>{
+    const entry=smoothstep(at+i*.08,at+i*.08+.29,t);
+    const x=safe.left+pad+size*.21*(1-entry);
+    const base=bottom-pitch*(lines.length-1-i)-.236*size;
+    c.font='900 '+size.toFixed(1)+'px '+face;
+    if("letterSpacing" in c) c.letterSpacing=(-.024*size)+'px';
+    const width=c.measureText(line).width+2*pad;
+    return {line,x,base,width,entry};
+  });
+  c.shadowColor="#0007"; c.shadowOffsetY=7; c.shadowBlur=19;
+  c.fillStyle="#030406";
+  for(const row of rows){
+    c.globalAlpha=row.entry;
+    c.fillRect(row.x-pad,row.base-.88*size,row.width,1.116*size);
+  }
+  c.shadowColor="transparent"; c.globalAlpha=1;
+  for(const {line,x,base,entry} of rows){
+    st.drawText(line,x,base,{size,weight:900,family:face,role:"title",alpha:entry,
+      letterSpacing:-size*.024,strokeColor:"#fff",strokeWidth:size*.014});
+  }
+  c.restore();
+}
+function project(st,v){
+  const p=v.clone().project(camera);
+  return {x:(p.x+1)*st.W/2,y:(1-p.y)*st.H/2};
+}
+function pulse(c,{x,y},t,r){
+  const u=t-Math.floor(t);
+  c.save();
+  c.beginPath(); c.arc(x,y,r*(1+2.15*u),0,TAU);
+  c.strokeStyle=`rgba(255,222,122,${(1-u)*.83})`; c.lineWidth=3; c.stroke();
+  c.beginPath(); c.arc(x,y,r,0,TAU);
+  c.fillStyle="#ffbc23";c.shadowBlur=24;c.shadowColor="#ffaa20";c.fill();
+  c.strokeStyle=white;c.lineWidth=4;c.stroke();c.restore();
+}
+function callout(st,text,location,t,dx,dy,size){
+  const {ctx:c,safe}=st;
+  const a=project(st,location);
+  c.save();
+  c.font="900 "+size+"px "+face;
+  const w=c.measureText(text).width+size*.66,h=size*1.32;
+  const x=clamp(a.x+dx-w/2,safe.left,safe.right-w);
+  const y=clamp(a.y+dy-h/2,safe.top,safe.bottom-h);
+  c.shadowColor="#000a";c.shadowBlur=13;
+  c.beginPath();c.moveTo(a.x,a.y);c.lineTo(x+w/2,y+h/2);
+  c.strokeStyle=white;c.lineWidth=3;c.stroke();
+  c.fillStyle="#040607";c.fillRect(x,y,w,h);
+  c.shadowBlur=0;
+  c.fillStyle=ochre;c.fillRect(x,y+h-5,w,5);
+  st.drawText(text,x+w/2,y+h*.745,{size,family:face,weight:900,align:"center",role:"port"});
+  c.restore();
+  pulse(c,a,t,12);
+}
+function lettering(st,text,x,y,size,alpha=1){
+  st.drawText(text,x,y,{size,alpha,family:'"Avenir Next", Arial, sans-serif',weight:800,
+    align:"center",letterSpacing:size*.18,color:"#f5fff8",role:"geography",
+    maxWidth:st.safe.w*.78,shadowColor:"#03111a",shadowBlur:13,strokeWidth:2,strokeColor:"#122a33"});
+}
+function islandLabel(st,name,anchor,t,enter,leave){
+  const {x,y}=project(st,anchor);
+  const alpha=smoothstep(enter,enter+.24,t)*(1-smoothstep(leave-.18,leave,t));
+  if(alpha>0) lettering(st,name,x,y,st.isPortrait?44:39,alpha);
+}
+function titles(st,t){
+  const {W,H,safe,isPortrait:P,ctx:c}=st;
+  if(t<4.2){
+    signature(st);
+    headline(st,["HAWAII’S","LOGISTICS","PROBLEM"],P?safe.w*.97:W*.442,158,safe.bottom-5,t,-.6);
+  }else if(t<8.4){
+    const tip=project(st,beacon.value), pin=project(st,honolulu);
+    const visible=smoothstep(31,79,Math.hypot(tip.x-pin.x,tip.y-pin.y));
+    if(visible>0){
+      c.save();c.globalAlpha=visible;
+      pulse(c,tip,t,9);c.restore();
+    }
+    callout(st,"HONOLULU",honolulu,t,P?-35:-165,P?244:162,P?58:56);
+    const island=project(st,geo(158.04,21.56,.66));
+    lettering(st,"OʻAHU",clamp(island.x,safe.left+184,safe.right-184),Math.max(safe.top+62,island.y-38),46);
+  }else if(t<13){
+    headline(st,["THE","TRANSFER"],P?720:608,103,safe.top+(P?247:211),t,8.26);
+  }else if(t<18.6){
+    islandLabel(st,"LĀNAʻI",geo(156.929,20.805,.128),t,P?15.38:14,P?17.58:17.21);
+    islandLabel(st,"MAUI",geo(156.31,20.76,.69),t,P?16.83:15,18.6);
+    headline(st,["BOUND FOR","HILO"],P?730:630,105,safe.bottom-5,t,12.87);
+  }else{
+    callout(st,"HONOLULU",honolulu,t,P?-87:-138,P?-182:-158,P?48:44);
+    callout(st,"HILO",hilo,t-.36,P?160:169,P?104:-102,P?50:46);
+    headline(st,["ONE BOX.","TWO VOYAGES."],P?safe.w:W*.46,115,safe.bottom-4,t,20.58);
+  }
+}
+stage.start((t,st)=>{
+  clock.value=t;
+  const port=t>=8.4 && t<13;
+  const isDay=t<4.2 || port;
+  daylight.visible=isDay;
+  chart.visible=!isDay;
+  if(isDay) coastalShot(t,st,port);
+  else atlasShot(t,st);
+  world.renderToStage({ctx:st.ctx,width:st.W,height:st.H},isDay?
+    {bgTop:"#8db7d6",bgBottom:"#f1f3e9"}:{bgTop:"#071526",bgBottom:"#071526"});
+  const {ctx:c,W,H}=st;
+  const vignette=c.createRadialGradient(W*.51,H*.46,Math.min(W,H)*.31,W*.51,H*.46,Math.hypot(W,H)*.57);
+  vignette.addColorStop(0,"#00102500");vignette.addColorStop(1,isDay?"#00142e61":"#010918ba");
+  c.fillStyle=vignette;c.fillRect(0,0,W,H);
+  titles(st,t);
+});
+</script>
+</body>
+</html>

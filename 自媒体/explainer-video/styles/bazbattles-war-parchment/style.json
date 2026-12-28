@@ -1,0 +1,53 @@
+{
+  "id": "bazbattles-war-parchment",
+  "station": "05-finance-maps",
+  "stationTitleEn": "Business, Money & Global Maps",
+  "stationTitleZh": "商业拆解、财富逻辑与全球地图",
+  "titleEn": "Parchment Heraldry Battle Map",
+  "titleZh": "古地图兵推与纹章动画",
+  "taglineEn": "Ivory portraits and gilded standards track two armies across a crimson relief map.",
+  "taglineZh": "象牙色雕像与鎏金军旗标出两军在绛红地形图上的行进路线。",
+  "palette": [
+    "#681B20",
+    "#44151B",
+    "#485D5B",
+    "#181509",
+    "#375328",
+    "#C8B8A9",
+    "#FFFCD7"
+  ],
+  "bestForEn": [
+    "Campaign histories",
+    "Frontier maps",
+    "Battle reconstructions"
+  ],
+  "bestForZh": [
+    "战役史",
+    "疆域变迁",
+    "战局推演"
+  ],
+  "demoTitleEn": "The Battle of the Drava",
+  "demoTitleZh": "德拉瓦河之战",
+  "duration": 24,
+  "fps": 30,
+  "bgm": "docu_drone",
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Canvas 2D hillshading",
+    "Three.js spline paths",
+    "Seeded engraving and parchment grain"
+  ],
+  "benchmarkChannel": {
+    "name": "BazBattles",
+    "handle": "@BazBattles",
+    "url": "https://www.youtube.com/@BazBattles",
+    "subscribers": 724000,
+    "subscribersDisplay": "724K",
+    "referenceVideo": "https://www.youtube.com/watch?v=x2hZxIvX59M",
+    "referenceTitle": "The Battle of the Drava 6 AD"
+  },
+  "order": 81
+}

@@ -1,0 +1,52 @@
+{
+  "id": "siege-fortress-diagram",
+  "station": "05-finance-maps",
+  "stationTitleEn": "Business, Money & Global Maps",
+  "stationTitleZh": "商业拆解、财富逻辑与全球地图",
+  "order": 67,
+  "titleEn": "Siege Fortress Diagram",
+  "titleZh": "要塞攻城剖面图解",
+  "taglineEn": "An engraved map of Candia tilts into relief as twenty-one years pass along the coast of Crete.",
+  "taglineZh": "坎迪亚的俯视版画地图缓缓倾转，城墙剖面浮现，克里特岛上的二十一年围城随之展开。",
+  "palette": [
+    "#209FE4",
+    "#699342",
+    "#F5E3BD",
+    "#91232B",
+    "#201A1C"
+  ],
+  "bgm": "docu_drone",
+  "bestForEn": [
+    "Siege chronologies",
+    "Fortified port cities",
+    "Architectural cutaways"
+  ],
+  "bestForZh": [
+    "围城年表",
+    "港口城市史",
+    "建筑剖面"
+  ],
+  "demoTitleEn": "Candia · 21 Years Under Siege",
+  "demoTitleZh": "坎迪亚围城二十一年",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js orthographic projection",
+    "Canvas ink and relief shading",
+    "Seeded map engraving",
+    "ExplainerStage"
+  ],
+  "benchmarkChannel": {
+    "name": "SandRhoman History",
+    "handle": "@SandRhomanHistory",
+    "url": "https://www.youtube.com/@SandRhomanHistory",
+    "subscribers": 528000,
+    "subscribersDisplay": "528K",
+    "referenceVideo": "https://www.youtube.com/watch?v=XQQy5V0jOkQ",
+    "referenceTitle": "Second Longest Siege in History: The (Staggering) Siege of Candia 1648-1669"
+  },
+  "darkHorses": []
+}

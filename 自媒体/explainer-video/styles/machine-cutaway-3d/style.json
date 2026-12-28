@@ -1,0 +1,52 @@
+{
+  "id": "machine-cutaway-3d",
+  "station": "06-science-3d",
+  "stationTitleEn": "How Things Work & 3D Cutaways",
+  "stationTitleZh": "万物原理与三维视觉奇观",
+  "order": 104,
+  "titleEn": "3D Engineering Cutaway",
+  "titleZh": "三维机械剖视拆解",
+  "taglineEn": "Follow a moving part from the whole machine into a working cross section and back.",
+  "taglineZh": "从整机追到运动部件，剖开外壳看清原理，再回到现场看它如何做功。",
+  "palette": [
+    "#090A0C",
+    "#F4B633",
+    "#C6CDD2",
+    "#40C363",
+    "#169BFF",
+    "#FF5627"
+  ],
+  "bgm": "editorial_pulse",
+  "demoTitleEn": "Inside a Bulldozer: How the Blade Lifts",
+  "demoTitleZh": "拆开推土机，铲刀是怎么升起来的？",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js hard-surface modeling",
+    "Split cylinder meshes",
+    "Pivot-driven hydraulic linkage",
+    "Projected Canvas labels"
+  ],
+  "bestForEn": [
+    "Construction equipment",
+    "Hydraulic systems",
+    "Exploded assembly walkthroughs"
+  ],
+  "bestForZh": [
+    "工程机械科普",
+    "液压系统原理",
+    "零部件爆炸拆解"
+  ],
+  "benchmarkChannel": {
+    "name": "Jared Owen",
+    "handle": "@JaredOwen",
+    "url": "https://www.youtube.com/@JaredOwen",
+    "subscribers": 4450000,
+    "subscribersDisplay": "4.45M",
+    "referenceVideo": "https://www.youtube.com/watch?v=SdL55HWNPRM",
+    "referenceTitle": "How does a Tank work? (M1A2 Abrams)"
+  }
+}

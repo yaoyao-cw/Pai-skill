@@ -1,0 +1,67 @@
+{
+  "id": "macro-cycle-clock",
+  "station": "05-finance-maps",
+  "stationTitleEn": "Business, Money & Global Maps",
+  "stationTitleZh": "商业拆解、财富逻辑与全球地图",
+  "order": 57,
+  "titleEn": "Macroeconomic Gear Train",
+  "titleZh": "宏观经济齿轮传动图",
+  "taglineEn": "A brass gear train shows how a rate change travels through credit, spending, inflation and asset prices.",
+  "taglineZh": "五枚黄铜齿轮演示利率变化如何传导至信贷、消费、通胀和资产价格。",
+  "palette": [
+    "#030921",
+    "#FBF8EE",
+    "#D7BD83",
+    "#9D6230",
+    "#B35132",
+    "#274263"
+  ],
+  "bgm": "docu_drone",
+  "bestForEn": [
+    "Macroeconomic cycle & central bank explainers",
+    "Interest rate, inflation & liquidity breakdowns",
+    "Asset allocation & market regime deep dives"
+  ],
+  "bestForZh": [
+    "宏观经济周期与央行货币政策深度科普",
+    "利率、通胀传导与流动性宽松拆解",
+    "大类资产轮动与美林投资时钟解读"
+  ],
+  "demoTitleEn": "How the Credit Cycle Works",
+  "demoTitleZh": "信贷周期如何运转",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Hand-lettered vector titles",
+    "Three.js orthographic camera and extruded brass gears",
+    "Analytical tooth phasing",
+    "Illustrated enamel dials"
+  ],
+  "fps": 30,
+  "benchmarkChannel": {
+    "name": "Principles by Ray Dalio",
+    "handle": "@principlesbyraydalio",
+    "url": "https://www.youtube.com/@principlesbyraydalio",
+    "subscribers": 3210000,
+    "subscribersDisplay": "3.21M",
+    "referenceVideo": "https://www.youtube.com/watch?v=PHe0bXAIuk0",
+    "referenceTitle": "How The Economic Machine Works by Ray Dalio"
+  },
+  "darkHorses": [
+    {
+      "name": "How Money Works Uncut",
+      "handle": "@HowMoneyWorksUncut",
+      "subscribers": 122000,
+      "subscriber_source": "yt-dlp channel_follower_count",
+      "recent_hit_title": "A Brief Guide To Destroying An Economy",
+      "recent_hit_url": "https://www.youtube.com/watch?v=wH8e6q-j5NY",
+      "views": 166862,
+      "why_code_can_replicate": "Faceless macro cause-effect animation; brass-gear metaphors replace generic stock charts in code.",
+      "faceless": true,
+      "checked_at": "2026-12-12T13:20:00+08:00"
+    }
+  ]
+}

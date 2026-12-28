@@ -1,0 +1,71 @@
+{
+  "id": "pharma-moa-whiteboard",
+  "station": "06-science-3d",
+  "stationTitleEn": "How Things Work & 3D Cutaways",
+  "stationTitleZh": "万物原理与三维视觉奇观",
+  "order": 103,
+  "titleEn": "Pharmacology MOA Whiteboard",
+  "titleZh": "药理作用机制白板",
+  "taglineEn": "Follow the marker from a stomach cutaway to the receptor where famotidine acts.",
+  "taglineZh": "跟着白板笔，从胃部剖面追到法莫替丁作用的受体。",
+  "palette": [
+    "#FFFFFF",
+    "#131315",
+    "#39B7F6",
+    "#F3B4A7",
+    "#247E55",
+    "#8346B5",
+    "#C82B39"
+  ],
+  "bgm": "editorial_pulse",
+  "bestForEn": [
+    "Drug mechanisms",
+    "Receptor pharmacology",
+    "Physiology revision"
+  ],
+  "bestForZh": [
+    "药物作用机制",
+    "受体药理学",
+    "生理学复习"
+  ],
+  "demoTitleEn": "How does famotidine work?",
+  "demoTitleZh": "法莫替丁如何抑制胃酸分泌？",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Canvas organ cutaway",
+    "Marker-traced pathways",
+    "Receptor occupancy animation",
+    "Three.js molecular projection"
+  ],
+  "benchmarkChannel": {
+    "name": "Speed Pharmacology",
+    "handle": "@SpeedPharmacology",
+    "url": "https://www.youtube.com/@SpeedPharmacology",
+    "subscribers": 933000,
+    "subscribersDisplay": "933K",
+    "referenceVideo": "https://www.youtube.com/watch?v=lkrTOSUTvAg",
+    "referenceTitle": "Pharmacology - GASTROINTESTINAL AND ANTIEMETIC DRUGS (MADE EASY)"
+  },
+  "darkHorses": [
+    {
+      "name": "Drug Chug",
+      "handle": "@DrugChug",
+      "subscribers": 92600,
+      "subscriber_source": "yt-dlp channel_follower_count via /videos",
+      "hit_title": "How does Niacin (B3) Work? (+ Pharmacology)",
+      "hit_url": "https://www.youtube.com/watch?v=zLfPSYrG-To",
+      "views": 694000,
+      "faceless": true,
+      "checked_at": "2026-12-12 13:55 Asia/Shanghai",
+      "note": "Mid-size pharma explainer; recent uploads have modest views — listed as mid black-horse seed, not a viral hit",
+      "previous_example_title": "Alprazolam in 16 Minutes : Mechanism, Dosing, Side Effects & Clinical Pearls",
+      "previous_example_views": 3905,
+      "previous_example_url": "https://www.youtube.com/watch?v=uqnADXTzujw",
+      "views_note": "Rounded view count from the channel /videos list on 2026-12-12. Watch pages were blocked by a YouTube bot check. The earlier stored example, Alprazolam in 16 Minutes, had 3,905 views and is not used as the hit."
+    }
+  ]
+}
