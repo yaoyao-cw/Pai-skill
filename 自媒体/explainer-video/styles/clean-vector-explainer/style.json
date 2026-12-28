@@ -1,0 +1,53 @@
+{
+  "id": "clean-vector-explainer",
+  "station": "06-science-3d",
+  "stationTitleEn": "How Things Work & 3D Cutaways",
+  "stationTitleZh": "万物原理与三维视觉奇观",
+  "order": 91,
+  "titleEn": "Clean Vector Explainer",
+  "titleZh": "极简矢量视觉科普",
+  "taglineEn": "A tiny runner pushes a giant switch. Each morning, a colored signal traces the habit taking shape.",
+  "taglineZh": "小人奋力推动巨型开关，彩色信号沿着每天晨跑的路线，逐渐连成习惯回路。",
+  "palette": [
+    "#B9E6F7",
+    "#162A45",
+    "#FF7848",
+    "#3677F6",
+    "#16B994",
+    "#FFF8E6"
+  ],
+  "bgm": "bento_warm",
+  "demoTitleEn": "How Compound Decisions Wire a Habit Loop",
+  "demoTitleZh": "每天的小决定，如何连成习惯回路",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Canvas 2D vector cutouts",
+    "Two-link inverse kinematics",
+    "Three.js Bézier paths",
+    "Analytical springs",
+    "Multiplane parallax"
+  ],
+  "bestForEn": [
+    "Habit formation and behavioral science",
+    "Feedback loops and control systems",
+    "Visual lessons about daily routines"
+  ],
+  "bestForZh": [
+    "习惯养成与行为科学",
+    "反馈回路与控制系统",
+    "日常行动的可视化教学"
+  ],
+  "benchmarkChannel": {
+    "name": "Simply Animated Visuals",
+    "handle": "@simplyanimatedvisuals",
+    "url": "https://www.youtube.com/@simplyanimatedvisuals",
+    "subscribers": 120000,
+    "subscribersDisplay": "120K",
+    "referenceVideo": "https://www.youtube.com/@simplyanimatedvisuals",
+    "referenceTitle": "Clean Geometric Explainer Cards"
+  }
+}

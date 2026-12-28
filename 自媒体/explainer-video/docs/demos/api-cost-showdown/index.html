@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The price of a million tokens</title>
+</head>
+<body>
+<script type="importmap">{"imports":{"three":"../../vendor/three.module.js"}}</script>
+<script type="module">
+import { ExplainerStage } from "../../runtime/stage.js";
+import { smoothstep } from "../../runtime/motion.js";
+import { THREE, createPhysicalWorld, PhysicalMaterials, drawMonumentType, drawPhysicalCaption } from "../../runtime/physical-world.js";
+import { RoundedBoxGeometry } from "../../vendor/jsm/geometries/RoundedBoxGeometry.js";
+
+const acts = [
+  ["Token rates", "Price per million tokens.", "Both prices buy the same number of tokens."],
+  ["$150", "The cost of a million at the higher rate.", "The iron crate lands on the left pan."],
+  ["$0.14", "The cost of a million at the lower rate.", "The crystal wafer stands for fourteen cents."],
+  ["1,071×", "The ratio between the two rates, rounded.", "At the same volume, the higher rate costs over a thousand times as much."],
+];
+const chapters = acts.map(([title], i) => ({ title, start: i * 5, end: (i + 1) * 5 }));
+const captions = chapters.map(({ start, end }, i) => ({ start, end, text: acts[i][2] }));
+const st = new ExplainerStage({
+  id: "api-cost-showdown", title: "The price of a million tokens", duration: 20, fps: 30,
+  bg: "#FBF9F5", chapters, captions,
+  events: [{"t": 4.5, "sfx": "riser"}, {"t": 5.6, "sfx": "impact"}, {"t": 10, "sfx": "ping"}, {"t": 15, "sfx": "chime"}],
+});
+st.meta.narration = captions.map(cue => cue.text).join(" ");
+st.meta.bgm = "cyber_grid";
+// Supply the physical renderer with the current logical size, including live aspect switches.
+Object.defineProperties(st, { width: { get: () => st.W }, height: { get: () => st.H } });
+st.minimalHud = new URLSearchParams(location.search).get("hud") !== "1";
+const world = createPhysicalWorld("gallery-daylight", { shadowSpan: 9 });
+const { scene, camera } = world;
+const TAU = 2 * Math.PI;
+
+function mesh(parent, geometry, material, x = 0, y = 0, z = 0) {
+  const part = new THREE.Mesh(geometry, material);
+  part.position.set(x, y, z);
+  part.castShadow = true;
+  part.receiveShadow = true;
+  parent.add(part);
+  return part;
+}
+
+function group(parent, x = 0, y = 0, z = 0) {
+  const assembly = new THREE.Group();
+  assembly.position.set(x, y, z);
+  parent.add(assembly);
+  return assembly;
+}
+
+// Radial section from bottom to top, in workshop units.
+function turned(parent, material, section, x = 0, y = 0, z = 0, segments = 96) {
+  const profile = section.map(([radius, height]) => new THREE.Vector2(radius, height));
+  return mesh(parent, new THREE.LatheGeometry(profile, segments), material, x, y, z);
+}
+
+function rod(parent, material, a, b, radius) {
+  const start = new THREE.Vector3(...a), end = new THREE.Vector3(...b);
+  const axis = end.clone().sub(start);
+  const part = mesh(parent, new THREE.CylinderGeometry(radius, radius, axis.length(), 20), material);
+  part.position.copy(start).lerp(end, 0.5);
+  part.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis.normalize());
+  return part;
+}
+
+function block(parent, material, x, y, z, w, h, d, bevel = 0.035) {
+  return mesh(parent, new RoundedBoxGeometry(w, h, d, 2, bevel), material, x, y, z);
+}
+
+function texture(width, height, paint) {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  paint(canvas.getContext("2d"), width, height);
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+  return map;
+}
+
+const scale = group(scene);
+const brass = PhysicalMaterials.brushedMetal("#BF9147", 0.9, 0.28);
+const champagne = PhysicalMaterials.brushedMetal("#E7C786", 0.86, 0.22);
+const iron = PhysicalMaterials.brushedMetal("#303236", 0.57, 0.76);
+const graphite = PhysicalMaterials.brushedMetal("#44484B", 0.76, 0.46);
+const porcelain = PhysicalMaterials.matteCeramic("#F9F4E6");
+const needleRed = PhysicalMaterials.matteCeramic("#C62A48");
+const crystal = PhysicalMaterials.glass("#80DCF3", 0.88);
+const edge = PhysicalMaterials.brushedMetal("#1883A9", 0.5, 0.18);
+const hingeY = 1.72, arm = 2.38;
+
+turned(scale, graphite, [[0,0],[1.01,0],[1.09,0.07],[1.09,0.17],[1,0.22],[0,0.22]]);
+turned(scale, brass, [[0,0.22],[0.9,0.22],[0.9,0.29],[0.53,0.35],[0.36,0.57],
+  [0.23,1.44],[0.28,1.67],[0.28,1.75],[0,1.75]]);
+function plate(parent, shape, material, z, thickness) {
+  return mesh(parent,new THREE.ExtrudeGeometry(shape,{ depth: thickness, bevelEnabled: true,
+    bevelThickness: 0.018, bevelSize: 0.018, bevelSegments: 2, curveSegments: 30 }),material,0,0,z);
+}
+// Needle and enamel sector share the main knife edge. The sector stays fixed.
+const sector = new THREE.Shape();
+sector.absarc(0,0,0.87,Math.PI*0.33,Math.PI*0.67);
+sector.absarc(0,0,0.62,Math.PI*0.67,Math.PI*0.33,true);
+sector.closePath();
+const pivot = group(scale,0,hingeY,0);
+plate(pivot,sector,porcelain,-0.05,0.075);
+for (const side of [-1,1]) {
+  rod(pivot,champagne,[0,0,-0.12],[0.31*side,0.68,-0.06],0.023);
+}
+for (let i=-8; i<=8; i++) {
+  const a=Math.PI/2+i*0.059, r=i%4===0 ? 0.65 : 0.72;
+  rod(pivot,graphite,[r*Math.cos(a),r*Math.sin(a),0.054],[0.81*Math.cos(a),0.81*Math.sin(a),0.054],0.009);
+}
+const beam=group(pivot);
+const truss=new THREE.Shape();
+truss.moveTo(-arm,-0.065); truss.lineTo(-0.3,-0.19); truss.quadraticCurveTo(0,-0.23,0.3,-0.19);
+truss.lineTo(arm,-0.065); truss.lineTo(arm,0.065); truss.lineTo(0.3,0.19);
+truss.quadraticCurveTo(0,0.23,-0.3,0.19); truss.lineTo(-arm,0.065); truss.closePath();
+for (const x of [-1.86,-1.46,-1.06,-0.64,0.64,1.06,1.46,1.86]) {
+  const hole=new THREE.Path();
+  hole.absellipse(x,0,0.135,0.041,0,TAU,true);
+  truss.holes.push(hole);
+}
+plate(beam,truss,brass,-0.15,0.30);
+rod(beam,needleRed,[0,0,0.19],[0,0.8,0.19],0.025);
+rod(pivot,graphite,[0,0,-0.26],[0,0,0.28],0.18);
+rod(pivot,champagne,[0,0,0.275],[0,0,0.31],0.115);
+const lower = group(scale,0,hingeY-0.4);
+rod(lower,champagne,[-arm,0,0],[arm,0,0],0.05);
+const pans = [-arm,arm].map(x => {
+  const carriage=group(beam,x);
+  rod(carriage,brass,[0,-0.42,0],[0,0.52,0],0.09);
+  for (const y of [-0.40,0]) rod(carriage,graphite,[0,y,-0.17],[0,y,0.19],0.108);
+  turned(carriage,champagne,[[0,0.40],[0.24,0.40],[0.44,0.50],[1.14,0.56],
+    [1.17,0.60],[1.16,0.65],[1.08,0.65],[0.73,0.59],[0,0.59]]);
+  return carriage;
+});
+const crate=group(pans[0],0,0.59);
+crate.scale.set(1.18,1.16,1.2);
+block(crate,iron,0,0.71,0,1.67,1.42,1.26,0.07);
+for (const x of [-0.69,0.69]) {
+  block(crate,graphite,x,0.71,0,0.115,1.46,1.31,0.025);
+  for (const y of [0.13,1.29]) {
+    rod(crate,champagne,[x,y,0.653],[x,y,0.676],0.041);
+  }
+}
+const face = texture(768,512,(g,w,h) => {
+  g.fillStyle="#303236"; g.fillRect(0,0,w,h);
+  g.fillStyle="#FFF4DA"; g.textAlign="center";
+  g.font="bold 164px Georgia"; g.fillText("$150",w/2,h*0.52);
+  g.font="54px Arial"; g.fillText("/ M tokens",w/2,h*0.72);
+  g.fillStyle="#E85566"; g.fillRect(w*0.40,h*0.82,w*0.20,10);
+});
+mesh(crate,new THREE.PlaneGeometry(1.24,0.86),
+  new THREE.MeshStandardMaterial({map:face,roughness:0.8}),0,0.74,0.634);
+for (const x of [-0.52,0.52]) {
+  const eye=mesh(crate,new THREE.TorusGeometry(0.095,0.033,12,32),graphite,x,1.45,0);
+  eye.scale.y=0.84;
+}
+
+// A thin optical blank rests in a tilted brass specimen cradle.
+const cradle=group(pans[1],0,0.61);
+block(cradle,brass,0,0.07,0.03,1.25,0.14,0.66);
+const wafer=group(cradle,0,0.39);
+wafer.rotation.x=-0.80;
+wafer.rotation.y=-0.16;
+const waferShape=new THREE.Shape();
+const corners=[[-0.76,-0.44],[0.65,-0.44],[0.78,-0.30],[0.78,0.38],
+  [0.66,0.49],[-0.66,0.49],[-0.78,0.36],[-0.78,-0.31]];
+corners.forEach(([x,y],i) => i ? waferShape.lineTo(x,y) : waferShape.moveTo(x,y));
+waferShape.closePath();
+plate(wafer,waferShape,crystal,-0.06,0.12);
+const etch = texture(768,384,(g,w,h) => {
+  g.textAlign="center"; g.fillStyle="#084660"; g.font="bold 130px Georgia";
+  g.fillText("$0.14 / M",w/2,h*0.63);
+  g.strokeStyle="#2587AA"; g.lineWidth=3;
+  for (let i=0;i<6;i++) {
+    g.beginPath(); g.moveTo(36+i*16,45); g.lineTo(36+i*16,88-i*5); g.lineTo(79+i*14,120-i*6); g.stroke();
+  }
+});
+mesh(wafer,new THREE.PlaneGeometry(1.45,0.80),new THREE.MeshBasicMaterial({
+  map:etch, transparent:true, depthWrite:false, toneMapped:false,
+}),0,0,0.083);
+for (const x of [-0.55,0.55]) block(cradle,edge,x,0.15,0.31,0.09,0.23,0.10);
+
+function pose(t, portrait) {
+  const impactTime=5.6, elapsed=Math.max(0,t-impactTime);
+  const fall=THREE.MathUtils.clamp((t-4.84)/0.76,0,1);
+  crate.position.y=0.59+0.93*(1-fall*fall)+0.12*Math.exp(-5*elapsed)*Math.abs(Math.sin(12*elapsed));
+  const tilt=0.29*(1-Math.exp(-2.15*elapsed)*(Math.cos(7.2*elapsed)+2.15/7.2*Math.sin(7.2*elapsed)));
+  beam.rotation.z=lower.rotation.z=tilt;
+  for (const pan of pans) pan.rotation.z=-tilt;
+  // The wafer turns just enough to catch the large reflected studio light.
+  wafer.rotation.y=-0.16+0.24*smoothstep(9.5,13,t)-0.16*smoothstep(15,19,t);
+  const yaw=(portrait ? 0.36 : 0.22) - 0.07*smoothstep(0,16,t);
+  const distance=portrait ? 19.2 : 12.0;
+  camera.fov=portrait ? 46 : 33;
+  camera.position.set(distance*Math.sin(yaw),portrait ? 7.1 : 5.0,distance*Math.cos(yaw));
+  camera.lookAt(portrait ? 0 : -1.25,portrait ? 2.14 : 2.18,0);
+}
+
+st.start(t => {
+  pose(t, st.isPortrait);
+  camera.updateProjectionMatrix();
+  world.renderToStage(st);
+  const [text, subtext, captionText] = acts[Math.min(3, Math.floor(t / 5))];
+  drawMonumentType(st, {
+    text, subtext, x: st.safe.left, y: st.safe.top + 6,
+    size: st.isPortrait ? 96 : 84, subSize: st.isPortrait ? 34 : 30,
+    maxWidth: st.safe.w, color: "#14161C", subColor: "#30343B", alpha: 1,
+    serif: true,
+  });
+  drawPhysicalCaption(st, captionText, world.preset);
+});
+</script>
+</body>
+</html>

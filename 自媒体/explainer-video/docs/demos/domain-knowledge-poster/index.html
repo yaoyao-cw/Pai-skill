@@ -1,0 +1,880 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>The Map of Physics · Domain Knowledge Poster</title>
+  <script type="importmap">{"imports":{"three":"../../vendor/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import { Euler, Vector3 } from "three";
+import { ExplainerStage } from "../../runtime/stage.js";
+import { TAU, lerp, smoothstep, smootherstep, createRng } from "../../runtime/motion.js";
+
+const stage = new ExplainerStage({
+  id: "domain-knowledge-poster", title: "The Map of Physics", duration: 24, fps: 30,
+  bg: "#FFBDA8",
+  chapters: [
+    { start: 0, title: "The map" }, { start: 2.6, title: "Classical physics" },
+    { start: 7.9, title: "Relativity" }, { start: 13.5, title: "Quantum physics" },
+    { start: 19.7, title: "The whole field" }
+  ],
+  events: [
+    { t: 2.6, sfx: "paper_flip" }, { t: 5.2, sfx: "marker" },
+    { t: 7.9, sfx: "whoosh" }, { t: 10.6, sfx: "marker" },
+    { t: 13.5, sfx: "paper_flip" }, { t: 16.4, sfx: "marker" },
+    { t: 19.7, sfx: "whoosh" }, { t: 22, sfx: "chime" }
+  ]
+});
+const c = stage.ctx;
+const ink = "#211B23", paper = "#FFF6DD", peach = "#FFBDA8", blue = "#A9D9EF",
+      lilac = "#DAADE2", green = "#ACD488", gold = "#FFD357",
+      red = "#E44939", aqua = "#4ABDBE", sea = "#317CB6", violet = "#8263BC";
+const pencil = "#C42E29", wash = "rgba(49,25,45,.15)", rim = "#FFF7C8";
+const { sin, cos, PI } = Math;
+function at(x, y, scale, draw, rotation = 0) {
+  c.save();
+  c.translate(x, y);
+  c.scale(scale, scale);
+  c.rotate(rotation);
+  draw();
+  c.restore();
+}
+function paint(p, fill, width, color) {
+  if (fill) { c.fillStyle = fill; c.fill(p); }
+  if (width) { c.lineWidth = width; c.strokeStyle = color; c.stroke(p); }
+}
+function path(d, fill = null, width = 2, color = ink) {
+  paint(new Path2D(d), fill, width, color);
+}
+function oval(x, y, rx, ry, fill, width = 2, color = ink, angle = 0) {
+  const p = new Path2D();
+  p.ellipse(x, y, rx, ry, angle, 0, TAU);
+  paint(p, fill, width, color);
+}
+function dot(x, y, r, fill, w = 1.8) { oval(x, y, r, r, fill, w); }
+// Two cut shapes for the light and shade. Keep the small spheres legible
+// even when the entire sheet is reduced to thumbnail size.
+function bead(x,y,r,fill,w=1.8) {
+  dot(x,y,r,fill,w);
+  at(x,y,r/10,()=>{
+    path("M-6 5Q4 9 8 -3Q9 4 4 7Q-2 10 -6 5Z","rgba(43,18,56,.30)",0);
+    path("M-7 -2Q-6 -6 -2 -7",null,2.2,rim);
+    dot(-3.6,-4.6,1.7,paper,0);
+  });
+}
+function curve(n, point, width = 1.5, color = ink, fill = null) {
+  const p = new Path2D();
+  for (let i = 0; i <= n; i++) {
+    const [x,y] = point(i/n);
+    if (i) p.lineTo(x,y);
+    else p.moveTo(x,y);
+  }
+  paint(p, fill, width, color);
+}
+function arrow(x,y,dx,dy,color = ink,w = 2) {
+  const d = Math.hypot(dx,dy);
+  at(x,y,1,() => {
+    path(`M0 0L${d} 0m-8 -4l8 4 -8 4`,null,w,color);
+  },Math.atan2(dy,dx));
+}
+
+// Felt-tip capitals. Each pen path uses a 100-unit cap height and its own advance.
+const alphabet = {
+  A:[78,"M1 96L39 1Q57 41 76 99M15 65L61 62"],
+  B:[68,"M5 99L3 5C70 -14 83 33 15 46C88 34 83 101 6 98"],
+  C:[70,"M66 9C9 -29 -33 119 67 91"],
+  D:[68,"M4 96L3 3C86 -9 87 92 4 96"],
+  E:[61,"M59 0L3 5L1 100L60 95M5 52L46 47"],
+  F:[61,"M60 2L2 4L4 99M4 54L45 49"],
+  G:[77,"M69 11C15 -34 -35 115 68 94L73 55L44 58"],
+  H:[62,"M1 0L4 99M60 1L58 100M4 52L58 46"],
+  I:[12,"M5 1Q7 41 4 100"],
+  J:[54,"M49 2L47 66Q41 117 1 85"],
+  K:[66,"M3 2L4 99M61 2L4 56L64 98"],
+  L:[57,"M3 1L4 99L55 96"],
+  M:[92,"M1 94L22 2L48 54L79 1L90 98"],
+  N:[72,"M2 98L4 2L68 99L70 0"],
+  O:[74,"M36 2C-12 2 -7 103 38 99C89 96 81 -4 36 2Z"],
+  P:[66,"M8 100L2 10C55 -21 101 38 12 55"],
+  Q:[78,"M36 2C-11 2 -8 102 38 97C86 95 81 -2 36 2ZM46 67L76 104"],
+  R:[72,"M4 100L2 6C68 -12 90 35 10 52L70 98"],
+  S:[66,"M60 9C20 -19 -24 32 28 46C96 64 54 113 1 93"],
+  T:[80,"M1 10Q38 1 79 2M41 8L44 100"],
+  U:[72,"M2 2C4 46 -6 101 36 99C74 97 65 45 70 0"],
+  V:[74,"M1 1L37 99L74 0"],
+  W:[98,"M1 3L21 98L50 41L74 97L96 1"],
+  X:[68,"M1 0L66 99M65 0L1 99"],
+  Y:[80,"M2 3L44 49M78 1L19 99"],
+  Z:[72,"M1 4L68 1L3 98L71 93"],
+  " ":[39,""]
+};
+const pens = Object.fromEntries(Object.entries(alphabet).map(([k,[w,d]]) => [k,[w,new Path2D(d)]]));
+const tilts = [-.109,-.045,.084,-.068,.081,-.088,.097];
+const rises = [.052,-.024,.014,.024,-.017,.058,.018];
+
+// All dimensions are poster units until projected by the stage camera.
+function screenBox(x,y,w,h) {
+  const m = c.getTransform();
+  const cx = x*m.a + y*m.c + m.e, cy = x*m.b + y*m.d + m.f;
+  const dx = (Math.abs(m.a*w) + Math.abs(m.c*h))/2;
+  const dy = (Math.abs(m.b*w) + Math.abs(m.d*h))/2;
+  return {x0:cx-dx,y0:cy-dy,x1:cx+dx,y1:cy+dy};
+}
+// Reserve the cover's three or four lines before inking the map below.
+// Use the largest title footprint throughout the opening push.
+function labelAlpha(b) {
+  const {currentTime:t} = stage;
+  const edge = smoothstep(0,12,clearance(b));
+  if (!edge || t>=2.85) return edge;
+  for (const [,x,y,w,h] of titleRows(stage,2.5)) {
+    if (b.x0 < x+w/2+.12*h && b.x1 > x-w/2-.12*h &&
+        b.y0 < y+.68*h && b.y1 > y-.68*h) {
+      return edge*smoothstep(2.63,2.85,t);
+    }
+  }
+  return edge;
+}
+function clearance(b) {
+  const s = stage.safe;
+  return Math.min(b.x0-s.left,s.right-b.x1,b.y0-s.top,s.bottom-b.y1);
+}
+function register(text,role,b) {
+  if (c.globalAlpha >= .25) stage.frameTexts.push({text,role,...b,alpha:c.globalAlpha});
+}
+function letters(text,x,y,w,h,cover = false) {
+  const gap = cover ? 26 : 22;
+  const advance = [...text].reduce((sum,k)=>sum+pens[k][0]+gap, -gap);
+  const box = screenBox(x,y,w+h*.24,h*1.36);
+  c.save();
+  if (!cover) c.globalAlpha *= labelAlpha(box);
+  if (c.globalAlpha > .002) {
+    register(text,cover ? "title" : "branch",box);
+    c.translate(x-w/2,y);
+    c.scale(w/advance,h/100);
+    c.strokeStyle = cover ? "#FFFFFF" : ink;
+    c.lineWidth = cover ? 20 : 16.3;
+    for (let i=0; i<text.length; i++) {
+      const [width,pen] = pens[text[i]];
+      c.save();
+      c.translate(width/2,100*rises[i%7]);
+      c.rotate(tilts[i%7] * (cover ? 1.26 : .72));
+      if (cover) c.lineWidth = 20 + 1.45*sin(i*3.85);
+      c.transform(1,0,cover ? 0 : -.095,1,0,0);
+      c.scale(1,1-rises[(i+3)%7]);
+      c.translate(-width/2,-50);
+      c.stroke(pen);
+      c.restore();
+      c.translate(width+gap,0);
+    }
+  }
+  c.restore();
+}
+function tag(text,x,y,w,fill = paper, size = 14) {
+  const h = size+7;
+  const box = screenBox(x,y,w+6,h+5);
+  const opacity = labelAlpha(box);
+  // Keep the ruled label strips under the white ink on the title plate.
+  if (stage.currentTime<2.63 && !opacity && clearance(box)>0) {
+    at(x,y,1,()=>{
+      c.globalAlpha *= 1-smoothstep(2.06,2.63,stage.currentTime);
+      const a=w/2;
+      path(`M${-a} -9L${a} -10l-1 19L${1-a} 10Z`,fill,1.5);
+      const waves = text.length%4+2;
+      curve(48,u=>[(w-13)*(u-.5),5*sin(TAU*waves*u)],1.25);
+      path(`M${6-a} 0h${w-12}`,null,1);
+    });
+  }
+  if (!opacity) return;
+  at(x,y,1,()=>{
+    c.globalAlpha *= opacity;
+    const a = w/2, b = h/2;
+    path(`M${-a} ${1-b} Q0 ${-b-1} ${a} ${-b} l-1 ${h} L${-a+1} ${b+1}Z`,fill,1.5);
+    stage.drawText(text,0,.6,{family:'"Chalkboard SE", "Comic Sans MS", Arial, sans-serif',
+      weight:700,size,align:"center",baseline:"middle",color:ink,maxWidth:w-10,role:"topic"});
+  });
+}
+function equation(text,t,start) {
+  const p = smoothstep(start,start+.82,t);
+  at(0,stage.isPortrait ? 160 : 116,stage.isPortrait ? .82 : 1,()=>{
+    const opacity = labelAlpha(screenBox(0,0,172+36*p,48+30*p));
+    if (!opacity) {
+      if(t<2.63) at(0,0,1.1,()=>{
+        c.globalAlpha *= 1-smoothstep(2.06,2.63,t);
+        sketch(3,t);
+      });
+      return;
+    }
+    c.globalAlpha *= opacity;
+    path("M-80 -17L83 -19L84 23L-80 25Z",wash,0);
+    path("M-82 -19L80 -22L81 20L-83 22Z",paper,2.1);
+    path("M-80 -17L77 -20",null,1.5,"#FFFDF4");
+    stage.drawText(text,0,0,{family:'Georgia, "Times New Roman", serif',style:"italic",
+      size:36,weight:700,align:"center",baseline:"middle",maxWidth:148,color:ink,role:"equation"});
+    if (p) curve(95,u=>{
+      const a = 3.9+u*p*6.82;
+      return [98*cos(a)+3*sin(3*a),32*sin(a)-4*cos(a)+4*u];
+    },3.6,pencil);
+  });
+}
+
+// A single grain plate, fixed to the paper even on a backward seek.
+const grain = document.createElement("canvas");
+grain.width = grain.height = 384;
+const g = grain.getContext("2d"), pixels = g.createImageData(384,384), rng = createRng(122);
+for (let i=0; i<pixels.data.length; i+=4) {
+  const v = rng()>.5 ? 255 : 32;
+  pixels.data.set([v,v,v,Math.floor(rng()*16)],i);
+}
+g.putImageData(pixels,0,0);
+const stock = c.createPattern(grain,"repeat");
+
+// Mechanics. A ballistically timed fall and one short, low rebound.
+function apple(x,y,s) {
+  at(x,y,s,()=>{
+    path("M0 -9C-21 -23 -17 14 -5 13Q0 11 4 13C17 14 21 -19 0 -9Z",red,2.3);
+    path("M-9 8Q6 13 13 -6Q14 11 4 11L0 10L-5 11Z","#B52630",0);
+    path("M0 -8Q-1 -17 4 -21M2 -15Q-9 -14 -10 -22Q1 -23 2 -15","#79B650",1.7);
+    path("M-10 1Q-10 -5 -6 -6",null,2.7,paper);
+  });
+}
+function tree(t) {
+  oval(-11,59,113,10,wash,0);
+  path("M-127 54Q-111 49 -98 51Q-57 37 -23 51Q40 46 88 54L104 60Q-28 72 -127 54Z",green);
+  path("M-102 54Q-77 43 -79 -3L-109 -30L-102 -38L-74 -17L-80 -56L-57 -60L-55 -22L-17 -55L-10 -42L-53 -5Q-54 41 -32 53L-56 49L-63 57L-74 50Z","#BB7443",2.7);
+  path("M-57 -8L-32 -32L-47 -26Q-65 -16 -65 3Q-63 43 -55 48L-37 51Q-54 35 -57 -8Z","#8D4A37",0);
+  path("M-90 48Q-68 26 -73 -6L-90 -25M-60 45Q-68 8 -62 -12L-40 -34M-65 26L-66 12M-52 48L-58 31",null,1.4);
+  path("M-85 43Q-74 27 -76 2M-71 -8L-78 -18",null,1.7,"#FFD281");
+  path("M-84 -28C-93 -11 -122 -16 -118 -35C-140 -42 -127 -69 -108 -66C-118 -92 -84 -104 -71 -89C-55 -116 -23 -102 -20 -93C-6 -111 23 -103 27 -86C61 -92 63 -54 42 -51C40 -33 16 -39 14 -47C10 -31 -14 -31 -18 -43C-29 -24 -45 -40 -48 -46Q-73 -18 -84 -28Z","#79B95A",2.6);
+  path("M-122 -42Q-115 -29 -99 -39Q-81 -17 -67 -41Q-47 -39 -48 -55Q-34 -38 -17 -56Q3 -39 7 -52Q26 -45 36 -58Q36 -40 15 -48Q0 -34 -17 -46Q-30 -29 -50 -44Q-72 -23 -84 -32Q-107 -14 -122 -42","#438E55",0);
+  path("M-108 -58Q-104 -68 -94 -66M-78 -79Q-71 -91 -63 -84M-51 -65Q-40 -75 -36 -63M-18 -81Q-12 -92 -1 -86M18 -65Q24 -72 30 -67M-90 -45l7 -5M-60 -51l7 -6",null,2,"#33572F");
+  path("M-121 -53Q-119 -61 -108 -62M-105 -71Q-100 -96 -78 -86M-68 -91Q-57 -105 -38 -99M-14 -93Q7 -108 22 -86M30 -82Q44 -83 48 -76",null,3.2,"#D5EC79");
+  for (let j=0;j<5;j++) {
+    at(-107+j*31,-38-4*j+3*sin(j*4),1,()=>{
+      path("M0 0l-2 4m6 -5l-2 5m6 -5l-2 4",null,1.1,"#2F6847");
+    });
+  }
+  apple(-94,-52,.63); apple(-37,-78,.7);
+  const phase = (t+.49)%2.84, fall = Math.max(0,Math.min(1,(phase-1.9)/.94));
+  const bounce = Math.min(1,phase/.32);
+  const y = phase<.72 ? 34-44*bounce*(1-bounce) : -37+71*fall*fall;
+  c.save(); c.setLineDash([2,5]); path("M29 -42L29 39",null,1.45); c.restore();
+  oval(29,51,10+(y+37)*.14,3,"#679958",0);
+  if (fall>0) {
+    const streak = 5+13*fall;
+    path(`M14 ${y-6}v-${streak}M43 ${y-10}v-${streak*.8}`,null,1.4,"#A33930");
+  }
+  if (phase<.32) {
+    at(29,46,.72+phase,()=>{
+      c.globalAlpha*=1-smoothstep(.1,.32,phase);
+      path("M-19 0l-10 -3M-17 -5l-6 -8M20 -1l10 -4M17 -6l6 -8",null,2.2);
+    });
+  }
+  c.save();
+  c.globalAlpha *= 1-smoothstep(.51,.72,phase)+smoothstep(.73,.96,phase);
+  apple(29,y,1.15); c.restore();
+  arrow(63,-40,0,74,ink,3.1);
+  path("M-114 54l-7 -9m8 9l2 -11M-7 54l-6 -10m6 10l4 -9M79 55l5 -13m-5 13l-6 -9");
+  // Equal-time positions, spaced quadratically along a ruler.
+  path("M91 -38V37M86 -38h10M86 37h10",null,1.4);
+  for (let i=0;i<=4;i++) {
+    const pos=-38+75*(i/4)**2;
+    path(`M91 ${pos}h6`,null,1.35);
+    dot(105,pos,1.35+.43*i,i/4<=fall ? red : paper,1);
+  }
+}
+function earth(x,y,r) {
+  at(x,y,r/24,()=>{
+    dot(0,0,24,sea,2.3);
+    path("M-21 -8L-11 -18L-2 -17L-3 -10L-12 -4L-7 1L3 1L5 7L-4 19L-7 7L-16 0ZM8 -17L18 -10L20 -4L12 -6L7 2L5 -7Z",green,1.1);
+    path("M-14 17Q14 20 20 -10Q27 3 16 15Q2 28 -14 17Z","rgba(25,32,86,.36)",0);
+    path("M-16 1l7 -2M8 9l6 -2M6 12l4 -1",null,1.3,paper);
+    path("M-16 -15Q-7 -23 2 -21",null,2.5,paper);
+  });
+}
+function sun(x,y,r) {
+  at(x,y,r/24,()=>{
+    for (let i=0;i<16;i++) at(0,0,1,()=>path(i%2 ? "M0 28L1 32" : "M0 28L2 36",null,1.9),i*PI/8);
+    dot(0,0,24,gold,2.5);
+    path("M-18 11Q3 25 21 -8Q26 11 8 20Q-6 26 -18 11Z","#F5862E",0);
+    path("M-21 -6Q-15 -25 7 -21",null,1.9,rim);
+    path("M-15 -5Q-11 -16 -4 -15",null,3.4,paper);
+  });
+}
+// Cut the forward quadrant away so the grid doesn't cross its own throat.
+function gravity(t) {
+  const skew = .17+.06*sin(t*.9);
+  function project(x,z) {
+    const a=x+z*skew;
+    const dip = Math.exp(-(a*a+Math.min(0,z)**2)/2100);
+    return [a, z*.49-12+(87-.43*Math.max(0,z))*dip+.045*a];
+  }
+  const gridInk = "#244760";
+  // Each row meets the same oblique cut, including the two exposed lips.
+  for (const side of [-1,1]) {
+    const edge = u=>project(side*70*u,84*u);
+    const sheet = new Path2D();
+    sheet.moveTo(...project(0,-84));
+    sheet.lineTo(...project(side*112,-84));
+    sheet.lineTo(...project(side*112,84));
+    for (let j=40;j>=0;j--) sheet.lineTo(...edge(j/40));
+    paint(sheet,side<0 ? "#8AC6E0" : "#73B0D1",0);
+    for(let j=0;j<=8;j++) {
+      if (j || side>0) curve(48,u=>project(side*j*14,lerp(-84,Math.min(84,j*16.8),u)),j===8 ? 1.9 : 1.1,gridInk);
+    }
+    for(let j=-7;j<=7;j++)
+      curve(48,u=>project(side*lerp(Math.max(0,j*10),112,u),j*12),j%7===0 ? 1.8 : 1.05,gridInk);
+  }
+  const lip = u=>project(140*u-70,84*Math.abs(2*u-1));
+  curve(96,lip,3.8,paper);
+  curve(96,lip,1.8,gridInk);
+  const orbit = a=>[101*cos(a),-34+47*sin(a)-15*cos(a)];
+  const a=t*1.55+.68, near=sin(a)>0;
+  c.save(); c.setLineDash([4,3]);
+  curve(64,u=>orbit(PI+PI*u),1.8,ink);
+  c.restore();
+  if (!near) earth(...orbit(a),13.5+2*sin(a));
+  dot(0,-34,39,"rgba(255,245,205,.56)",0);
+  sun(0,-34,28);
+  curve(64,u=>orbit(PI*u),4.4,paper);
+  curve(64,u=>orbit(PI*u),2.1,ink);
+  if (near) earth(...orbit(a),13.5+2*sin(a));
+}
+// The level drop and the outgoing wave packet share an emission clock.
+function emission(t) { return (t+1.55)%2.52; }
+function atom(t) {
+  const angles = [-.96,.13,1.16].map((z,i)=>new Euler(1.16,.18*sin(t+i),z+.24*sin(t*.84),"ZXY"));
+  const point = (i,a) => new Vector3(84*cos(a),84*sin(a),0).applyEuler(angles[i]);
+  const electrons = angles.map((_,i)=>point(i,.68+i*2.36+t*2.65)).sort((a,b)=>a.z-b.z);
+  // Ink both halves before adding the beads, including at the tangent points.
+  for (const side of [-1,1]) {
+    for (let i=0;i<3;i++) {
+      const phase = Math.atan2(point(i,0).z,point(i,PI/2).z);
+      curve(48,u=>{
+        const p = point(i,side*PI*u-phase);
+        return [p.x,p.y];
+      },side<0 ? 1.6 : 2.5,side<0 ? "#624569" : ink);
+    }
+  }
+  for (const side of [-1,1]) {
+    if (side===1) {
+      for (const [x,y,col] of [[-12,-10,sea],[5,-13,red],[13,3,sea],[-8,12,red],[-15,1,red],[3,11,sea],[0,0,red]]) {
+        bead(x,y,10.6,col);
+      }
+    }
+    for (const p of electrons) {
+      if ((p.z>=0 ? 1 : -1) !== side) continue;
+      const r=7.3+.022*p.z;
+      dot(p.x,p.y,r+2.6,"rgba(255,250,205,.78)",0);
+      bead(p.x,p.y,r,gold,2.1);
+    }
+  }
+  at(74,-45,1,()=>{
+    const f = smoothstep(.34,1.36,emission(t));
+    const wave = u=>[68*u,7*sin(PI*6*(u-f))*sin(PI*u)**.55];
+    curve(64,wave,3.5,"#B7243D");
+    arrow(68,0,11,0,"#B7243D",2.9);
+    if (f>0 && f<1) bead(...wave(f),6*sin(PI*f)**.4,gold,1.6);
+  },stage.isPortrait ? -.27 : -.53);
+}
+
+// Small marginal illustrations, each drawn in a roughly 110 × 80 ink box.
+const diagrams = {
+  pendulum(t) {
+    path("M-40 -32L37 -32M-33 -38l-6 6M-19 -38l-6 6M-5 -38l-6 6M9 -38l-6 6M23 -38l-6 6M37 -38l-6 6");
+    c.save(); c.setLineDash([3,4]);
+    path("M0 -32V28M-43 10Q0 48 43 10",null,1.4); c.restore();
+    at(0,-32,1,()=>{path("M0 0V56"); bead(0,56,11,red);},.81*cos(t*3.2));
+    dot(0,-32,2.3,paper,1.4);
+  },
+  waves(t) {
+    arrow(-50,2,100,0); arrow(-42,32,0,-64);
+    for(let x=-29;x<=36;x+=13) path(`M${x} -1v6`,null,1.1);
+    path("M-45 -20h6M-45 22h6",null,1.3);
+    for (let i=0;i<2;i++) curve(80,u=>[-45+88*u,20*sin(11*u-4*t+i*2)],2.5,i?red:sea);
+  },
+  prism() {
+    path("M-35 29L-5 -34L31 29Z","#E7F9FC",2.5);
+    path("M-5 -31L-3 21L28 27Z","#B2DFE8",0);
+    path("M-32 27L-3 21L28 27Z","#83BDCD",0);
+    path("M-56 16L-21 -1L15 -1",null,6.3,"rgba(73,34,18,.17)");
+    path("M-56 16L-21 -1L15 -1",null,4.4,paper);
+    [red,"#EA8C28",gold,"#56A74F",sea,violet].forEach((col,i)=>path(`M12 -3L57 ${i*7-13}`,null,4,col));
+    path("M-26 19L-8 -18M-16 16L-8 -1",null,1.5,aqua);
+  },
+  magnet() {
+    path("M-29 -32L-12 -32L-12 4C-12 22 12 22 12 4L12 -32L29 -32L29 5C29 43 -29 43 -29 5Z",red,2.4);
+    path("M-29 -15V-32H-12V-15ZM12 -15V-32H29V-15Z",paper);
+    path("M-23 20Q17 44 22 -13H28V6Q25 33 1 33Q-13 33 -23 20Z","#AE2736",0);
+    path("M-25 -10v14q0 6 4 10M16 -11v11",null,2.2,"#FFE799");
+    path("M-25 -27h9M16 -27h9",null,1.6,sea);
+    for (const s of [-1,1]) {
+      c.save(); c.scale(s,1);
+      path("M20 -34Q54 -36 43 2M14 -38Q58 -45 51 10M34 -24Q43 -20 37 -5",null,1.6);
+      c.restore();
+    }
+  },
+  orbit(t) {
+    for (let i=0;i<3;i++) {
+      const r = 24+15*i, a = t*3/(i+1)+i*2;
+      oval(0,0,r,r*.59,null,1.5);
+      dot(r*cos(a),r*.59*sin(a),5,[red,aqua,violet][i]);
+    }
+    sun(0,0,10);
+  },
+  heat(t) {
+    path("M-36 -22L-30 13Q0 21 30 13L37 -22Z",aqua);
+    oval(0,-22,36,6,paper);
+    path("M-36 -16C-56 -24 -58 -1 -33 -4M36 -16C58 -24 57 0 33 -4");
+    for (let i=-1;i<=1;i++) {
+      at(i*16,32,1,()=>path(`M-7 -2L${3*sin(i+t*5)} -15Q18 3 3 6Q-6 8 -7 -2`,gold));
+      curve(12,u=>[15*i+2*sin(t*4+u*7),-25-14*u]);
+    }
+  },
+  chaos(t) {
+    curve(340,u=>{
+      const a=u*13*PI+t*.14,r=13+13*sin(2.03*a);
+      return [r*1.8*cos(a),r*1.25*sin(2*a)];
+    },1.3);
+  },
+  fluid(t) {
+    for(let i=-3;i<=3;i++) curve(36,u=>[104*u-52,8*i+4*sin(8*u-t*3)+Math.sign(i||1)*17*Math.exp(-((u-.5)**2)*42)],1.8,sea);
+    dot(0,0,12,paper);
+  },
+  clock(t) {
+    dot(0,0,34,gold,2.4); dot(0,0,28,paper);
+    path("M-30 -8A31 31 0 0 1 -4 -31",null,2.2,rim);
+    path("M30 8A31 31 0 0 1 4 31",null,2.3,"#D87721");
+    for (let i=0;i<60;i++) if (i%5) {
+      const a=TAU*i/60;
+      dot(25.5*cos(a),25.5*sin(a),.55,ink,0);
+    }
+    for(let i=0;i<12;i++) at(0,0,1,()=>path("M0 -23L0 -26"),i*PI/6);
+    at(0,0,1,()=>path("M0 0V-21",null,2.6,red),t*2.3);
+    path("M0 0L-14 -8",null,3);dot(0,0,2,ink);
+    path("M-48 -17l11 2M-54 -6h14M-48 3l9 -1");
+  },
+  cone() {
+    path("M-40 -30L40 -30L0 0Z",aqua);
+    path("M0 0L40 30H-40Z","#56A3BE");
+    path("M0 0L-37 -29L-16 -25ZM0 0L-37 29L-17 29Z","#8DDDE3",0);
+    for(const i of [-1,1]){
+      c.save();c.setLineDash([2,3]);
+      oval(0,16*i,21,3.7,null,1.1,ink);
+      c.restore();
+    }
+    oval(0,-30,40,7,"#A6F4EB");oval(0,30,40,7,aqua);
+    arrow(-53,0,106,0);arrow(0,39,0,-79);
+    path("M-30 14L29 -14",null,1.2);dot(0,0,2.6,gold,1.3);
+  },
+  hole(t) {
+    at(0,0,1,()=>{
+      // Bend the far edge of the accretion disc over the dark center.
+      dot(0,0,28,ink);
+      path("M-54 3Q-33 -4 -29 -14C-13 -40 17 -39 29 -13Q33 -5 54 3Q31 3 26 -5C11 -26 -11 -26 -26 -5Q-30 1 -54 3Z",gold,1.6);
+      path("M-43 0Q-30 -5 -27 -12C-14 -35 15 -36 28 -11Q32 -4 43 0",null,2.1,paper);
+      path("M-52 4Q-35 7 -27 16Q0 47 27 16Q34 7 52 4Q33 6 24 14Q0 35 -24 14Q-33 6 -52 4Z","#F07C2D",1.4);
+      path("M-20 19Q-4 33 14 23",null,1.25,gold);
+      oval(0,4,53,6,gold,1.5);
+      path("M-45 4Q-11 0 40 4",null,2.8,paper);
+      dot(43*cos(3*t),4+2*sin(3*t),1.8,red,0);
+    },-.19);
+    path("M-44 -28v10m-5 -5h10M37 17v13m-6 -7h12",null,1.45);
+  },
+  rocket(t) {
+    at(0,0,1,()=>{
+      path(`M-9 17Q-7 33 0 ${46+4*cos(t*12)}Q11 28 8 17Z`,gold);
+      path("M-10 2L-24 12L-26 30L-8 18H9L26 30L23 12L10 2Z",red);
+      path("M-12 20Q-20 -16 0 -40Q20 -16 12 20Z",paper,2.4);
+      path("M4 -22L9 -22Q15 -3 11 18H2Q9 0 4 -22Z","#CCB99A",0);
+      path("M-10 -22Q-7 -33 0 -40L10 -22Z",red);
+      path("M-9 12H10M-8 15H9",null,1.7,red);
+      bead(0,-7,7,aqua);
+      path("M-4 23Q0 38 4 23Z",rim,0);
+      path("M-23 33V42M21 36V48M-16 43V53");
+    },.87);
+  },
+  photon(t) {
+    const wave=u=>[u*93-49,15*sin(u*18-5*t)];
+    curve(70,wave,3,red);
+    arrow(-47,26,91,0);bead(...wave(.5+.25*sin(t*1.8)),5,gold);
+  },
+  levels(t) {
+    for (let i=0;i<4;i++) path(`M-39 ${30-i*18}h78`,null,2.3);
+    arrow(19,-21,0,46,red,2.6);
+    const phase=emission(t);
+    const level=smoothstep(0,.36,phase)-smoothstep(1.82,2.38,phase);
+    bead(-13,-24+54*level,7,sea);
+  },
+  spin(t) {
+    bead(0,0,22,aqua);
+    oval(0,0,36,10,null,2.1,ink,.3);
+    arrow(-10,34,21,-70);
+    at(0,0,1,()=>dot(36*cos(t*4),10*sin(t*4),4,gold),.3);
+  },
+  quarks() {
+    path("M-27 18L0 -25L28 18Z",null,5);
+    bead(-26,17,15,red);bead(0,-24,15,"#69BE70");bead(26,17,15,sea);
+    path("M-30 -2l4 -6 -8 -1 8 -4 -5 -6 9 -3M17 -26l6 -4 3 9 6 -3 -1 10 7 -1 -2 6M-9 26l3 5 5 -7 5 7 4 -6");
+  },
+  interference(t) {
+    for (let i=0;i<5;i++) {
+      const r=5+((i*8+t*9)%40);
+      for (const y of [-14,14]) curve(16,u=>[-16+r*cos((u-.5)*1.6),y+r*sin((u-.5)*1.6)],1.4,sea);
+      path(`M${-49+i*6} -31v62`,null,1,sea);
+    }
+    path("M-16 -36v18m0 8v20m0 8v18M36 -32v64",null,4);
+    for(let i=-2;i<=2;i++) oval(45,i*14,4,5,red,0);
+  },
+  galaxy(t) {
+    at(0,0,1,()=>{
+      c.scale(1,.56);
+      for(let i=0;i<5;i++) curve(65,u=>[52*u*cos(u*6+i*1.257),52*u*sin(u*6+i*1.257)],3,ink);
+      dot(0,0,9,gold);
+    },-.44+.12*sin(t));
+    path("M-46 -32v14m-7 -7h14M42 13v18m-9 -9h18M21 -38v8m-4 -4h8");
+  },
+  eye(t) {
+    path("M-49 0Q0 -52 49 0Q1 51 -49 0Z",paper,2.4);
+    dot(7*cos(t),0,19,aqua);dot(7*cos(t),0,9,ink);dot(7*cos(t)-3,-5,3.5,paper,0);
+    path("M-29 -20l-7 -9M-15 -26l-4 -9M0 -29v-9M15 -26l3 -9M29 -20l7 -9");
+  },
+  lens() {
+    path("M-52 0H52",null,1.2);
+    path("M0 -36Q21 0 0 36Q-20 0 0 -36Z","#CDECF0");
+    for (let i=-1;i<=1;i++)
+      path(`M-52 ${i*22}H0L50 ${-13*i}`,null,2,red);
+    dot(32,0,3,ink);
+  },
+  spring(t) {
+    const h = 39 + 10*cos(t*4);
+    path("M-29 -36H28M-30 -32H27",null,2.6);
+    curve(100,u=>[sin(38*u)*12,h*u-31+cos(38*u)*3]);
+    path(`M-14 ${h-31}h28v19h-28Z`,sea);
+    path("M-27 -2v19m-6 -7l6 7 5 -7M26 -3v20m-6 -14l6 -6 6 6");
+  },
+  charge() {
+    for(let i=0;i<12;i++) at(0,0,1,()=>arrow(18,0,19,0,ink,1.6),i*PI/6);
+    dot(0,0,13,red);
+    path("M0 -7v14M-7 0H7",null,3,paper);
+  },
+  radio(t) {
+    path("M-24 -10L-7 -32L-7 31L-24 12H-41V-10Z",gold);
+    for(let i=0;i<4;i++){
+      const r=9+((i*10+t*16)%40);
+      curve(24,u=>[r*cos((u-.5)*1.64),r*sin((u-.5)*1.64)],2.5,sea);
+    }
+  },
+  moon() {
+    earth(-21,2,26);
+    oval(-3,0,51,16,null,1.4,ink,-.48);
+    dot(38,-23,13,paper);
+    dot(32,-23,3,"#B89F85",0);dot(40,-17,4,"#B89F85",0);dot(44,-28,2,"#B89F85",0);
+  },
+  expansion() {
+    for(let i=0;i<8;i++) at(0,0,1,()=>{
+      arrow(10,0,20,0);
+      oval(37,0,7,3,paper,1.4,ink,.68);
+    },i*PI/4);
+  },
+  telescope() {
+    path("M0 0L-24 36M0 0L3 36M0 0L25 35",null,4);
+    path("M-46 12L-22 0L-15 12L-43 24Z",paper);
+    path("M-32 -4L34 -37L47 -10L-19 19Z",gold);
+    path("M25 -32L37 -39L50 -12L38 -6ZM-32 -3L-24 -8L-13 16L-20 20Z",aqua);
+    dot(0,3,6,red);
+    path("M-29 -39v16m-8 -8h16M-4 -34v9m-5 -5h10");
+  },
+  book() {
+    path("M-47 -22L-49 33Q-20 25 0 35Q20 25 49 33L47 -22Z",red);
+    path("M-42 -30Q-14 -32 0 -19Q17 -34 42 -30V24Q20 20 0 30Q-17 20 -42 24ZM0 -18V28",paper);
+    for(let i=0;i<5;i++) path(`M-34 ${i*8-18}q14 -2 26 4m16 0q14 -6 26 -4`,null,1.4);
+  }
+};
+function topic(x,y,scale,name,icon,t,fill) {
+  at(x,y,scale,()=>{
+    tag(name,0,-53,Math.max(73,name.length*9.3+12),fill);
+    at(0,4,1,()=>diagrams[icon](t));
+  });
+}
+
+const branches = [
+  { title:"CLASSICAL PHYSICS", width:466, art:tree, formula:"F = ma", start:5.2, tint:"#FF9877",
+    topics:[["MOTION","pendulum"],["WAVES","waves"],["OPTICS","prism"],["MAGNETISM","magnet"]] },
+  { title:"RELATIVITY", width:326, art:gravity, formula:"E = mc²", start:10.6, tint:"#75C1E8",
+    topics:[["TIME DILATION","clock"],["LIGHT CONE","cone"],["BLACK HOLES","hole"],["SPACE TRAVEL","rocket"]] },
+  { title:"QUANTUM PHYSICS", width:435, art:atom, formula:"E = hf", start:16.4, tint:"#CE88D8",
+    topics:[["SPIN","spin"],["PHOTONS","photon"],["ENERGY LEVELS","levels"],["QUARKS","quarks"]] }
+];
+const wide = [[380,283,1.02],[986,278,1.02],[1016,754,1.2]];
+const tall = [[358,386,1.06],[712,900,1.06],[362,1420,1.06]];
+function branch([x,y,s],index,t) {
+  const b = branches[index];
+  at(x,y,s,()=>{
+    if (stage.isPortrait) {
+      // Open the columns vertically on a phone. The camera can now frame the
+      // entire chapter tightly without losing the long names on either side.
+      letters(b.title,0,-184,Math.min(b.width,index===2 ? 334 : 358),31);
+      at(0,[49,42,32][index],index===0 ? .96 : 1,()=>b.art(t));
+      equation(b.formula,t,b.start);
+      b.topics.forEach(([label,key],i)=>{
+        const top=i<2;
+        topic((i%2 ? 1 : -1)*(top ? 122 : 144),top ? -94 : 174,top ? 1.02 : .88,label,key,t,b.tint);
+      });
+      return;
+    }
+    const intro = 1-smoothstep(2.63,3.22,t);
+    const shifted = index===2 && !stage.isPortrait;
+    if (shifted && intro>0) {
+      c.save();
+      c.globalAlpha *= intro;
+      letters(b.title,0,160,383,22);
+      c.restore();
+    }
+    c.save();
+    if (shifted) c.globalAlpha *= 1-intro;
+    letters(b.title,0,-151-(index===0 ? 16 : 11)*intro,b.width,39-13*intro);
+    c.restore();
+    at(0,[-6,-15,-20][index],1,()=>b.art(t));
+    equation(b.formula,t,b.start);
+    b.topics.forEach(([label,key],i)=>{
+      topic((i%2 ? 1 : -1)*203,i<2 ? -50 : 87,.95,label,key,t,b.tint);
+    });
+  });
+}
+
+// The pink peninsula and blue coast share a border. The green sea peeks
+// through between them and the lower violet shelf.
+function land(portrait) {
+  c.fillStyle=green;
+  c.fillRect(-800,-800,3600,3600);
+  if (!portrait) {
+    path("M-800 -800H1410L1397 62Q1412 136 1371 180C1325 209 1389 301 1307 333Q1284 365 1289 404C1267 521 1078 446 1023 477Q938 506 836 503L611 612H-800Z",blue,3);
+    path("M-800 -800H475L582 -76C600 52 663 102 667 159Q663 251 694 314C702 382 621 431 699 525Q745 575 724 656L860 1360H-800Z",peach,3);
+    path("M667 1310Q638 1208 661 1094C732 1009 631 953 662 859C679 775 732 702 683 638C619 529 750 474 835 501C920 514 1002 462 1088 480C1200 506 1220 482 1312 564Q1365 608 1363 697C1372 782 1431 774 1451 875L1549 1360Z",lilac,3);
+    path("M2300 2L2070 59Q1914 172 1857 333Q1819 406 1602 460C1381 507 1456 649 1417 697C1383 754 1484 778 1492 881L1540 1310H2300Z","#C591B4",3);
+    path("M1420 -280C1400 -3 1264 45 1343 99C1275 155 1321 209 1395 207C1402 277 1507 289 1546 261Q1618 319 1707 265C1766 290 1862 234 1863 208Q2011 232 2051 146V-300Z","#E0EEE3",3);
+  } else {
+    path("M-900 -600H1900V560L1040 594Q840 665 741 631C595 594 504 675 375 636Q279 605 166 660L-800 739Z",peach,3);
+    path("M1730 590L1053 635C881 698 716 608 613 658C456 734 414 647 366 810C305 956 543 1075 197 1157L-800 1355L1330 1130Z",blue,3);
+    path("M-710 990Q-39 1035 130 1130C230 1188 365 1127 482 1164C642 1211 613 1310 592 1400C555 1481 691 1574 565 1763Q505 1855 717 2240H-760Z",lilac,3);
+    path("M1334 -275L532 -196C670 -32 504 161 633 205C577 274 680 365 803 310C902 346 1032 342 1031 277Q1154 270 1187 172Z","#E0EEE3",3);
+    path("M1528 904Q1351 1121 1032 1164C885 1188 749 1114 682 1233Q651 1266 666 1409C702 1573 576 1664 658 1810L717 2220H1680Z","#C591B4",3);
+  }
+}
+const marginsWide = [
+  [189,559,1.26,"GRAVITY","orbit"],[379,560,1.21,"HEAT","heat"],[562,558,1.19,"FLUIDS","fluid"],
+  [188,734,1.25,"CHAOS","chaos"],[379,733,1.23,"LENSES","lens"],[562,734,1.2,"SOUND","radio"],
+  [201,910,1.22,"OSCILLATION","spring"],[380,910,1.27,"FIELDS","charge"],[563,910,1.23,"MOONS","moon"],
+  [1493,216,1.14,"REALITY","eye"],[1712,216,1.14,"KNOWLEDGE","book"],
+  [1551,686,1.23,"DARK MATTER","galaxy"],[1723,686,1.22,"DARK ENERGY","expansion"],
+  [1564,878,1.12,"INTERFERENCE","interference"],[1734,879,1.18,"ASTRONOMY","telescope"]
+];
+const marginsTall = [
+  [715,269,1.09,"REALITY","eye"],[901,269,1.09,"KNOWLEDGE","book"],
+  [713,419,1.22,"HEAT","heat"],[912,427,1.2,"FLUIDS","fluid"],
+  [712,566,1.16,"LENSES","lens"],[914,570,1.2,"SOUND","radio"],
+  [743,1385,1.12,"DARK MATTER","galaxy"],[910,1385,1.12,"DARK ENERGY","expansion"],
+  [748,1566,1.09,"INTERFERENCE","interference"],[912,1566,1.19,"ASTRONOMY","telescope"]
+];
+// Illustrations extend out into the bleed. The borders stay populated when
+// the phone camera reaches the very top or bottom of its vertical route.
+function sketch(kind,t) {
+  if(kind===0) {
+    for (let j=0;j<6;j++) curve(36,u=>[u*100-50,(j-2.5)*9*cos(3.14*u)+6*sin(u*7+t)],1.3);
+    dot(-50,0,4,red);dot(50,0,4,sea);
+  } else if(kind===1) {
+    for(let i=0;i<3;i++) oval(0,0,14+i*8,14+i*8,null,1.2);
+    for(let i=0;i<6;i++) {
+      const a=i*TAU/6+.28*t;
+      dot(30*cos(a),30*sin(a),3.5,i%2?sea:paper,1);
+    }
+    dot(0,0,7,red);
+  } else if(kind===2) {
+    for (let i=0;i<5;i++) {
+      const n = i*17;
+      path(`M${n-38} -20l16 9v19l-16 10 -16 -10v-19Z`,null,1.3);
+    }
+    path("M-53 -10L45 9M-53 8L45 -10",null,1.5,sea);
+  } else if(kind===3) {
+    arrow(-47,26,94,0,ink,1.4);arrow(-42,30,0,-60,ink,1.4);
+    for(let i=0;i<3;i++) curve(40,u=>[79*u-42,25-45*(1-u)*Math.abs(sin((2+i)*PI*u))],1.5,[ink,sea,red][i]);
+  } else if(kind===4) {
+    for(let i=0;i<9;i++) {
+      const a=i*TAU/9;
+      curve(18,u=>[49*cos(a)*u+9*sin(a)*sin(4*u),26*sin(a)*u+11*cos(a)*sin(4*u)],1.4);
+      dot(49*cos(a)+9*sin(a)*sin(4),26*sin(a)+11*cos(a)*sin(4),3.3,i%3?paper:gold,1);
+    }
+  } else if (kind===5) {
+    // Oscilloscope trace with a fading envelope.
+    path("M-46 0H47M-43 -31V30",null,1.45);
+    for (const s of [-1,1]) {
+      c.save(); c.setLineDash([3,4]);
+      curve(32,u=>[u*90-43,s*28*Math.exp(-1.9*u)],1.2);
+      c.restore();
+    }
+    curve(108,u=>[u*90-43,28*cos(34*u-t*3)*Math.exp(-1.9*u)],2,sea);
+  } else if (kind===6) {
+    // A pair of oppositely charged plates.
+    path("M-38 -20H38M-38 20H38",null,3);
+    for (let i=-2;i<=2;i++) {
+      arrow(15*i,-13,0,26,sea,1.7);
+      path(`M${i*15-3} -28h6m-3 -3v6M${i*15-3} 28h6`,null,1.8,pencil);
+    }
+  } else if (kind===7) {
+    // A simple interaction vertex and two outgoing tracks.
+    path("M-45 -26L-21 0L-44 26M46 -24L21 0L46 25",null,1.7);
+    curve(44,u=>[42*u-21,5*sin(TAU*u*4)],1.8,pencil);
+    for (const s of [-1,1]) {
+      dot(21*s,0,3,ink,0);
+      dot(45*s,-25,4,gold,1.5);
+      dot(45*s,25,4,aqua,1.5);
+    }
+  } else if (kind===8) {
+    const stars=[[-45,-13],[-22,-17],[-5,-5],[4,8],[36,3],[33,24],[7,26],[4,8]];
+    curve(stars.length-1,u=>stars[Math.round(u*(stars.length-1))],1.3);
+    stars.slice(0,-1).forEach(([x,y],i)=>dot(x,y,3.1+.65*sin(t*3+i),i%3 ? paper : gold,1.2));
+    path("M21 -23v14m-7 -7h14M-28 5v10m-5 -5h10");
+  } else {
+    // Rotating state vector and its projection onto the equator.
+    dot(0,0,28,null,1.6);
+    oval(0,0,28,8,null,1.25);
+    path("M0 -36V35M-38 0H37",null,1.3);
+    const x=20*cos(t), y=5*sin(t);
+    c.save(); c.setLineDash([2,3]); path(`M${x} ${y-19}v19L0 0`,null,1.4); c.restore();
+    arrow(0,0,x,y-19,sea,2.35);
+    dot(x,y-19,3.5,red,1.3);
+  }
+}
+function marginalia(p,t) {
+  const marks = p ? [
+    [4,142,-106,1.34],[5,337,-90,1.69],[0,539,-109,1.29],
+    [0,68,215,.92],[3,63,365,.96],[6,68,541,1.13],[8,451,763,.7],
+    [1,996,731,1.12],[2,989,896,1.04],[0,995,1063,.99],
+    [4,68,1253,.87],[2,76,1414,.92],[1,62,1602,.96],
+    [7,159,1757,1.48],[9,342,1766,1.62],[4,482,1752,1.08],
+    [3,166,1924,1.72],[2,402,1931,1.6],[4,796,1882,1.5]
+  ] : [
+    [3,65,108,.77],[0,66,236,.77],[1,67,374,1.1],[4,67,518,.75],
+    [2,68,664,.73],[5,68,814,.83],[6,68,953,1.04],
+    [0,196,1020,1.27],[3,378,1025,1.17],[4,556,1023,1.06],
+    [7,769,1021,1.2],[9,1013,1021,1.19],[2,1253,1020,1.34],
+    [8,1584,1012,1.04],[5,1753,1015,1.19],
+    [0,1853,402,.8],[8,1850,560,.87],[4,1852,729,.8],[1,1852,904,1.15],
+    [4,1261,83,.93],[1,1857,65,.89]
+  ];
+  for(const [k,x,y,r] of marks) at(x,y,r,()=>sketch(k,t));
+}
+function margins(p,t) {
+  for (const args of p ? marginsTall : marginsWide) topic(...args,t);
+  if (p) {
+    letters("PHILOSOPHY",810,181,244,23);
+    letters("THE FUTURE",829,1256,235,28);
+    seaTitle(212,780,220);
+    path("M57 940q10 10 21 0t21 0M298 900q10 10 19 0t20 0M262 1069q10 10 21 0t21 0M120 860q10 10 20 0t20 0",null,2.2);
+    at(192,980,1.94,()=>diagrams.chaos(t));
+    at(122,78,1.32,()=>diagrams.spring(t));
+    at(337,82,1.44,()=>diagrams.moon(t));
+    at(523,65,1.18,()=>diagrams.charge(t));
+    at(744,63,1.27,()=>sketch(4,t));
+    at(911,76,1.36,()=>sketch(2,t));
+    at(826,1730,1.7,()=>diagrams.orbit(t));
+  } else {
+    letters("PHILOSOPHY",1601,111,305,26);
+    at(1488,366,1,()=>{
+      seaTitle(0,0,280);
+    },.033);
+    letters("THE FUTURE",1640,534,284,35);
+    path("M1330 357q11 11 22 0q9 11 21 0M1348 428q11 11 22 0q9 11 21 0M1659 341q9 11 21 0q9 11 21 0M1612 423q11 11 22 0q9 11 21 0",null,2.2);
+  }
+}
+function seaTitle(x,y,w) {
+  c.save();
+  c.globalAlpha*=labelAlpha(screenBox(x,y,w+8,100));
+  letters("SEA OF",x,y-29,137,24);
+  letters("IGNORANCE",x,y+21,w,30);
+  c.restore();
+}
+// An inked route through the three branches. Each leg is a cubic in map space.
+function route(p,t) {
+  const legs = p
+    ? [[360,610,459,601,541,691,687,671],[713,1125,613,1107,496,1213,354,1182]]
+    : [[508,446,679,529,714,423,832,436],[1119,437,1224,448,1291,490,1303,604]];
+  legs.forEach(([x,y,a,b,d,e,u,v],i)=>{
+    const point = f=>{
+      const q=1-f;
+      return [x*q**3+3*a*f*q*q+3*d*q*f*f+u*f**3,y*q**3+3*b*f*q*q+3*e*q*f*f+v*f**3];
+    };
+    c.save();c.setLineDash([6,9]);curve(64,point,2.6,ink);c.restore();
+    const start = i===0 ? 7.9 : 13.5;
+    dot(x,y,5,paper);dot(u,v,5,paper);
+    if (t>=start) {
+      const f = smoothstep(start,start+1.62,t);
+      curve(64,z=>point(z*f),3,red);
+      dot(...point(f),7,red);dot(...point(f),2,paper,0);
+    }
+  });
+}
+
+function camera(st,t,nodes) {
+  const p = st.isPortrait, s = st.safe;
+  const cx = st.W/2, cy = st.H/2;
+  const center = (s.top+s.bottom)/2;
+  // Arc over the two crossings, then follow the drawing hand down to each
+  // equation. Bows, banking and pullbacks all vanish at their endpoints.
+  const keys = [[0,cx,cy,1],[2.55,cx,cy,1.023]];
+  const stops = [[4.43,7.9],[9.65,13.5],[15.24,19.7]];
+  nodes.forEach(([x,y,scale],i)=>{
+    const [arrive,depart] = stops[i];
+    const zoom = Math.min(s.w/(p ? 437 : 556),s.h/(p ? 470 : 376))/scale;
+    const dir=i===1 ? -1 : 1;
+    keys.push([arrive,x-dir*9,y-13,zoom*.897,{dx:p ? 24*dir : i===2 ? 60 : 0,
+      dy:p ? 0 : i===1 ? 70 : -14,pull:i ? (p ? .42 : .47) : 0,bank:.019*dir}]);
+    keys.push([branches[i].start+.78,x,y-3,zoom]);
+    keys.push([depart,x+dir*8,y+2,zoom*.967]);
+  });
+  keys.push([21.96,cx,cy,1.016,{dx:p ? -38 : -73,bank:-.024}],[24,cx,cy,1]);
+  const k = Math.max(1,keys.findIndex(key=>key[0]>=t));
+  const a = keys[k-1], b = keys[k];
+  const {dx=0,dy=0,pull=0,bank=0}=b[4]||{};
+  const f = bank ? smootherstep(a[0],b[0],t) : smoothstep(a[0],b[0],t);
+  const arc = sin(PI*f);
+  const z = lerp(a[3],b[3],f)-pull*arc;
+  const lift = (cy-center)*smoothstep(2.55,stops[0][0],t)*(1-smoothstep(19.7,21.96,t));
+  return {x:lerp(a[1],b[1],f)-cx+dx*arc,y:lerp(a[2],b[2],f)-cy+lift/z+dy*arc,
+    zoom:z,rotate:bank*arc};
+}
+function titleRows(st,t) {
+  const grow = .945+.055*smoothstep(0,2.5,t);
+  const rows = st.isPortrait
+    ? [["THE",433,672,254],["MAP",785,757,249],["OF",1065,212,126],["PHYSICS",1372,856,225]]
+    : [["THE MAP",297,1570,244],["OF",529,218,97],["PHYSICS",765,1540,237]];
+  return rows.map(([text,y,w,h])=>[text,st.W/2,y,w*grow,h*grow]);
+}
+stage.start((t,st)=>{
+  c.lineJoin = "round"; c.lineCap = "round";
+  const p = st.isPortrait, nodes = p ? tall : wide;
+  const cover = 1-smoothstep(2.06,2.8,t);
+  const rows = titleRows(st,t);
+  st.useCamera(camera(st,t,nodes),()=>{
+    land(p);
+    route(p,t);
+    marginalia(p,t);
+    margins(p,t);
+    nodes.forEach((node,i)=>branch(node,i,t));
+    c.fillStyle = stock;
+    c.fillRect(-500,-500,3000,3000);
+  });
+  if (cover>0) {
+    c.save();
+    c.fillStyle = `rgba(10,7,14,${cover*.51})`;
+    c.fillRect(0,0,st.W,st.H);
+    c.globalAlpha = cover;
+    for (const row of rows) letters(...row,true);
+    c.restore();
+  }
+});
+</script>
+</body>
+</html>

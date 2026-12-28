@@ -1,0 +1,821 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>150 · The Grain Vote</title>
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import { OrthographicCamera, Vector3 } from 'three';
+import { ExplainerStage } from '/core/runtime/stage.js';
+import { TAU, lerp, smoothstep, withAlpha } from '/core/runtime/motion.js';
+
+const sky = '#94B2CD',
+  gold = '#DAC169',
+  ink = '#201D19',
+  stone = '#EDE4CF';
+const blue = '#366BA5',
+  red = '#C14D3E';
+const captions = [
+  [3.2, 5.3, 'Three ships waited for grain.'],
+  [5.3, 7.6, 'The Senate had to approve the sale.'],
+  [7.6, 10.1, 'Twelve senators voted for it.'],
+  [10.1, 12.6, 'Twelve voted against.'],
+  [12.6, 14.6, 'That left Varro.'],
+  [14.6, 17, 'He walked toward the opposition.'],
+  [17.5, 19.6, 'The sale passed by one vote.'],
+  [19.6, 21.8, 'The crews loaded the grain.'],
+  [21.8, 24, 'All three ships sailed that afternoon.'],
+].map(([start, end, text]) => ({ start, end, text }));
+const chapters = [
+  { start: 0, end: 3.2, title: 'The Grain Vote' },
+  { start: 3.2, end: 7.6, title: 'The harbor' },
+  { start: 7.6, end: 19.6, title: 'The division' },
+  { start: 19.6, end: 24, title: 'The sale' },
+];
+// Each click is the instant a rank lands, including the first opposition vote.
+const landings = [8, captions[3].start].map((first) =>
+  [0, 1, 2, 3].map((i) => first + 0.5 * i),
+);
+const arrival = captions[6].start;
+const events = [
+  { t: 0.2, sfx: 'stamp' },
+  { t: 3.2, sfx: 'paper_flip' },
+  ...landings.flat().map((t) => ({ t, sfx: 'click' })),
+  { t: 13, sfx: 'data_tick' },
+  { t: 15.8, sfx: 'click' },
+  { t: arrival, sfx: 'stamp' },
+  { t: 19.6, sfx: 'paper_flip' },
+  ...[20.6, 20.95, 21.3].map((t) => ({ t, sfx: 'click' })),
+];
+const stage = new ExplainerStage({
+  id: 'token-senate-diagram',
+  title: 'The Grain Vote',
+  duration: 24,
+  fps: 30,
+  bg: sky,
+  chapters,
+  captions,
+  events,
+});
+stage.meta.bgm = 'docu_drone';
+stage.meta.narration = captions.map((c) => c.text).join(' ');
+const hideCaptions = new URLSearchParams(location.search).get('nocap') === '1';
+const g = stage.ctx;
+const roman = 'Georgia, "Times New Roman", serif';
+const bold = 'Verdana, Arial, sans-serif';
+
+function local(x, y, angle, draw) {
+  g.save();
+  g.translate(x, y);
+  g.rotate(angle);
+  draw();
+  g.restore();
+}
+function paint(fill, edge, width) {
+  if (fill) {
+    g.fillStyle = fill;
+    g.fill();
+  }
+  if (edge) {
+    g.strokeStyle = edge;
+    g.lineWidth = width;
+    g.stroke();
+  }
+}
+function box(x, y, w, h, fill, edge, width = 2) {
+  g.beginPath();
+  g.rect(x, y, w, h);
+  paint(fill, edge, width);
+}
+function disc(x, y, radius, fill, edge, width = 2) {
+  g.beginPath();
+  g.arc(x, y, radius, 0, TAU);
+  paint(fill, edge, width);
+}
+function path(points, fill, edge = ink, width = 2) {
+  g.beginPath();
+  for (const [x, y] of points) g.lineTo(x, y);
+  if (fill) g.closePath();
+  paint(fill, edge, width);
+}
+// A shallow cut in a flat surface. Keep the two facets distinct even at phone size.
+function bevel(x, y, w, h, lip, light, dark) {
+  const r = x + w, b = y + h;
+  path([[x, b], [x, y], [r, y], [r - lip, y + lip], [x + lip, y + lip], [x + lip, b - lip]], light, null);
+  path([[r, y], [r, b], [x, b], [x + lip, b - lip], [r - lip, b - lip], [r - lip, y + lip]], dark, null);
+}
+function label(text, x, y, size, maxWidth, options = {}) {
+  stage.drawText(text, x, y, {
+    family: roman,
+    weight: 700,
+    align: 'center',
+    baseline: 'middle',
+    color: ink,
+    size,
+    maxWidth,
+    role: 'label',
+    ...options,
+  });
+}
+
+// Project the tabletop's two unit axes into the Canvas transform. Y is down on the plan.
+const camera = new OrthographicCamera(-1, 1, 1, -1, 1, 100);
+function overhead(st, x, y, zoom, draw) {
+  const { W, H } = st;
+  Object.assign(camera, { left: -W / 2, right: W / 2, top: H / 2, bottom: -H / 2, zoom });
+  camera.position.set(x, -y, 50);
+  camera.updateProjectionMatrix();
+  camera.updateMatrixWorld();
+  const origin = new Vector3().project(camera);
+  const dx = new Vector3(1, 0, 0).project(camera).sub(origin);
+  const dy = new Vector3(0, -1, 0).project(camera).sub(origin);
+  g.save();
+  g.setTransform(
+    (dx.x * W) / 2,
+    (-dx.y * H) / 2,
+    (dy.x * W) / 2,
+    (-dy.y * H) / 2,
+    ((1 + origin.x) * W) / 2,
+    ((1 - origin.y) * H) / 2,
+  );
+  draw();
+  g.restore();
+}
+
+// Burin cuts on the grain seal. Every kernel has its own outline and a curved inner cut.
+function leaf(x, y, a, length, width) {
+  local(x, y, a, () => {
+    g.beginPath();
+    g.moveTo(0, 0);
+    g.quadraticCurveTo(-width, -length * 0.42, 0, -length);
+    g.quadraticCurveTo(width, -length * 0.65, 0, 0);
+    paint('#FFFDF5', ink, 2.2);
+    g.beginPath();
+    g.moveTo(0, -2);
+    g.quadraticCurveTo(-width * 0.27, -length * 0.42, 0, -length * 0.86);
+    paint(null, ink, 1.6);
+  });
+}
+function wheat(side) {
+  local(0, 108, side * 0.42, () => {
+    const tip = side ? -242 : -294;
+    path(
+      [
+        [-3, 66],
+        [-3, tip + 65],
+        [3, tip + 65],
+        [3, 66],
+      ],
+      '#FFFCF3',
+    );
+    for (const sign of [-1, 1]) {
+      leaf(0, -15, sign * 0.32, 120, 17);
+      for (let k = 0; k < 7; ++k) {
+        const y = tip + 36 + 16 * k;
+        path(
+          [
+            [0, y],
+            [sign * 26, y - 31],
+            [sign * (30 + k), y - 64],
+          ],
+          null,
+          ink,
+          1.5,
+        );
+        leaf(0, y, sign * 0.72, 38, 17);
+      }
+    }
+    leaf(0, tip + 29, 0, 46, 17);
+  });
+}
+// Two small vignettes in the die, one on either side of the sheaf.
+function harborEtching() {
+  const paper = '#FFFEF9';
+  g.save();
+  disc(0, 0, 210);
+  g.clip();
+  for (let i = 0; i < 15; ++i) {
+    for (const side of [-1, 1]) {
+      const x = 74 + (i * 23) % 39, y = 36 + i * 5;
+      path([[side * x, y], [side * (x + 49), y - 1]], null, ink, 1.1);
+      path([[side * (x + 56), y], [side * (x + 95), y]], null, ink, 1.3);
+    }
+  }
+  local(-147, 29, 0, () => {
+    g.scale(0.86, 0.9);
+    path([[-55, -35], [-43, -10], [48, -10], [56, -20], [45, -2], [-28, -2], [-48, -13]], paper);
+    path([[-45, -16], [-29, -6], [49, -6]], null, ink, 1.4);
+    for (let i = -32; i <= 34; i += 9) path([[i, -12], [i - 7, 2]], null, ink, 1.4);
+    path([[-43, -12], [-4, -105], [-4, -12], [-4, -105], [45, -12]], null, ink, 1.8);
+    path([[-45, -88], [41, -88]], null, ink, 3);
+    for (let i = 0; i < 5; ++i) {
+      const x = -39 + 15 * i;
+      g.beginPath();
+      g.moveTo(x, -87);
+      g.lineTo(x + 15, -87);
+      g.quadraticCurveTo(x + 24, -60, x + 15, -31);
+      g.quadraticCurveTo(x + 7, -36, x, -31);
+      g.quadraticCurveTo(x + 9, -60, x, -87);
+      paint(paper, ink, 1.8);
+      for (let j = 0; j < 5; ++j)
+        path([[x + 3, -83 + j * 3], [x + 11 - j, -81 + j * 3]], null, ink, 1);
+    }
+    path([[-4, -105], [20, -99], [-4, -96]], ink, null);
+  });
+  local(148, 26, 0, () => {
+    g.scale(0.75, 0.88);
+    for (let i = 0; i < 3; ++i) box(-56 + i * 4, -i * 5, 112 - i * 8, 5, paper, ink, 1.6);
+    box(-43, -66, 86, 55, ink);
+    for (let i = -2; i <= 2; ++i) {
+      const x = i * 20;
+      box(x - 5, -60, 10, 48, paper, ink, 1.5);
+      path([[x + 1, -57], [x + 1, -14]], null, ink, 1.4);
+      box(x - 8, -65, 16, 6, paper, ink, 1.5);
+      box(x - 7, -15, 14, 4, paper, ink, 1.5);
+    }
+    box(-50, -74, 100, 9, paper);
+    for (let x = -48; x < 50; x += 6) box(x, -72, 3, 5, ink);
+    path([[-57, -74], [0, -102], [57, -74]], paper, ink, 2.5);
+    path([[-37, -78], [0, -96], [37, -78]], ink, null);
+    disc(0, -85, 5, paper);
+  });
+  g.restore();
+}
+function seal() {
+  disc(0, 0, 330, gold, '#100F0D', 7);
+  disc(0, 0, 287, '#FFFEF9', ink, 5);
+  disc(0, 0, 265, null, ink, 2);
+  disc(0, 0, 260, null, ink, 1);
+  for (let i = 0; i < 108; ++i) {
+    local(0, 0, (i * TAU) / 108, () => {
+      disc(0, 276, 3.8, ink);
+    });
+  }
+  harborEtching();
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < 15; ++i) {
+      local(0, 0, s * (0.05 + i * 0.133), () => {
+        path(
+          [
+            [0, 226],
+            [s * 33, 224],
+          ],
+          null,
+          ink,
+          3,
+        );
+        leaf(0, 226, s * 1.03, 42, 15);
+        leaf(0, 226, s * 1.95, 41, 14);
+      });
+    }
+    wheat(s);
+  }
+  wheat(0);
+  for (const s of [-1, 1]) {
+    g.save();
+    g.scale(s, 1);
+    path(
+      [
+        [0, 104],
+        [81, 157],
+        [60, 159],
+        [57, 178],
+        [0, 120],
+      ],
+      '#FFFCF3',
+      ink,
+      3,
+    );
+    for (let i = 0; i < 6; ++i)
+      path(
+        [
+          [6 + i * 4, 112 + i * 4],
+          [36 + i * 4, 144 + i * 4],
+        ],
+        null,
+        ink,
+        1,
+      );
+    g.restore();
+  }
+  box(-30, 98, 60, 23, '#FFFCF3', ink, 3);
+  for (let i = -27; i < 26; i += 5)
+    path(
+      [
+        [i, 120],
+        [i + 5, 99],
+      ],
+      null,
+      ink,
+      1.3,
+    );
+}
+function title(t, st) {
+  const { W, H, safe, isPortrait: p } = st;
+  box(0, 0, W, H, sky);
+  for (let row = -1; row < 6; ++row)
+    for (let col = -1; col < 6; ++col) {
+      const x = col * 520 + (row % 2) * 260 + 12 + t * 13;
+      const y = row * 426 + 42;
+      local(x, y, row * 0.4 + col * 0.7, () => {
+        for (let layer = 0; layer < 8; ++layer) {
+          const pts = [];
+          for (let i = 0; i < 16; ++i) {
+            const r = (i % 2 ? 47 : 147) + layer * 4;
+            pts.push([Math.cos((i * TAU) / 16) * r, Math.sin((i * TAU) / 16) * r]);
+          }
+          path(pts, 'rgba(32,79,119,.049)', null);
+        }
+      });
+    }
+  const settle = smoothstep(0, 0.2, t);
+  const push = smoothstep(0.2, 3.2, t);
+  local(p ? W / 2 : 1424, p ? safe.bottom - 351 : H * 0.49, -0.12 * (1 - settle), () => {
+    const scale = (p ? 1.01 : 1.16) * (0.89 + 0.11 * settle + 0.026 * push);
+    g.scale(scale, scale);
+    seal();
+  });
+  const gap = p ? 255 : 291;
+  const mid = p ? safe.top + 396 : H * 0.5;
+  ['The', 'Grain', 'Vote'].forEach((word, i) => {
+    local(p ? W / 2 : 511, mid + (i - 1) * gap, 0, () => {
+      g.transform(1, 0, -0.055, 1, 0, 0);
+      label(word, 0, 0, i ? gap * 1.06 : gap * 0.82, p ? safe.w - 60 : 786, {
+        family: bold,
+        weight: 900,
+        color: gold,
+        strokeColor: '#100F0D',
+        strokeWidth: 15,
+        role: 'title',
+      });
+    });
+  });
+}
+
+// The quay runs along local X. One positive Y lane connects each store to its hold.
+function courtyard(x, y, w, h, fall) {
+  const seam = '#8B563F';
+  // Turn the roof about its ridge with the plan so the light always comes from screen left.
+  local(x, y + h / 2, 0, () => {
+    g.scale(1, fall);
+    g.translate(0, -h / 2);
+    box(9, 12, w, h, '#6D492C48');
+    box(0, 0, w, h, '#C37C56', seam, 3);
+    bevel(1, 1, w - 2, h - 2, 45, '#DB9469', '#AB654C');
+    for (let i = 8; i < 46; i += 10)
+      box(i, i, w - i * 2, h - i * 2, null, '#6D3D2B49', 2);
+    for (const i of [0, 1])
+      for (const j of [0, 1]) {
+        const a = i * w, b = j * h;
+        path([[a, b], [a + (1 - 2 * i) * 46, b + (1 - 2 * j) * 46]], null, seam, 3);
+      }
+    box(46, 46, w - 92, h - 92, '#F0DDB5', seam, 3);
+    box(58, 58, w - 116, h - 116, '#B7B483');
+    bevel(58, 58, w - 116, h - 116, 14, '#69593840', '#E2CC8E40');
+  });
+}
+
+function sea(t, p) {
+  box(-800, 0, 1600, 2400, '#78A4C4');
+  box(-800, 0, 1600, 70, '#8BB5C9');
+  box(-800, 0, 1600, 18, '#436F86');
+  for (let row = 0; row < 32; ++row)
+    for (let col = -4; col <= 4; ++col) {
+      const phase = row * 13.8 + col * 4.1;
+      const x = col * 182 + (row % 2) * 91 + 26 * Math.sin(phase + t * 0.6);
+      const y = 57 + row * 74 + 11 * Math.sin(phase + t * 1.1);
+      // Short wave crests stay horizontal after the plan turns.
+      local(x, y, p ? 0 : -Math.PI / 2, () => {
+        const span = 19 + 6 * Math.sin(phase + t * 1.4);
+        g.beginPath();
+        g.moveTo(-span, 0);
+        g.quadraticCurveTo(-span / 2, 6, 0, -3);
+        g.quadraticCurveTo(span / 2, 6, span, 0);
+        paint(null, withAlpha('#E5F8FD', 0.44 + 0.16 * Math.cos(phase + t * 1.3)), 3);
+      });
+    }
+}
+const piers = [-435, -145, 145, 435];
+function quay(t, p) {
+  const fall = p ? 1 : -1;
+  box(-800, -1650, 1600, 1650, '#E2D1AF');
+  for (let i = -2; i <= 2; ++i)
+    for (let j = 0; j < 3; ++j) {
+      courtyard(i * 355 - 153, -1112 - j * 263, 306, 218, fall);
+    }
+  for (const x of [-747, p ? 489 : 596])
+    for (let j = 0; j < 2; ++j) courtyard(x, -655 + j * 305, 258, 263, fall);
+
+  const back = p ? -647 : -830;
+  // The three lanes open all the way to the water. The pale paving marks each sill.
+  box(-438, back, 876, -166 - back, '#F5E9CD');
+  for (const lane of [-290, 0, 290]) {
+    box(lane - 76, -166, 152, 120, '#EDE2C9');
+    for (let i = 0; i < 3; ++i)
+      box(lane - 76, -166 + i * 40, 152, 40, null, '#BCA989', 2);
+    box(lane - 103, -185, 206, 19, '#E3D0A9', '#B19A76', 2);
+    for (const side of [-1, 1]) {
+      const x = lane + side * 80;
+      path([[x, -200], [x, -495]], null, '#E3D3B3', 3);
+    }
+  }
+  box(-435, back + 11, 870, 53, '#E4D3AF');
+  box(-445, back, 890, 15, '#B89F7F', '#7B6145', 3);
+  for (let x = -390; x <= 390; x += 65) {
+    disc(x + 6, back + 42 + 8 * fall, 13, '#835E3F55');
+    disc(x, back + 42, 13, stone, '#907955', 3);
+    disc(x, back + 42, 8, '#F9F0D9', '#B69E79');
+  }
+  for (const x of piers) {
+    const top = Math.abs(x) === 435 ? back : -566;
+    const height = -166 - top;
+    box(x, top + 12 * fall, 22, height, '#71533238');
+    box(x - 10, top, 20, height, '#C3AB87', '#806649', 3);
+    box(x - 8, top + 2, 5, height - 4, '#F9E8BF');
+    box(x - 10, -184 + 11 * fall, 36, 36, '#6E513241');
+    box(x - 18, -184, 36, 36, stone, '#806649', 3);
+    box(x - 11, -177, 22, 22, '#FAF0D4', '#BAA784');
+  }
+  for (let i = -10; i < 10; ++i) box(i * 84, -46, 84, 46, stone, '#A89679');
+  sea(t, p);
+  for (const x of piers) {
+    box(x - 15, p ? 0 : -3, 56, p ? 326 : 314, '#27476666');
+    box(x - 24, 0, 48, 313, '#AF8057', '#624A35', 3);
+    for (let i = 0; i < 15; ++i) {
+      box(x - 27, i * 21, 54, 20, '#C99A65', '#805B3F', 2);
+      box(x - 25, i * 21 + 2, 4, 16, '#EBC28C');
+    }
+    for (const y of [14, 154, 299]) {
+      disc(x + 4, y + fall * 6, 10, '#43352A73');
+      disc(x, y, 10, '#90603C', '#513A25', 3);
+      disc(x - 1, y - fall * 2, 5, '#C79A69');
+    }
+  }
+}
+function hullPath() {
+  g.beginPath();
+  g.moveTo(0, 182);
+  g.bezierCurveTo(-76, 111, -85, -87, -34, -155);
+  g.quadraticCurveTo(0, -174, 34, -155);
+  g.bezierCurveTo(85, -87, 76, 111, 0, 182);
+  g.closePath();
+}
+
+function ship(t, p, speed, distance, phase) {
+  const hull = '#432E22', fall = p ? 1 : -1;
+  const wake = Math.min(distance, 350);
+  local(9, 12 * fall, 0, () => {
+    hullPath();
+    paint('#294C6A6B');
+  });
+  for (const s of [-1, 1]) {
+    g.save();
+    g.scale(s, 1);
+    // No wake while moored. Whitewater builds from the bow as the oars bite.
+    if (wake > 0) {
+      g.beginPath();
+      g.moveTo(0, 185);
+      g.quadraticCurveTo(78, 113, 74, -130);
+      g.lineTo(80 + wake * 0.046, -145 - wake);
+      g.lineTo(55, -140);
+      g.lineTo(0, 175);
+      paint(withAlpha('#DEEFF6', 0.27 * speed));
+      for (let i = 0; i < 3; ++i) {
+        g.beginPath();
+        g.moveTo(18 + i * 25, 168 - i * 42);
+        g.quadraticCurveTo(73 + i * 7, 72 - i * 64, 68 + i * 6 + wake * 0.046,
+          -110 - wake * (0.7 + 0.12 * i) + 13 * Math.sin(phase + i));
+        paint(null, withAlpha('#F5FCFF', speed * (0.9 - i * 0.2)), 4 - i * 0.55);
+      }
+    }
+    for (let i = 0; i < 8; ++i) {
+      const y = -82 + i * 23;
+      const swing = 0.43 * speed * Math.sin(phase);
+      local(49, y, swing, () => {
+        path([[0, 0], [55, 0]], null, hull, 4);
+        path([[40, 0], [45, -4], [58, -4], [58, 4], [45, 4]], '#916037', hull, 1.5);
+      });
+    }
+    g.restore();
+  }
+  hullPath();
+  paint('#D8A465', hull, 6);
+  for (let i = -4; i <= 4; ++i) {
+    const y = 144 - i * i * 4;
+    path([[i * 11, -y], [i * 11, y]], null, '#986236', 2);
+  }
+  g.save();
+  g.scale(0.89, 0.92);
+  hullPath();
+  paint(null, '#FFE4A6', 3);
+  g.restore();
+  box(-38, -106, 76, 212, '#5A4030', hull, 4);
+  local(0, 0, 0, () => {
+    g.scale(1, fall);
+    bevel(-36, -104, 72, 208, 9, '#32241A', '#90603C');
+  });
+  for (const y of [-119, 117]) box(-48, y - 4, 96, 8, '#F2E4BE', hull);
+  disc(0, 144, 8, gold, hull, 3);
+  path([[-28, -133], [-21, -151], [21, -151], [28, -133]], red, hull);
+}
+function grain(x, y, angle, p, load) {
+  local(x, y, angle, () => {
+    const lift = 4 * load * (1 - load);
+    const offset = 5 * (1 - load) + 13 * lift;
+    box(-30 + offset, -30 + (p ? 1 : -1) * offset, 60, 60, '#4C392256');
+    box(-30, -30, 60, 60, '#E5BB50', '#48301C', 4);
+    box(-24, -24, 48, 48, '#FFDE72', '#A87932', 2);
+    path(
+      [
+        [0, 20],
+        [0, -16],
+      ],
+      null,
+      '#684A1F',
+      3,
+    );
+    for (let j = 0; j < 3; ++j)
+      for (const s of [-1, 1]) {
+        const h = j * 9 - 8;
+        path(
+          [
+            [0, h + 4],
+            [11 * s, h - 6],
+            [9 * s, h + 2],
+            [0, h + 7],
+          ],
+          '#795322',
+          null,
+        );
+      }
+  });
+}
+// Accelerate out of each berth, then keep sailing through the cut.
+function voyage(t, row) {
+  const elapsed = Math.max(0, t - 21.52 - (row + 1) * 0.17);
+  const ramp = 0.68;
+  const speed = Math.min(1, elapsed / ramp);
+  return { speed, distance: 411 * (elapsed * speed - 0.5 * ramp * speed * speed) };
+}
+
+function harbor(t, st) {
+  const p = st.isPortrait;
+  const turn = p ? 0 : Math.PI / 2;
+  // Match the last view of the granary when we cut back from the vote.
+  const approach = smoothstep(3.2, 7.6, t);
+  const leader = voyage(t, -1).distance;
+  const follow = smoothstep(21.5, 24, t);
+  const leadRoom = smoothstep(22.1, 24, t) * (p ? 126 : 240);
+  const center = (p ? -6 : -79) - approach * (p ? 39 : 80) + leader * (p ? 0.97 : 0.81) + leadRoom;
+  const zoom = (p ? 0.982 : 0.88) + approach * 0.036 + (p ? -0.02 : 0.006) * follow;
+  const frameY = p ? center : (66 + follow * 10) / zoom;
+  overhead(st, p ? 0 : -center, frameY, zoom, () => {
+    local(0, 0, turn, () => {
+      quay(t, p);
+      for (const row of [-1, 0, 1]) {
+        const { speed, distance } = voyage(t, row);
+        const phase = t * 2 + row * 2;
+        const drift = smoothstep(215, 860, distance);
+        const a = 0.013 * Math.sin(phase) - 0.042 * drift;
+        const x = 2 * Math.cos(phase) + 14 * drift;
+        const y = 246 + distance + 3 * Math.sin(phase);
+        local(row * 290, 0, 0, () => {
+          local(x, y, a, () => ship(t, p, speed, distance, t * 9 + row));
+          for (const i of [-1, 0, 1]) {
+            const land = 20.6 + (1 - i) * 0.35;
+            const load = smoothstep(land - 0.8, land, t);
+            grain(
+              load * (x - Math.sin(a) * i * 69),
+              lerp(-353 + i * 90, y + Math.cos(a) * i * 69, load),
+              a * load, p, load,
+            );
+          }
+        });
+      }
+      const fade = 1 - smoothstep(21.15, 21.5, t);
+      if (fade > 0) {
+        local(0, p ? -534 : -626, -turn, () => {
+          label('Granary', 0, 0, 56, p ? 236 : 276, { alpha: fade, strokeColor: stone, strokeWidth: 10 });
+        });
+        local(0, p ? 515 : 610, -turn, () => {
+          label('Harbor', 0, 0, 55, 228, {
+            alpha: fade,
+            style: 'italic',
+            color: '#153950',
+            strokeColor: '#91B5CF',
+            strokeWidth: 9,
+          });
+        });
+      }
+    });
+  });
+}
+
+// Pale masonry and a low-contrast inlaid compass keep the central aisle legible.
+function paving(p, focus) {
+  box(-1200, -1150, 2400, 2300, stone);
+  const tile = p ? 126 : 136;
+  for (let x = -10; x <= 10; ++x)
+    for (let y = -9; y <= 9; ++y) {
+      box((x - 0.5) * tile, (y - 0.5) * tile, tile, tile, (x + y) % 2 ? '#EAE0C9' : stone, '#D7C9AD', 1.5);
+    }
+  const r = p ? 153 : 300;
+  disc(0, 0, r, '#F0E7D2', '#C6B491', 3);
+  disc(0, 0, r - 5, null, '#FFF8E6', 4);
+  for (const dr of [9, 35, 40]) disc(0, 0, r - dr, null, '#CDBD9D', 2);
+  const stones = p ? 24 : 48;
+  for (let i = 0; i < stones; ++i)
+    local(0, 0, (i * TAU) / stones, () => {
+      const d = r - 22;
+      path(
+        [
+          [-12, d],
+          [0, d - 9],
+          [12, d],
+          [0, d + 9],
+        ],
+        '#C9B997',
+        null,
+      );
+    });
+  if (focus > 0) disc(0, 0, r - 40, withAlpha('#FFF7D5', 0.58 * focus));
+  for (let i = 0; i < 16; ++i)
+    local(0, 0, (i * TAU) / 16, () => {
+      path(
+        [
+          [-r * 0.1, -r * 0.25],
+          [0, -r * 0.73],
+          [r * 0.1, -r * 0.25],
+          [0, 0],
+        ],
+        '#E0D4B9',
+        null,
+      );
+      path([[0, 0], [0, -r * 0.73], [r * 0.1, -r * 0.25]], '#D5C5A569', null);
+    });
+  const sideX = p ? 532 : 912,
+    sideY = p ? 825 : 474;
+  for (const side of [-1, 1]) {
+    const y = sideY * side;
+    for (const j of [-1, 1]) box(-1150, y + j * 16 - 1.5, 2300, 3, '#AF9772');
+    for (let x = -1150; x < 1150; x += 38) {
+      path(
+        [
+          [x, y + 10],
+          [x, y - 9],
+          [x + 28, y - 9],
+          [x + 28, y + 1],
+          [x + 11, y + 1],
+          [x + 11, y + 10],
+          [x + 38, y + 10],
+        ],
+        null,
+        '#B5A17B',
+        4,
+      );
+    }
+  }
+  // Both ends of the key pattern stop behind the colonnades.
+  for (const side of [-1, 1]) {
+    const wallX = side * sideX - (side === -1 ? 365 : 65);
+    box(wallX + 14, -1150, 430, 2300, '#553D221F');
+    box(wallX, -1150, 430, 2300, '#D6C5A6', '#AD9975', 4);
+    box(side * (sideX - 58) - 2, -1150, 4, 2300, '#F8EED4');
+    for (let k = -4; k <= 4; ++k) {
+      const x = sideX * side,
+        y = k * 247;
+      box(x - 49, y - 46, 110, 110, '#63492E44');
+      box(x - 55, y - 55, 110, 110, '#E9DABC', '#B39F7C', 3);
+      disc(x + 4, y + 6, 50, '#AD9979');
+      disc(x, y, 49, '#F6ECD5', '#9C896A', 3);
+      disc(x, y, 39, null, '#BEAC8A', 4);
+      disc(x, y, 32, '#E8DABE', '#C8B998', 2);
+    }
+  }
+}
+function senator(x, y, size, color, lift, hero = false) {
+  const edge = size / 2, left = x - edge, top = y - edge;
+  const depth = hero ? 6 : 4;
+  // The painted face stays flat. A dark lower edge and displaced shadow give it height.
+  box(left + 6 + 6 * lift, top + 9 + 10 * lift, size, size, '#462D1B42');
+  box(left, top + depth, size, size, '#574638', ink, 3);
+  box(left, top, size, size, color, ink, hero ? 5 : 4);
+  bevel(left + 2, top + 2, size - 4, size - 4, hero ? 7 : 6, '#FFFFFF32', '#160F0A38');
+  if (hero) {
+    const voted = color === blue;
+    box(left + 8, top + 8, size - 16, size - 16, null, voted ? '#F8D573' : '#74511D', 4);
+    label('Varro', x, y + 1, size * 0.26, size - 22, {
+      family: bold,
+      role: 'name',
+      color: voted ? 'white' : ink,
+    });
+  }
+}
+
+function bank(t, p, index) {
+  const side = index ? 1 : -1;
+  const cols = p ? 2 : 3, rows = 12 / cols;
+  const pitchX = p ? 132 : 146, pitchY = p ? 137 : 140;
+  const inner = p ? 242 : 400, size = p ? 99 : 105;
+  const middle = side * (inner + ((cols - 1) * pitchX) / 2);
+  const h = rows * pitchY + 22, w = cols * pitchX + 12;
+  const left = middle - w / 2;
+  box(left + 8, -h / 2 + 11, w, h, '#6747282B');
+  box(left, -h / 2, w, h, '#CEB995', '#A18B66', 3);
+  bevel(left + 2, -h / 2 + 2, w - 4, h - 4, 7, '#F7EBCB', '#B39B78');
+  for (let col = 0; col < cols; ++col) {
+    const x = side * (inner + col * pitchX);
+    const start = x - pitchX / 2 + 5;
+    box(start, -h / 2 + 10, pitchX - 10, h - 20, '#E7D9BB', '#B59B74', 2);
+    bevel(start + 1, -h / 2 + 11, pitchX - 12, h - 22, 5, '#69421E33', '#FFF0D5');
+  }
+
+  let votes = 0;
+  for (let row = 0; row < rows; ++row) {
+    // Four beats in either layout. Pair the two middle sets of rows in portrait.
+    const beat = p ? Math.floor((row + 1) / 2) : row;
+    const land = landings[index][beat];
+    const progress = smoothstep(land - 0.34, land, t);
+    const lift = 4 * progress * (1 - progress);
+    const seated = t >= land;
+    if (seated) votes += cols;
+    const y = (row - (rows - 1) / 2) * pitchY - lift * 6;
+    for (let col = 0; col < cols; ++col) {
+      const x = side * (inner + col * pitchX - 17 * (1 - progress));
+      senator(x, y, size, seated ? (index ? red : blue) : '#C3BCAE', lift);
+    }
+  }
+  if (!index && t >= arrival) ++votes;
+  const name = index ? 'Against' : 'For';
+  // The ranks show the count in progress. Publish the total when the bank is complete.
+  label(votes >= 12 ? name + '  ' + votes : name, p ? side * 276 : middle, p ? -518 : -356,
+    p ? 46 : 57, p ? 286 : 476, {
+      family: bold,
+      color: index ? '#973727' : '#234F81',
+      role: 'tally',
+      strokeColor: stone,
+      strokeWidth: 9,
+    });
+}
+
+function senate(t, st) {
+  const p = st.isPortrait;
+  const focus = smoothstep(12.1, 15.4, t) - smoothstep(arrival, 19.6, t);
+  const step = smoothstep(14.45, 15.8, t);
+  const cross = smoothstep(16.55, arrival, t);
+  const vx = (p ? 93 : 231) * (step - 2 * cross);
+  // Pan to each bank, then follow only a fraction of Varro's movement.
+  // This keeps the whole aisle and both totals in view throughout the reversal.
+  const count = -smoothstep(7.6, 9, t) + 2 * smoothstep(9, 11, t)
+    - smoothstep(11, 12.8, t);
+  const follow = smoothstep(14.5, 16.56, t) - 2 * smoothstep(16.56, 17.9, t);
+  const pan = (p ? 21 : 52) * count + (p ? 14 : 32) * follow * focus;
+  const zoom = 1 + 0.015 * count * count + focus * (p ? 0.058 : 0.082);
+  overhead(st, pan, p ? 39 : 0, zoom, () => {
+    paving(p, focus);
+    bank(t, p, 0);
+    bank(t, p, 1);
+    const lift = smoothstep(12.6, 13, t) - smoothstep(17.25, arrival, t);
+    const featured = (p ? 113 : 131) + 7 * lift;
+    senator(vx, -6 * lift, featured, t >= arrival ? blue : gold, lift, true);
+  });
+}
+function caption(t, st) {
+  const cue = captions.find((c) => t >= c.start && t < c.end);
+  if (!cue || hideCaptions) return;
+  const { safe, isPortrait: p } = st;
+  label(cue.text, st.W / 2, safe.bottom - (p ? 56 : 36), p ? 49 : 50, safe.w - 32, {
+    role: 'caption',
+    strokeColor: '#FFF7E3',
+    strokeWidth: 13,
+  });
+}
+stage.start((t, st) => {
+  if (t < 3.2) return title(t, st);
+  const voting = t >= 7.6 && t < 19.6;
+  if (voting) senate(t, st);
+  else harbor(t, st);
+  const { safe, isPortrait: p } = st;
+  if (voting || t < 7.6) {
+    const overSea = !p && !voting;
+    label(
+      voting ? 'The Senate' : '14 May, Year XII',
+      overSea ? 303 : st.W / 2,
+      safe.top + (p ? 72 : overSea ? 37 : 54),
+      p ? 75 : overSea ? 46 : 61,
+      p ? safe.w - 32 : overSea ? 370 : 560,
+      {
+        role: 'heading',
+        strokeColor: overSea ? '#91B5CF' : '#FFF7E3',
+        strokeWidth: 12,
+      },
+    );
+  }
+  caption(t, st);
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,42 @@
+{
+  "id": "tool-stack-blueprint",
+  "station": "03-ai-tech",
+  "stationTitleEn": "AI Workflows & Tech Reviews",
+  "stationTitleZh": "AI 工作流与科技横评",
+  "order": 38,
+  "titleEn": "Solo Creator Tech Stack Layers",
+  "titleZh": "一人团队黄金工具栈蓝图",
+  "taglineEn": "Explode a one-person production line into four glass plates and follow one idea through it.",
+  "taglineZh": "四层等距玻璃板逐层展开，让一个想法穿过一人工作室的整条生产线。",
+  "palette": [
+    "#0B1832",
+    "#7DE7FF",
+    "#C8FF7A",
+    "#EFF7FC",
+    "#AC9FFF"
+  ],
+  "bgm": "cyber_grid",
+  "bestForEn": [
+    "Creator workflow tours",
+    "Production pipeline explainers",
+    "Solo studio tool reviews"
+  ],
+  "bestForZh": [
+    "创作者工作流展示",
+    "制作流程拆解",
+    "一人工作室工具横评"
+  ],
+  "demoTitleEn": "Anatomy of a one-person studio",
+  "demoTitleZh": "拆开一人工作室",
+  "duration": 20,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Axonometric projection",
+    "Exploded glass assembly",
+    "Layer-local vector masks",
+    "Inter-layer light beams"
+  ]
+}

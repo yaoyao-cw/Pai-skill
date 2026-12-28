@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Where the prompt goes</title>
+</head>
+<body>
+<script type="importmap">{"imports":{"three":"../../vendor/three.module.js"}}</script>
+<script type="module">
+import { ExplainerStage } from "../../runtime/stage.js";
+import { smoothstep } from "../../runtime/motion.js";
+import { THREE, createPhysicalWorld, PhysicalMaterials, drawMonumentType, drawPhysicalCaption } from "../../runtime/physical-world.js";
+import { RoundedBoxGeometry } from "../../vendor/jsm/geometries/RoundedBoxGeometry.js";
+import { MarchingCubes } from "../../vendor/jsm/objects/MarchingCubes.js";
+
+const acts = [
+  ["Two routes", "A prompt can travel or stay on the desk.", "The silver cube runs the model beside you."],
+  ["Off the desk", "A remote request needs a network round trip.", "Follow the red cord from the desk to the cloud."],
+  ["In transit", "The prompt passes beyond the device.", "The remote service receives what you send."],
+  ["0ms · Private", "Local inference adds no network round trip.", "The prompt and its reply stay inside the cube."],
+];
+const chapters = acts.map(([title], i) => ({ title, start: i * 5, end: (i + 1) * 5 }));
+const captions = chapters.map(({ start, end }, i) => ({ start, end, text: acts[i][2] }));
+const st = new ExplainerStage({
+  id: "local-vs-cloud-stack", title: "Where the prompt goes", duration: 20, fps: 30,
+  bg: "#F2EFE9", chapters, captions,
+  events: [{"t": 1, "sfx": "click"}, {"t": 5, "sfx": "whoosh"}, {"t": 10, "sfx": "pop"}, {"t": 15, "sfx": "ping"}],
+});
+st.meta.narration = captions.map(cue => cue.text).join(" ");
+st.meta.bgm = "cyber_grid";
+// Supply the physical renderer with the current logical size, including live aspect switches.
+Object.defineProperties(st, { width: { get: () => st.W }, height: { get: () => st.H } });
+st.minimalHud = new URLSearchParams(location.search).get("hud") !== "1";
+const world = createPhysicalWorld("sunlit-concrete", { shadowSpan: 9 });
+const { scene, camera } = world;
+const TAU = 2 * Math.PI;
+
+function mesh(parent, geometry, material, x = 0, y = 0, z = 0) {
+  const part = new THREE.Mesh(geometry, material);
+  part.position.set(x, y, z);
+  part.castShadow = true;
+  part.receiveShadow = true;
+  parent.add(part);
+  return part;
+}
+
+function group(parent, x = 0, y = 0, z = 0) {
+  const assembly = new THREE.Group();
+  assembly.position.set(x, y, z);
+  parent.add(assembly);
+  return assembly;
+}
+
+// Radial section from bottom to top, in workshop units.
+function turned(parent, material, section, x = 0, y = 0, z = 0, segments = 96) {
+  const profile = section.map(([radius, height]) => new THREE.Vector2(radius, height));
+  return mesh(parent, new THREE.LatheGeometry(profile, segments), material, x, y, z);
+}
+
+function rod(parent, material, a, b, radius) {
+  const start = new THREE.Vector3(...a), end = new THREE.Vector3(...b);
+  const axis = end.clone().sub(start);
+  const part = mesh(parent, new THREE.CylinderGeometry(radius, radius, axis.length(), 20), material);
+  part.position.copy(start).lerp(end, 0.5);
+  part.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis.normalize());
+  return part;
+}
+
+function block(parent, material, x, y, z, w, h, d, bevel = 0.035) {
+  return mesh(parent, new RoundedBoxGeometry(w, h, d, 2, bevel), material, x, y, z);
+}
+
+function texture(width, height, paint) {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  paint(canvas.getContext("2d"), width, height);
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+  return map;
+}
+
+const desk = group(scene);
+const oak = PhysicalMaterials.stone("#FFFFFF");
+oak.roughness = 0.53;
+oak.bumpScale = 0.008;
+oak.map = texture(1024,512,(g,w,h) => {
+  g.fillStyle="#C19A73"; g.fillRect(0,0,w,h);
+  for (let i=-20; i<560; i++) {
+    const k=Math.sin(i*83.71)*0.5+0.5;
+    g.strokeStyle=k>0.58 ? "rgba(103,61,37,0.17)" : "rgba(250,220,174,0.29)";
+    g.lineWidth=0.5+k*1.5; g.beginPath();
+    for (let x=0; x<=w; x+=8) {
+      const curl=18*Math.exp(-(((i-245)/92)**2));
+      const y=i+4*Math.sin(x/210+i/68)+curl*Math.sin(x/130+i/53)+1.7*Math.sin(x/54+i/21);
+      if(x===0) g.moveTo(x,y); else g.lineTo(x,y);
+    }
+    g.stroke();
+  }
+});
+const aluminum = PhysicalMaterials.brushedMetal("#C7CCD0",0.88,0.29);
+const cutEdge = PhysicalMaterials.brushedMetal("#E1E6E9",0.94,0.19);
+const recess = PhysicalMaterials.brushedMetal("#283138",0.57,0.47);
+const cloudMat = PhysicalMaterials.stone("#3B4652");
+cloudMat.roughness=0.72;
+const copper = PhysicalMaterials.brushedMetal("#D36548",0.79,0.24);
+const red = ["#BC2635","#DC3444","#942231"].map(c=>PhysicalMaterials.matteCeramic(c));
+const green = new THREE.MeshStandardMaterial({color:"#059669",emissive:"#008557",emissiveIntensity:0.6});
+block(desk,oak,0,0.47,0,6.85,0.36,2.66,0.08);
+for (const x of [-2.64,2.64]) block(desk,recess,x,0.145,0,0.43,0.29,1.83);
+const cube = group(desk,-1.53,0.65,0.03);
+cube.rotation.y=-0.17;
+block(cube,recess,0,0.07,0,1.67,0.14,1.39,0.10);
+block(cube,aluminum,0,0.96,0,1.95,1.78,1.74,0.14);
+block(cube,cutEdge,0,1.826,0,1.86,0.052,1.64,0.07);
+// Slotted ventilation, recessed connector mouths and exposed countersunk fasteners.
+for (let j=0;j<12;j++) {
+  const z=-0.61+j*0.108;
+  const slot=block(cube,recess,0.25,1.854,z,0.91,0.014,0.037,0.006);
+  slot.rotation.y=-0.12;
+}
+for (let j=0;j<9;j++) block(cube,recess,0.974,0.85,-0.6+j*0.14,0.006,0.74,0.045,0.003);
+for (const x of [-0.78,0.78]) {
+  for (const y of [0.33,1.55]) {
+    rod(cube,cutEdge,[x,y,0.855],[x,y,0.873],0.052);
+    block(cube,recess,x,y,0.877,0.049,0.010,0.005,0.002).rotation.z=x*y;
+  }
+}
+for (const x of [-0.5,-0.16]) {
+  block(cube,cutEdge,x,0.51,0.872,0.29,0.111,0.018,0.009);
+  block(cube,recess,x,0.51,0.885,0.23,0.064,0.012,0.006);
+}
+rod(cube,green,[0.50,0.51,0.86],[0.50,0.51,0.889],0.061);
+const engraving = texture(800,220,g => {
+  g.fillStyle="#222A31"; g.font="500 97px Arial"; g.textAlign="center";
+  g.fillText("0ms · Private",400,140);
+});
+mesh(cube,new THREE.PlaneGeometry(1.44,0.41),
+  new THREE.MeshBasicMaterial({map:engraving,transparent:true,depthWrite:false}),0,1.08,0.874);
+
+const storm=group(desk,1.52,3.95,-0.25);
+// A single welded surface preserves the silhouette of billowing vapor between lobes.
+const vapor=new MarchingCubes(48,cloudMat,true,false,24000);
+vapor.isolation=86;
+for (const [x,y,z,strength] of [
+  [0.22,0.46,0.50,0.95],[0.32,0.58,0.48,1.18],[0.49,0.68,0.48,1.38],
+  [0.65,0.55,0.49,1.10],[0.80,0.46,0.54,0.88],[0.48,0.47,0.56,1.05],
+  [0.32,0.43,0.68,0.60],[0.63,0.45,0.68,0.67],[0.48,0.53,0.71,0.66],
+]) vapor.addBall(x,y,z,strength,14);
+vapor.update();
+vapor.scale.set(2.38,2.25,2.08);
+vapor.castShadow=vapor.receiveShadow=true;
+storm.add(vapor);
+const wiring = group(desk,1.45,0.65,-0.16);
+turned(wiring,recess,[[0,0],[0.7,0],[0.7,0.045],[0.62,0.085],[0,0.085]]);
+const paths=[], packets=[];
+for(let i=0;i<5;i++) {
+  const side=(i-2)*0.21, phase=i*1.55;
+  const pts=[];
+  for(let j=0;j<=34;j++) {
+    const u=j/34, envelope=Math.sin(Math.PI*u);
+    const a=phase+u*TAU*(1.12+0.09*i);
+    pts.push(new THREE.Vector3(side+envelope*(0.77*Math.sin(a)+0.21*Math.sin(2.3*a))+side*u,
+      0.06+u*3.24+0.19*envelope*Math.cos(1.6*a),0.56*envelope*Math.cos(a)+0.12*Math.cos(phase)));
+  }
+  const path=new THREE.CatmullRomCurve3(pts);
+  paths.push(path);
+  mesh(wiring,new THREE.TubeGeometry(path,80,0.040+i*0.003,10,false),red[i%3]);
+  const socket=pts[0];
+  rod(wiring,copper,[socket.x,0.05,socket.z],[socket.x,0.22,socket.z],0.07);
+  packets.push(mesh(wiring,new THREE.SphereGeometry(0.073,16,12),copper));
+}
+const drops=[];
+for (let i=0;i<3;i++) {
+  const drop=turned(wiring,red[i],[[0,-0.09],[0.045,-0.07],[0.068,-0.018],[0.046,0.06],[0,0.16]],0,0,0,20);
+  drops.push(drop);
+}
+function pose(t, portrait) {
+  paths.forEach((path,i) => {
+    const u=(0.24*t+i*0.193)%1;
+    path.getPointAt(u,packets[i].position);
+    packets[i].visible=t>=4.8 && t<15.2;
+  });
+  const leak=smoothstep(9.5,10.8,t)*(1-smoothstep(14.75,16,t));
+  drops.forEach((drop,i) => {
+    const u=(t*0.61+i/3)%1;
+    drop.position.set(0.76+i*0.14,3.13-3.04*u*u,0.17+0.13*i);
+    drop.scale.setScalar(leak*Math.sin(Math.PI*u)**0.55);
+  });
+  green.emissiveIntensity=0.55+1.25*smoothstep(14.8,16,t);
+  storm.rotation.y=0.12*Math.sin(TAU*t/20);
+  const yaw=(portrait ? 0.32 : 0.39) - 0.14*smoothstep(8,19,t);
+  const distance=portrait ? 19.4 : 12.7;
+  camera.fov=portrait ? 46 : 35.5;
+  camera.position.set(distance*Math.sin(yaw),portrait ? 8.1 : 6.35,distance*Math.cos(yaw));
+  camera.lookAt(portrait ? 0 : -0.24,portrait ? 2.45 : 2.12,0);
+}
+
+st.start(t => {
+  pose(t, st.isPortrait);
+  camera.updateProjectionMatrix();
+  world.renderToStage(st);
+  const [text, subtext, captionText] = acts[Math.min(3, Math.floor(t / 5))];
+  drawMonumentType(st, {
+    text, subtext, x: st.safe.left, y: st.safe.top + 6,
+    size: st.isPortrait ? 96 : 84, subSize: st.isPortrait ? 34 : 30,
+    maxWidth: st.safe.w, color: "#14161C", subColor: "#30343B", alpha: 1,
+  });
+  drawPhysicalCaption(st, captionText, world.preset);
+});
+</script>
+</body>
+</html>

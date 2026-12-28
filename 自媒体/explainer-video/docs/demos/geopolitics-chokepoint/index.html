@@ -1,0 +1,2219 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>21 Miles Wide: The Chokepoint That Moves 20% of World Oil</title>
+  <script type="importmap">{"imports":{"three":"../../vendor/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from "three";
+import { ExplainerStage } from "../../runtime/stage.js";
+import { createPhysicalWorld } from "../../runtime/physical-world.js";
+import { TAU, clamp, createRng, lerp, noise2D, smoothstep, smootherstep, withAlpha } from "../../runtime/motion.js";
+
+const stage = new ExplainerStage({
+  id: "geopolitics-chokepoint",
+  title: "21 Miles Wide: The Chokepoint That Moves 20% of World Oil",
+  duration: 24, fps: 30, bg: "#091921",
+  chapters: [
+    { start: 0, end: 5, title: "The Strait of Hormuz" },
+    { start: 5, end: 11.5, title: "Two lanes" },
+    { start: 11.5, end: 17.5, title: "The narrowest point" },
+    { start: 17.5, end: 24, title: "The ripple effect" },
+  ],
+  captions: [
+    { start: 0.28, end: 2.47, text: "Follow a tanker out of the Persian Gulf." },
+    { start: 2.55, end: 5.16, text: "There’s only one way to the open sea." },
+    { start: 5.35, end: 8.32, text: "At Hormuz, ships travel in two lanes." },
+    { start: 8.45, end: 11.40, text: "Each is just two miles wide." },
+    { start: 11.65, end: 14.26, text: "Look at the gap between Iran and Oman." },
+    { start: 14.27, end: 17.36, text: "At its narrowest, it’s just 21 miles." },
+    { start: 17.60, end: 20.86, text: "In 2024, a fifth of the world’s oil passed through." },
+    { start: 21.02, end: 23.90, text: "If tankers stall here, Asia feels the impact." },
+  ],
+  events: [
+    { t: 0.22, sfx: "marker" }, { t: 0.89, sfx: "radar_ping" },
+    { t: 3.22, sfx: "whoosh" }, { t: 5.72, sfx: "paper_flip" },
+    { t: 7.64, sfx: "radar_ping" }, { t: 8.48, sfx: "marker", gain: 0.4 }, { t: 10.96, sfx: "riser" },
+    { t: 12.32, sfx: "click" }, { t: 12.88, sfx: "shutter" },
+    { t: 13.43, sfx: "marker" }, { t: 17.64, sfx: "sub_drop" },
+    { t: 19.26, sfx: "marker" }, { t: 19.78, sfx: "paper_flip" },
+    { t: 21.41, sfx: "radar_ping" },
+  ],
+});
+stage.meta.bgm = "docu_drone";
+stage.meta.narration = stage.meta.captions.map(c => c.text).join(" ");
+const showCaptions = new URLSearchParams(location.search).get("nocap") !== "1";
+const S = smoothstep, E = smootherstep;
+const INK = "#14242a", PAPER = "#f4ebd4", GOLD = "#ffda36", RED = "#ff4a32", ICE = "#71e9ed";
+const SANS = '"Helvetica Neue", Arial, sans-serif';
+const HEAVY = '"Arial Black", "Helvetica Neue", Arial, sans-serif';
+const SERIF = 'Georgia, "Times New Roman", serif';
+const MONO = '"SFMono-Regular", Menlo, "Courier New", monospace';
+const ctx = stage.ctx;
+const world = createPhysicalWorld("sunset-ocean", { floor: false, fogDensity: 0, exposure: 1.14 });
+const { camera, scene, sun, renderer } = world;
+camera.near = 0.035;
+camera.far = 440;
+renderer.shadowMap.enabled = false;
+sun.position.set(3, 8, 5);
+sun.color.set("#fff2d5");
+world.hemi.intensity = 1.6;
+
+function surface(width, height) {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  return canvas.getContext("2d");
+}
+
+// The globe and fine relief are one mesh. One scene unit spans one degree
+// of arc. Concentrate both the mesh and the engraving around the narrows.
+const R = 360 / TAU, LON = 56.42, LAT = 26.66;
+const V = THREE.Vector3;
+function geo(lon, lat, h = 0) {
+  const a = lon / R, b = lat / R, r = R + h;
+  return new V(r * Math.cos(b) * Math.sin(a), r * Math.sin(b), r * Math.cos(b) * Math.cos(a));
+}
+function east(lon) { return new V(Math.cos(lon / R), 0, -Math.sin(lon / R)); }
+function coordinates(n, origin, center, sign, limit) {
+  // Invert the asinh projection of the inline paths by monotone bisection.
+  return Float64Array.from({ length: n + 1 }, (_, i) => {
+    let lo = 0, hi = 250;
+    for (let k = 0; k < 26; k++) {
+      const q = (lo + hi) * 0.5;
+      const u = 157 * Math.asinh(q / 0.165) + 6.5 * Math.min(q, 84) + Math.max(0, q - 84);
+      if (u < Math.abs(i - origin)) lo = q;
+      else hi = q;
+    }
+    return clamp(center + sign * Math.sign(i - origin) * lo, -limit, limit);
+  });
+}
+const TW = 3688, TH = 3176;
+const longitude = coordinates(TW, 1952, LON, 1, 180);
+const latitude = coordinates(TH, 1456, LAT, -1, 90);
+
+// Two directional chamfer passes in geographic units. Each coast gets
+// its own shelf, including the islands inside the channel.
+function coastDistance(data) {
+  const dist = new Float32Array(TW * TH);
+  const step = longitude.map((v, i) => Math.max(0.001, (v - longitude[i - 1]) * 0.895));
+  for (let i = 0; i < dist.length; i++) {
+    dist[i] = data[4*i] >= 128 ? 0 : 20;
+  }
+  for (const dir of [1, -1]) {
+    for (let y = dir === 1 ? 1 : TH-2; y > 0 && y < TH-1; y += dir) {
+      const dy = Math.abs(latitude[y] - latitude[y-dir]);
+      for (let x = dir === 1 ? 1 : TW-2; x > 0 && x < TW-1; x += dir) {
+        const i = y * TW + x;
+        if (!dist[i]) continue;
+        const j = i - dir * TW, dx = step[dir === 1 ? x : x+1];
+        const diagonal = Math.sqrt(dx*dx + dy*dy);
+        dist[i] = Math.min(dist[i], dist[i-dir]+dx, dist[j]+dy,
+          dist[j-dir]+diagonal, dist[j+dir]+diagonal);
+      }
+    }
+  }
+  return dist;
+}
+
+// Folded rock strata. A small tile of seeded values feeds the octaves,
+// avoiding millions of hashes during initialisation.
+function reliefNoise() {
+  const rng = createRng(2718), tile = Float32Array.from({ length: 65536 }, () => rng()*2-1);
+  return (x,y) => {
+    const i = Math.floor(x), j = Math.floor(y), u = x-i, v = y-j;
+    const a = i & 255, b = (i+1) & 255, c = (j & 255)<<8, d = ((j+1) & 255)<<8;
+    const k = u*u*(3-2*u);
+    return lerp(lerp(tile[c+a],tile[c+b],k),lerp(tile[d+a],tile[d+b],k),v*v*(3-2*v));
+  };
+}
+function engrave() {
+  const g = surface(TW,TH);
+  g.fillStyle = "#fff";
+  g.fill(new Path2D(document.getElementById("land").textContent), "evenodd");
+  const print = g.getImageData(0,0,TW,TH), data = print.data;
+  // The mask comes from coverage, including antialiased path edges.
+  for (let i = 0; i < data.length; i += 4) data[i] = data[i+3];
+  const dist = coastDistance(data), height = new Float32Array(TW*TH);
+  const n = reliefNoise(), rng = createRng(892);
+  for (let y = 0; y < TH; y++) {
+    const b = latitude[y] - LAT;
+    for (let x = 0; x < TW; x++) {
+      const i = y*TW+x, a = (longitude[x]-LON)*0.895;
+      const scale = 1 + 0.6 * (Math.abs(a) + Math.abs(b));
+      const strata = n(a*4,b*4);
+      if (dist[i]) {
+        const offshore = dist[i] * (1 + 0.085*strata + 0.016*n(a*20,b*20));
+        const band = 3.35 * Math.log(1 + 26*offshore);
+        const edge = band - Math.floor(band);
+        const shelf = Math.exp(-0.26 * (band-0.5*edge));
+        const rule = 21*(1-S(0.01,0.085,Math.min(edge,1-edge)));
+        const shadow = 1 - 0.72*Math.exp(-dist[i]*119);
+        const ink = strata*5 + (rng()-0.5)*7 + rule;
+        data[4*i]   = (9 + 32*shelf + ink)*shadow;
+        data[4*i+1] = (34 + 101*shelf + ink)*shadow;
+        data[4*i+2] = (46 + 95*shelf + ink)*shadow;
+      } else {
+        const u = (a*0.83-b*0.55), v = (a*0.55+b*0.83);
+        const warp = strata*0.038 + n(a*14,b*14)*0.009;
+        const f = 1/Math.sqrt(scale);
+        const ridge = 1 - Math.abs(n((u+warp)*8*f, (v+warp)*24*f));
+        const crag = 1 - Math.abs(n((a+warp)*39*f,b*52*f));
+        const relief = 0.63*ridge*ridge + 0.25*crag + 0.08*n(u*86*f,v*120*f) + 0.04*n(a*260*f,b*240*f);
+        const mass = 0.59 + 0.37*n(a*1.9,b*1.9) + 0.17*strata;
+        height[i] = 0.023 + Math.max(0,relief*mass)*0.096;
+      }
+    }
+  }
+  // Raking light, occlusion in ravines, fine contour ink and chalk shores.
+  for (let y = 1; y < TH-1; y++) {
+    const dy = latitude[y-1]-latitude[y+1];
+    for (let x = 1; x < TW-1; x++) {
+      const i = y*TW+x, h = height[i], coverage = data[4*i+3]/255;
+      if (!h) {
+        if (coverage) {
+          data[4*i]   = lerp(data[4*i],243,coverage);
+          data[4*i+1] = lerp(data[4*i+1],218,coverage);
+          data[4*i+2] = lerp(data[4*i+2],175,coverage);
+        }
+        continue;
+      }
+      const l = height[i-1], r = height[i+1], u = height[i-TW], d = height[i+TW];
+      const sx = (r-l)/(0.009+longitude[x+1]-longitude[x-1]);
+      const sy = (d-u)/(0.009+dy);
+      const sunlit = (sx*0.74+sy*0.67)/Math.sqrt(1+sx*sx+sy*sy);
+      const shade = clamp((u+l+r+d-4*h)*13,0,0.42);
+      const coast = !u || !l || !r || !d;
+      const contour = 10*(1-S(0.01,0.17,h*72 % 1));
+      const light = coast ? 27+13*sunlit : 62*sunlit - 93*shade - contour + (rng()-0.5)*13;
+      const tint = 16*n(longitude[x]*2,latitude[y]*2) + (h-0.048)*316;
+      data[4*i]   = lerp(12,218 + light + tint,coverage);
+      data[4*i+1] = lerp(45,194 + light + tint,coverage);
+      data[4*i+2] = lerp(51,152 + light + tint*1.32,coverage);
+    }
+  }
+  for (let i = 3; i < data.length; i += 4) data[i] = 255;
+  g.putImageData(print,0,0);
+  const boundaries = new Path2D(document.getElementById("borders").textContent);
+  g.lineWidth = 2.6;
+  g.strokeStyle = "rgba(255,245,206,0.52)";
+  g.stroke(boundaries);
+  g.lineWidth = 1.4;
+  g.strokeStyle = "rgba(58,38,27,0.8)";
+  g.setLineDash([6,2]);
+  g.stroke(boundaries);
+  const texture = new THREE.CanvasTexture(g.canvas);
+  texture.anisotropy = 4;
+  return { height, texture };
+}
+
+// Filter the relief independently of the printed coastline. A slope limit in
+// geographic space keeps a small island from turning into a vertical spike
+// under the low camera, even where the mesh samples are very close together.
+function terrain(height, step) {
+  const w = TW/step+1, h = TH/step+1;
+  const z = new Float32Array(w*h);
+  for (let y = 1; y < h-1; y++) {
+    for (let x = 1; x < w-1; x++) {
+      const i = (y*TW+x)*step;
+      if (!height[i]) continue;
+      let sum = 0;
+      for (let v=-3; v<=3; v++) {
+        for (let u=-3; u<=3; u++) {
+          sum += height[i+v*TW+u]*(4-Math.abs(v))*(4-Math.abs(u));
+        }
+      }
+      z[y*w+x] = Math.max(0,sum/256-0.012)*0.72;
+    }
+  }
+  for (const dir of [1,-1]) {
+    for (let y=dir>0 ? 1 : h-2; y>0 && y<h-1; y+=dir) {
+      const dy = Math.abs(latitude[y*step]-latitude[(y-dir)*step]);
+      for (let x=dir>0 ? 1 : w-2; x>0 && x<w-1; x+=dir) {
+        const i = y*w+x;
+        const dx = Math.abs(longitude[x*step]-longitude[(x-dir)*step])*0.895;
+        z[i] = Math.min(z[i],z[i-dir]+dx*0.34,z[i-dir*w]+dy*0.34);
+      }
+    }
+  }
+  return z.map((v,i) => v ? (4*v+z[i-1]+z[i+1]+z[i-w]+z[i+w])/8 : 0);
+}
+
+function buildAtlas() {
+  const { height, texture } = engrave();
+  const step = 8, relief = terrain(height,step);
+  const grid = new THREE.PlaneGeometry(1,1,TW/step,TH/step);
+  const angles = new THREE.BufferAttribute(new Float32Array(grid.attributes.position.count*2),2);
+  for (let y = 0, j = 0; y <= TH; y += step) {
+    for (let x = 0; x <= TW; x += step, j++) {
+      const a = longitude[x], b = latitude[y];
+      const v = geo(a,b,relief[j]);
+      grid.attributes.position.setXYZ(j,v.x,v.y,v.z);
+      angles.setXY(j,a,b);
+    }
+  }
+  grid.setAttribute("angles",angles);
+  const material = new THREE.ShaderMaterial({
+    uniforms: {
+      engraving: { value: texture }, globe: { value: 1 },
+      origin: { value: new THREE.Vector2(LON,LAT) },
+      survey: { value: new THREE.Vector4() }, bank: { value: 0 },
+    },
+    vertexShader: `
+      attribute vec2 angles;
+      varying vec2 uvMap, degreesMap;
+      varying vec3 radial, sight;
+      void main() {
+        uvMap = uv;
+        degreesMap = angles;
+        radial = mat3(viewMatrix) * normalize(position);
+        vec4 p = modelViewMatrix * vec4(position, 1.);
+        sight = -p.xyz;
+        gl_Position = projectionMatrix * p;
+      }`,
+    fragmentShader: `
+      uniform sampler2D engraving;
+      uniform float globe, bank;
+      uniform vec2 origin;
+      uniform vec4 survey;
+      varying vec2 uvMap, degreesMap;
+      varying vec3 radial, sight;
+      float graticule(float stepDeg) {
+        vec2 footprint = max(fwidth(degreesMap),vec2(0.000001));
+        vec2 delta = abs(fract(degreesMap / stepDeg + .5) - .5) * stepDeg / footprint;
+        vec2 lines = (1. - smoothstep(vec2(.10),vec2(1.02),delta))
+          * smoothstep(vec2(50.),vec2(115.),stepDeg / footprint);
+        return max(lines.x,lines.y);
+      }
+      // Draw the instrument directly on the chart, below lanes, foam and hulls.
+      // Use screen derivatives so even the foreshortened rings stay hairline.
+      float stroke(float px, float halfWidth) {
+        return 1. - smoothstep(halfWidth-.55,halfWidth+.55,abs(px));
+      }
+      vec3 instrument(vec3 color, float land) {
+        vec2 offset = (degreesMap-origin)*vec2(.894,-1.);
+        float t = survey.x, patrol = survey.y, lock = survey.z, r = survey.w;
+        float dist = length(offset);
+        float pixel = max(.00001,length(vec2(dFdx(dist),dFdy(dist))));
+        if (dist > max(r*1.06,.43)) return color;
+        const float tau = 6.2831853;
+        float a = atan(offset.y,offset.x+.000001);
+        if (patrol>.0) {
+          float d = (dist-r)/pixel;
+          float marks = abs(fract(a/tau*60.+.5)-.5)*r*tau/(60.*pixel);
+          float ticks = stroke(marks,.75)*step(-8.,d)*step(d,.0);
+          float ring = .42*stroke(d,.98) + .22*stroke((dist-r*.60)/pixel,.8);
+          float phase = mod(1.55*t-a,tau);
+          float wedge = pow(max(0.,1.-phase/.9),2.);
+          float sweep = (.28*wedge + .68*stroke(min(phase,tau-phase)*dist/pixel,.92))
+            * smoothstep(.025,.095,dist)*(1.-smoothstep(-1.,1.,d));
+          float edge = stroke((dist-r*1.024)/pixel,1.7)*smoothstep(.4,1.,wedge);
+          float strength = (ring + .54*ticks + sweep + edge)*patrol*(1.-.91*land);
+          color = mix(color,vec3(.46,.97,.99),min(.97,strength));
+        }
+        if (lock>.0) {
+          float cycle = fract(t*.72);
+          float d = (dist-.244)/pixel;
+          float pulse = (dist-.244*(1.+.60*cycle))/pixel;
+          float quadrant = abs(fract((a-.19*t)*4./tau+.5)-.5);
+          float arc = (1.-smoothstep(.13,.136,quadrant))*stroke(d-8.,2.2);
+          float line = max(arc,stroke(d,1.65));
+          float halo = .34*exp(-abs(d)*.085) + .42*stroke(pulse,1.4)*(1.-cycle);
+          color *= 1.-lock*.25*stroke(d,3.4);
+          color = mix(color,vec3(1.,.265,.14),lock*min(1.,line+halo));
+        }
+        return color;
+      }
+      void main() {
+        vec3 base = texture2D(engraving,uvMap).rgb;
+        vec3 n = normalize(radial);
+        float angle = clamp(dot(n,normalize(sight)),0.,1.);
+        float light = dot(n,normalize(vec3(-.62,.49,.64)));
+        float land = smoothstep(.0,.20,base.r-base.b);
+        float grid = max(max(graticule(15.),graticule(5.)),max(graticule(1.),graticule(.25)));
+        vec3 color = mix(base,mix(vec3(.68,.85,.88),vec3(.20,.12,.07),land),grid*.175);
+        color *= mix(1.,.34+.78*smoothstep(-.22,1.,light),globe);
+        float haze = bank*smoothstep(.51,.96,1.-angle);
+        color = mix(color,vec3(.75,.84,.82),haze*.24);
+        color += vec3(.04,.09,.095)*bank*(1.-land)*smoothstep(.25,.97,1.-angle);
+        color += globe*vec3(.27,.54,.61)*pow(1.-angle,5.);
+        color += globe*vec3(.56,.75,.77)*pow(1.-angle,35.);
+        if (survey.y+survey.z>.0) color = instrument(color,land);
+        gl_FragColor = vec4(color,1.);
+      }`,
+  });
+  scene.add(new THREE.Mesh(grid,material));
+  return material.uniforms;
+}
+const atlas = buildAtlas();
+
+// Smooth, absolute-time dolly in logarithmic distance. Keep the steering
+// point at its assigned screen coordinate using an off-axis frustum.
+function fly(t,st) {
+  const p = st.isPortrait, W = st.W, H = st.H;
+  const dive = E(2.72,6.74,t), pass = S(5.42,11.74,t);
+  const survey = E(10.3,13.34,t), out = E(17.02,20.49,t), drift = S(19,25,t);
+  const turn = S(0,5.8,t);
+  const from = (p ? 232 : 192) - 16*turn;
+  const strait = lerp(p ? 6.12 : 5.45, p ? 3.38 : 3.06, pass);
+  const measure = (p ? 2.14 : 2.12) - 0.20*S(12,17.9,t);
+  const region = (p ? 62 : 48) + 7*drift;
+  const logMix = (a,b,s) => Math.exp(lerp(Math.log(a),Math.log(b),s));
+  const distance = logMix(logMix(logMix(from,strait,dive),measure,survey),region,out);
+  const track = dive*(1-survey);
+  const lon = LON - (1-turn)*13 + track*lerp(p ? -0.29 : -0.44,0.09,pass) + out**3*(p ? 4.8+1.5*drift : 3.55+2.25*drift);
+  const lat = LAT - (1-turn)*7 - track*lerp(0.42,0.08,pass) - out**3*(2.2+1.35*drift);
+  const heading = (-6*(1-turn)+track*lerp(-26,18,pass)+survey*(1-out)*lerp(11,-1,S(12,18,t))-out*7)/R;
+  const tilt = (track*lerp(43,p ? 44 : 49,pass)+survey*(1-out)*10+out*14)/R;
+  const aim = geo(lon,lat), normal = aim.clone().normalize(), right = east(lon);
+  const north = normal.clone().cross(right);
+  const up = north.multiplyScalar(Math.cos(heading)).addScaledVector(right,Math.sin(heading));
+  camera.position.copy(aim).addScaledVector(normal,distance*Math.cos(tilt))
+    .addScaledVector(up,-distance*Math.sin(tilt));
+  camera.up.copy(up);
+  camera.lookAt(aim);
+  camera.fov = (p ? 46 : 30) + 4*track;
+  const fx = p ? 0.5 : 0.5 + 0.18*(1-dive) + 0.093*survey*(1-out) + out*0.164;
+  const fy = p ? 0.522 + 0.018*(1-dive) + 0.036*out : 0.49 + track*0.055 - out*0.026;
+  camera.setViewOffset(W,H,(0.5-fx)*W,(0.5-fy)*H,W,H);
+  camera.updateMatrixWorld(true);
+  atlas.globe.value = 1-S(0.10,0.85,dive) + out*0.30;
+  atlas.bank.value = track;
+  const focal = H*0.5 / Math.tan(camera.fov/(2*R));
+  atlas.survey.value.set(t,S(5.05,6.04,t)*(1-S(10.66,11.77,t)),
+    S(11.33,12.68,t)*(1-S(17.28,18.37,t)),clamp(245*distance/focal,0.37,0.90));
+  return { distance, x: fx*W, y: fy*H, scale: focal/distance, radius: focal*R/Math.sqrt(distance*(distance+2*R)) };
+}
+function project(v) {
+  const q = v.clone().project(camera);
+  return { x: (1+q.x)*stage.W/2, y: (1-q.y)*stage.H/2, visible: q.z > -1 && q.z < 1 };
+}
+const pin = (lon,lat,h) => project(geo(lon,lat,h));
+
+// The two traffic lanes follow opposite sides of the same arc-length
+// spline. Offsets taper around the headland and widen offshore.
+const spine = new THREE.CatmullRomCurve3([
+  [51.67,26.46],[52.94,26.02],[54.15,25.76],[54.95,25.982],[55.32,26.116],[55.65,26.305],
+  [56.06,26.55],[56.40,26.655],[56.60,26.60],[56.80,26.31],[56.96,25.80],
+  [57.48,25.20],[58.65,24.68],[60.52,24.01],[62.80,22.80],
+].map(([a,b]) => new V(a,b,0)));
+spine.arcLengthDivisions = 1024;
+const trackLength = spine.getLength();
+function along(u, side, h) {
+  const q = spine.getPointAt(clamp(u)), d = spine.getTangentAt(clamp(u));
+  const z = side * (0.041 + 0.054*S(0.3,1.65,Math.abs(q.x-LON)));
+  return geo(q.x + d.y*z, q.y - d.x*z, h);
+}
+
+function lane(side, color) {
+  const vertices = [], uv = [], indices = [];
+  for (let k = 0; k <= 512; k++) {
+    const u = k/512;
+    const q = along(u,side,0.0035);
+    const cross = along(u+0.0002,side,0).sub(along(u-0.0002,side,0)).cross(q).normalize();
+    for (const j of [-1,1]) {
+      vertices.push(...q.clone().addScaledVector(cross,j*0.039).toArray());
+      uv.push(u*trackLength,j);
+    }
+    const i = k*2;
+    if (k) indices.push(i-2,i-1,i,i,i-1,i+1);
+  }
+  const ribbon = new THREE.BufferGeometry();
+  ribbon.setAttribute("position",new THREE.Float32BufferAttribute(vertices,3));
+  ribbon.setAttribute("uv",new THREE.Float32BufferAttribute(uv,2));
+  ribbon.setIndex(indices);
+  const ink = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    uniforms: {
+      phase: { value: 0 }, strength: { value: 1 }, width: { value: 0.1 },
+      span: { value: trackLength },
+      dye: { value: new THREE.Color(color).convertLinearToSRGB() },
+    },
+    vertexShader: `
+      varying vec2 strip;
+      void main() {
+        strip = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.);
+      }`,
+    fragmentShader: `
+      varying vec2 strip;
+      uniform float phase, strength, width, span;
+      uniform vec3 dye;
+      void main() {
+        float v = abs(strip.y);
+        float flow = fract((strip.x-phase)*6.);
+        float aa = .5*fwidth(strip.y);
+        float core = 1.-smoothstep(max(.0,width-aa),width+aa,v);
+        float halo = (1.-v)*(1.-v);
+        float dash = smoothstep(.64,.70,flow)*(1.-smoothstep(.94,1.,flow));
+        float edge = 1.-smoothstep(.0,.035+aa,abs(v-.68));
+        vec3 tint = mix(dye,vec3(1.),core*(.18+.68*dash));
+        float ends = smoothstep(0.,.032*span,min(strip.x,span-strip.x));
+        gl_FragColor = vec4(tint, ends*strength*min(1.,.46*halo+.68*core+.26*edge));
+      }`,
+  });
+  ink.forceSinglePass = true;
+  const mesh = new THREE.Mesh(ribbon,ink);
+  scene.add(mesh);
+  return mesh;
+}
+const lanes = [lane(1,GOLD),lane(-1,ICE)];
+
+// Model the bow, stern, deck piping, bridge and hatch covers in ship lengths.
+// Each finish is one instanced draw, including the two feathered wake fans.
+const COUNT = 44;
+const fleet = [];
+function batch(geometry, material, parts) {
+  const mesh = new THREE.InstancedMesh(geometry, material, COUNT*parts.length);
+  mesh.frustumCulled = false;
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  const local = parts.map(([x,y,z,w,h,d]) => new THREE.Matrix4().makeScale(w,h,d).setPosition(x,y,z));
+  scene.add(mesh);
+  fleet.push({ mesh, local });
+  return mesh;
+}
+const paint = (color) => new THREE.MeshStandardMaterial({ color, roughness: 0.69, metalness: 0.13 });
+const enamel = (color) => new THREE.MeshBasicMaterial({ color, toneMapped: false });
+const cube = new THREE.BoxGeometry();
+const plan = new THREE.Shape();
+plan.moveTo(-0.48,-0.056);
+plan.lineTo(-0.442,-0.078);
+plan.lineTo(0.32,-0.088);
+plan.quadraticCurveTo(0.47,-0.076,0.52,0);
+plan.quadraticCurveTo(0.47,0.076,0.32,0.088);
+plan.lineTo(-0.442,0.078);
+plan.lineTo(-0.48,0.056);
+plan.closePath();
+const hull = new THREE.ExtrudeGeometry(plan, {
+  depth: 1, bevelThickness: .095, bevelSize: .008, bevelSegments: 2, curveSegments: 6,
+});
+hull.rotateX(-Math.PI/2);
+batch(hull,paint("#24363a"),[[0,0,0,1,0.062,1]]);
+batch(hull,enamel("#efcb86"),[[0,0.064,0,0.99,0.008,0.96]]);
+const decks = batch(hull,paint("#ffffff"),[[0,0.072,0,0.96,0.009,0.87]]);
+for (let i = 0; i < COUNT; i++) decks.setColorAt(i,new THREE.Color(i%2 ? "#158fa6" : "#df5110"));
+batch(cube,enamel("#f9f2d7"),[
+  [-0.335,0.12,0,0.105,0.084,0.14],[-0.33,0.195,0,0.077,0.018,0.19],
+  [0.075,0.107,0,0.68,0.014,0.012], [0.435,0.116,0,0.013,0.07,0.015],
+]);
+batch(cube,paint("#21383c"),[[-0.33,0.174,0,0.079,0.024,0.17],[-0.429,0.134,0,0.036,0.109,0.039]]);
+batch(cube,paint("#ffd595"),Array.from({ length: 7 }, (_,i) => [-0.206+i*0.092,0.089,0,0.021,0.016,0.137]));
+batch(cube,enamel("#ffce65"),[[-0.429,0.191,0,0.038,0.018,0.041],[0.432,0.156,0,0.017,0.017,0.017]]);
+const foam = new THREE.PlaneGeometry(1,1);
+foam.rotateX(-Math.PI/2);
+const onSea = `
+    varying vec2 coords;
+    void main() {
+      coords = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position,1.);
+    }`;
+const contact = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, vertexShader: onSea,
+  fragmentShader: `
+    varying vec2 coords;
+    void main() {
+      vec2 q = abs(coords-.5);
+      float d = length(vec2(max(q.x-.24,.0)*2.,q.y));
+      gl_FragColor = vec4(.005,.044,.051,.82*(1.-smoothstep(.11,.49,d)));
+    }`,
+});
+batch(foam,contact,[[-.02,-.004,.017,1.32,1,.48]]).renderOrder = 1;
+const wake = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false, vertexShader: onSea,
+  uniforms: { time: { value: 0 } },
+  fragmentShader: `
+    varying vec2 coords;
+    uniform float time;
+    void main() {
+      float q = coords.x, y = abs(coords.y-.5);
+      float chop = sin(97.*q+43.*y+time*6.)*sin(49.*q-62.*y+time*4.);
+      float edge = abs(y - (.43-.34*q+.012*chop));
+      float foamLine = 1.-smoothstep(.002,.05,edge);
+      float churn = (1.-smoothstep(.012,.18,y))*(.85+.38*chop);
+      gl_FragColor = vec4(.81,.98,1.,(.55*foamLine+.73*churn)*q*q);
+    }`,
+});
+const wash = batch(foam,wake,[[-1.09,0,0,1.31,1,0.81]]);
+wash.renderOrder = 2;
+
+// Integral of a unit speed ramp. Ease into slow motion while the survey
+// jaws are on screen, then accelerate out without storing a previous frame.
+function ramp(t,start,end) {
+  const s = clamp((t-start)/(end-start));
+  return (end-start)*s*s/2+Math.max(0,t-end);
+}
+function sail(t,cam) {
+  const amount = S(4.55,6.18,t)*(1-S(17.68,19.48,t));
+  const dim = S(11.52,12.95,t)*(1-S(17,18.4,t));
+  const clock = t - .84*(ramp(t,10.8,12.5)-ramp(t,17,18.3));
+  wake.uniforms.time.value = clock;
+  lanes.forEach((lane,i) => {
+    lane.visible = amount > 0;
+    const ink = lane.material.uniforms;
+    ink.phase.value = (i ? -0.21 : 0.235)*clock;
+    ink.width.value = clamp(38/cam.scale,0.048,0.38);
+    ink.strength.value = amount*(1-0.48*dim);
+  });
+  for (const { mesh } of fleet) mesh.visible = amount > 0;
+  if (amount <= 0) return;
+  const size = clamp(94/cam.scale,0.096,0.246)*(1-0.16*dim)*amount;
+  const root = new THREE.Matrix4(), part = new THREE.Matrix4();
+  for (let i = 0; i < COUNT; i++) {
+    const side = i%2 ? -1 : 1;
+    // Centre the clear interval in each convoy on its ruler intersection.
+    const crossing = side>0 ? .3988 : .3955;
+    const u = (crossing + (Math.floor(i/2)+.5)/(COUNT/2) + (clock-12.186)*(side>0 ? .013 : -.011))%1;
+    const q = along(u,side,0.005);
+    const up = q.clone().normalize();
+    const axis = along(u+0.0003,side,0).sub(along(u-0.0003,side,0)).normalize().multiplyScalar(side);
+    const z = axis.clone().cross(up).normalize();
+    // The ends of the spline are briefly visible during the wide moves.
+    const endScale = S(0,.018,Math.min(u,1-u));
+    const s = size*(0.93+0.13*Math.sin(i*13.5))*Math.max(.001,endScale);
+    root.makeBasis(axis,up,z).scale(new V(s,s,s)).setPosition(q);
+    for (const { mesh, local } of fleet) {
+      local.forEach((m,k) => mesh.setMatrixAt(i*local.length+k,part.multiplyMatrices(root,m)));
+    }
+  }
+  for (const { mesh } of fleet) mesh.instanceMatrix.needsUpdate = true;
+}
+
+// Screen-space print passes. Only positions are projected through the lens.
+// Type, the brass ruler and the torn paper keep their physical reading size.
+function layer(alpha, draw) {
+  if (alpha < 0.001) return;
+  ctx.save();
+  ctx.globalAlpha *= clamp(alpha);
+  draw();
+  ctx.restore();
+}
+function line(pts,color,width=1) {
+  ctx.beginPath();
+  for (const [x,y] of pts) ctx.lineTo(x,y);
+  ctx.lineWidth = width;
+  ctx.strokeStyle = color;
+  ctx.stroke();
+}
+function leader(points,ink=PAPER,width=2.4) {
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  line(points,"#07181cec",width+3.2);
+  line(points,ink,width);
+  ctx.restore();
+}
+function circle(x,y,r,color,width=0,a=0,b=TAU) {
+  ctx.beginPath();
+  ctx.arc(x,y,r,a,b);
+  if (width) {
+    ctx.strokeStyle = color; ctx.lineWidth = width; ctx.stroke();
+  } else {
+    ctx.fillStyle = color; ctx.fill();
+  }
+}
+function type(text,x,y,size,opts={}) {
+  return stage.drawText(text,x,y,{ family:SANS, size, weight:700, color:PAPER, ...opts }).width;
+}
+function small(text,x,y,size,opts={}) {
+  return type(text,x,y,size,{family:MONO,letterSpacing:2.1,role:"key",...opts});
+}
+function glow(x,y,r,rgb,alpha) {
+  const wash = ctx.createRadialGradient(x,y,0,x,y,r);
+  wash.addColorStop(0,withAlpha(rgb,alpha));
+  wash.addColorStop(1,withAlpha(rgb,0));
+  ctx.fillStyle = wash;
+  ctx.fillRect(x-r,y-r,2*r,2*r);
+}
+
+function grainTile(seed) {
+  const g = surface(512,512), pixels = g.createImageData(512,512);
+  const rand = createRng(seed);
+  for (let i = 0; i < pixels.data.length; i += 4) {
+    const v = (rand()+rand())*127;
+    pixels.data[i] = pixels.data[i+1] = pixels.data[i+2] = v;
+    pixels.data[i+3] = 255;
+  }
+  g.putImageData(pixels,0,0);
+  return ctx.createPattern(g.canvas,"repeat");
+}
+const grain = grainTile(446);
+function rub(x,y,w,h,strength) {
+  layer(strength,() => {
+    ctx.globalCompositeOperation = "overlay";
+    ctx.fillStyle = grain;
+    ctx.fillRect(x,y,w,h);
+  });
+}
+function marker(x,y,w,h,progress) {
+  if (progress <= 0) return;
+  const dx = w*progress;
+  layer(0.98,() => {
+    ctx.beginPath();
+    const n = Math.ceil(dx/6);
+    for (let i = 0; i <= n; i++) {
+      const a = i*dx/n;
+      ctx.lineTo(x+a,y-3*a/w+noise2D(a/13,2)*2.1);
+    }
+    for (let i = n; i >= 0; i--) {
+      const a = i*dx/n;
+      ctx.lineTo(x+a-h*0.22,y+h-5*a/w+noise2D(a/10,7)*2.4);
+    }
+    ctx.closePath();
+    ctx.fillStyle = GOLD;
+    ctx.fill();
+    for (let k = 0; k < 8; k++) {
+      const offset = h*k/7;
+      line([[x-5-k*0.7,y+offset],[x+dx+3*Math.sin(k*8),y+offset-4]],"#ffe65988",1.7);
+    }
+  });
+}
+function paper(x,y,w,h,rotation,draw) {
+  ctx.save();
+  ctx.translate(x+w/2,y+h/2);
+  ctx.rotate(rotation);
+  ctx.translate(-w/2,-h/2);
+  ctx.beginPath();
+  ctx.moveTo(0,0);
+  ctx.lineTo(w,0);
+  ctx.lineTo(w,h);
+  for (let q=w; q>=0; q-=3) ctx.lineTo(q,h+noise2D(q*0.6,2)*2.5+noise2D(q/30,1)*2.3);
+  ctx.closePath();
+  const stock = ctx.createLinearGradient(0,0,w,h);
+  stock.addColorStop(0,"#ede0ba");
+  stock.addColorStop(0.46,"#fff6db");
+  stock.addColorStop(1,"#e7d5ae");
+  ctx.shadowColor = "#030b0d99"; ctx.shadowBlur = 25; ctx.shadowOffsetY = 12;
+  ctx.fillStyle = stock;
+  ctx.fill();
+  ctx.shadowColor = "#1c100981"; ctx.shadowBlur = 4; ctx.shadowOffsetY = 3;
+  ctx.strokeStyle = "#ac896680"; ctx.lineWidth = 1.4; ctx.stroke();
+  ctx.shadowColor = "transparent"; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0;
+  line([[0.7,h-3],[0.7,0.7],[w,0.7]],"#fffbedb0",1.5);
+  rub(0,0,w,h,0.28);
+  layer(0.68,() => {
+    ctx.translate(w*0.73,-5);
+    ctx.rotate(-0.065);
+    const tape = ctx.createLinearGradient(0,-11,0,17);
+    tape.addColorStop(0,"#e4ce8c");
+    tape.addColorStop(.55,"#bca568");
+    tape.addColorStop(.62,"#d8bd77");
+    tape.addColorStop(1,"#dac17c");
+    ctx.fillStyle = tape;
+    ctx.fillRect(-w*0.13,-11,w*0.26,28);
+    rub(-w*0.13,-11,w*0.26,28,0.4);
+  });
+  draw();
+  ctx.restore();
+}
+function darken(st,p,amount) {
+  layer(amount,() => {
+    const g = p ? ctx.createLinearGradient(0,0,0,st.H*0.48) :
+      ctx.createLinearGradient(0,0,st.W*0.53,0);
+    g.addColorStop(0,"#051219fd"); g.addColorStop(0.49,"#081820f3");
+    g.addColorStop(0.68,"#081a23c4"); g.addColorStop(1,"#07192000");
+    ctx.fillStyle = g;
+    ctx.fillRect(0,0,st.W,st.H);
+  });
+}
+
+// Compass rose, degree marks and film stock stay behind all editorial copy.
+function optics(t,st,cam) {
+  const { W,H,safe,isPortrait:p } = st;
+  layer(1-S(2.9,3.72,t),() => {
+    const {x,y,radius:r} = cam;
+    const air = ctx.createRadialGradient(x,y,r-4,x,y,r+50);
+    air.addColorStop(0,"#5ad8ff40");
+    air.addColorStop(.25,"#4eb3df17");
+    air.addColorStop(1,"#4eb3df00");
+    circle(x,y,r+23,air,54);
+    circle(x,y,r+15,"#9acecd8a",1.4);
+    circle(x,y,r+42,"#9acecd55",1);
+    ctx.translate(x,y);
+    ctx.rotate(-0.08+t*0.028);
+    for (let i=0; i<360; i++) {
+      const height = i%15===0 ? 22 : i%5===0 ? 12 : 5;
+      line([[0,r+16],[0,r+16+height]],i%15===0 ? "#efdeb7c7" : "#9ddadd80",1.2);
+      ctx.rotate(TAU/360);
+    }
+  });
+  const shade = ctx.createRadialGradient(W*0.52,H*0.49,Math.min(W,H)*0.24,W/2,H*0.5,Math.hypot(W,H)*0.59);
+  shade.addColorStop(0,"#05151c00");
+  shade.addColorStop(0.58,"#06151c27");
+  shade.addColorStop(1,"#040e16c8");
+  ctx.fillStyle = shade;
+  ctx.fillRect(0,0,W,H);
+  rub(0,0,W,H,0.105);
+  const deep = S(3.2,4.8,t)*(1-S(18.5,19.8,t));
+  layer(deep,() => {
+    ctx.lineWidth = 1;
+    for (const x of [safe.left-32,safe.right+32]) {
+      for (const y of [safe.top-28,safe.bottom+35]) {
+        line([[x-10,y],[x+10,y]],"#f8f1d6b0",1.5);
+        line([[x,y-10],[x,y+10]],"#f8f1d6b0",1.5);
+      }
+    }
+  });
+  darken(st,p,S(18.26,19.24,t));
+}
+function beacon(x,y,t,intensity=1) {
+  layer(intensity,() => {
+    const pulse = (t*0.72)%1;
+    glow(x,y,68,RED,0.8);
+    circle(x,y,26+71*pulse,withAlpha(RED,1-pulse),3);
+    circle(x,y,27,"#6a1b1644");
+    circle(x,y,26,"#922516bb",4);
+    circle(x,y,26,RED,2);
+    circle(x,y,12,PAPER);
+    circle(x,y,8,"#f43c1a");
+  });
+}
+
+function locator(t,st) {
+  const { safe, isPortrait:p, W } = st;
+  const a = pin(LON,LAT,0.045);
+  const intro = 1-S(2.66,3.42,t);
+  layer(intro,() => {
+    const x = p ? W/2 : safe.left+26-15*(1-intro);
+    const align = p ? "center" : "left";
+    small("GLOBAL OIL TRADE",x,p ? safe.top+47 : 242,p ? 25 : 22,{
+      letterSpacing:4.5,align,color:"#e0ca98",maxWidth:safe.w-50,
+    });
+    if (p) {
+      const w = type("21 MILES WIDE",x,341,121,{
+        family:HEAVY,weight:900,letterSpacing:-4,align,role:"headline",maxWidth:safe.w-35,
+      });
+      marker(x-w/2,366,w,19,E(0.1,0.96,t));
+    } else {
+      const digits = type("21",x-5,561,342,{
+        family:HEAVY,weight:900,letterSpacing:-21,role:"headline",maxWidth:620,
+      });
+      marker(x,585,digits-25,24,E(0.08,0.95,t));
+      type("MILES WIDE",x,726,92,{
+        family:HEAVY,weight:900,letterSpacing:-3,role:"headline",maxWidth:603,
+      });
+    }
+  });
+  layer(1-S(4.59,5.39,t),() => {
+    const x = clamp(a.x-(p ? 235 : 215),safe.left+20,safe.right-410), y = a.y+(p ? 188 : 161);
+    const w = p ? 390 : 363;
+    leader([[a.x,a.y+23],[a.x,y-37],[x+w*0.42,y+6]]);
+    beacon(a.x,a.y,t);
+    paper(x,y,w,73,-0.036,() => {
+      ctx.fillStyle = "#bd3820"; ctx.fillRect(18,19,6,36);
+      type("Strait of Hormuz",39,49,40,{family:SERIF,color:INK,maxWidth:w-55,role:"locator"});
+    });
+  });
+}
+
+function flyover(t,st) {
+  const { safe,isPortrait:p } = st;
+  const enter = S(5.29,5.95,t), leave = S(10.86,11.58,t);
+  layer(enter*(1-leave),() => {
+    const w = p ? 674 : 498, h = p ? 218 : 166, x = p ? (st.W-w)/2 : safe.left+18;
+    const y = safe.top+(p ? 68 : 16) + 26*(1-enter) - (p ? 25 : 14)*leave;
+    paper(x,y,w,h,-0.025,() => {
+      // The legend stays registered while the narration changes from direction to scale.
+      const change = S(8.17,8.69,t);
+      layer(1-S(8.17,8.41,t),() => {
+        type("Strait of Hormuz",28,h*.44-10*change,p ? 68 : 52,{
+          family:SERIF,weight:700,color:INK,maxWidth:w-56,role:"headline",
+        });
+      });
+      layer(S(8.41,8.69,t),() => {
+        marker(31,h*.43,w*.36,12,E(8.44,8.97,t));
+        type("2 miles per lane",28,h*.42+10*(1-change),p ? 70 : 54,{
+          family:SERIF,weight:700,color:INK,maxWidth:w-56,role:"headline",
+        });
+      });
+      line([[28,h*0.56],[w-28,h*0.56]],"#73684f99",1.6);
+      for (const i of [0,1]) {
+        const q = i ? w*0.54 : 30, mid = h*0.78, end = q+(i ? 0 : 56), dir = i ? -1 : 1;
+        const dye = i ? "#36beca" : "#ffbd12";
+        leader([[q+3,mid],[q+53,mid]],dye,5.5);
+        leader([[end-11*dir,mid-9],[end,mid],[end-11*dir,mid+9]],dye,4);
+        type(i ? "Inbound" : "Outbound",q+72,mid+9,p ? 33 : 26,{color:INK,maxWidth:w*0.31});
+      }
+    });
+  });
+  const alpha = S(5.48,6.02,t)*(1-S(11,11.83,t));
+  layer(alpha,() => {
+    const textAt = (name,a,b,h,size,sea=false) => {
+      const {x,y} = pin(a,b,h);
+      const w = sea ? 244 : 178;
+      const clearance = Math.min(x-safe.left-w/2,safe.right-x-w/2,y-safe.top-34,safe.bottom-y-127);
+      layer(S(0,70,clearance),() => {
+        type(name,x,y,size,{
+          align:"center",baseline:"middle",family:sea ? SERIF : SANS,
+          style:sea ? "italic" : "normal",weight:sea ? 400 : 900,
+          letterSpacing:sea ? 1 : 7,color:sea ? "#d7f7f4" : "#fff8e3",
+          shadowColor:"#0b191c",shadowBlur:9,strokeColor:"#172a2ec9",strokeWidth:sea ? 3 : 4,
+          maxWidth:w,role:"geography",
+        });
+      });
+    };
+    textAt("IRAN",56.53,27.56,0.034,p ? 42 : 36);
+    textAt("OMAN",56.28,p ? 25.87 : 26.08,0.025,p ? 39 : 32);
+    if (!p) {
+      textAt("Persian Gulf",54.68,25.53,0,34,true);
+      textAt("Gulf of Oman",57.64,25.51,0,33,true);
+    }
+  });
+}
+
+function caliper(t,st) {
+  const { isPortrait:p,safe } = st;
+  const open = E(11.53,12.96,t), close = S(16.96,17.94,t);
+  layer(S(11.62,12.16,t)*(1-close),() => {
+    const a = pin(56.37,26.836,0.003), b = pin(56.513,26.488,0.003);
+    const x = (a.x+b.x)/2, y = (a.y+b.y)/2;
+    const len = Math.hypot(b.x-a.x,b.y-a.y);
+    const span = len*(0.78+0.22*open), angle = Math.atan2(b.y-a.y,b.x-a.x);
+    ctx.save();
+    ctx.translate(x,y);
+    ctx.rotate(angle);
+    ctx.lineCap = "round";
+    const rail = [[-span/2,0],[span/2,0]];
+    ctx.shadowColor = "#00131de0"; ctx.shadowBlur = 7; ctx.shadowOffsetY = 4;
+    line(rail,INK,11);
+    ctx.shadowColor = "transparent";
+    for (let i=1;i<21;i++) {
+      const k = (i/21-0.5)*span;
+      const major = i%7===0;
+      leader([[k,0],[k,major ? 24 : 13]],major ? GOLD : PAPER,major ? 3.4 : 2.1);
+    }
+    line(rail,"#c59744",6);
+    line([[-span/2,-1],[span/2,-1]],"#fff6c7",3.5);
+    for (const sign of [-1,1]) {
+      const k = sign*span/2;
+      leader([[k,-42],[k,42]],"#fff1be",6);
+      leader([[k-sign*22,-11],[k,0],[k-sign*22,11]],GOLD,4.5);
+      circle(k,0,9,INK);
+      circle(k,0,5.4,GOLD);
+      circle(k-1,-1,2.1,"#fff6c7");
+    }
+    ctx.restore();
+    layer(open,() => {
+      for (const [tip,sign,name] of [[a,-1,"IRAN"],[b,1,"OMAN"]]) {
+        // The outbound convoy rounds the southeast side of the headland.
+        // Keep both the Oman label and its elbow on the peninsula side.
+        const dir = -sign;
+        const lx = tip.x+dir*(p ? 144 : 183), ly = tip.y+sign*(p ? 130 : 107);
+        const guide = [[tip.x+dir*13,tip.y+sign*16],[lx-dir*36,ly],[lx-dir*6,ly]];
+        leader(guide,PAPER,2);
+        type(name,lx+dir*8,ly+11,p ? 36 : 35,{
+          align:dir>0 ? "left" : "right",
+          weight:900,letterSpacing:6,strokeColor:"#0d2024df",strokeWidth:5,shadowBlur:10,
+          role:"geography",maxWidth:177,
+        });
+      }
+    });
+    const land = S(12.08,12.91,t);
+    layer(land,() => {
+      const w = p ? 638 : 557, h = p ? 270 : 235;
+      const left = p ? (st.W-w)/2 : Math.max(safe.left+20,x-948+22*(1-land));
+      const top = p ? y-711+22*(1-land) : y-235+22*(1-land);
+      const elbow = p ? [[left+w*.14,top+h-8],[left+w*.14,y-112],[x,y]] :
+        [[left+w-25,top+h*.56],[x-212,top+h*.56],[x,y]];
+      leader(elbow,GOLD,3);
+      circle(x,y,10,INK);
+      circle(x,y,6.5,GOLD);
+      circle(x-1.5,y-1.5,2.4,PAPER);
+      paper(left,top,w,h,-0.04+0.02*(1-land),() => {
+        small("MINIMUM WIDTH",32,52,p ? 26 : 23,{color:"#92321d",letterSpacing:3.5});
+        line([[32,71],[w-32,71]],"#735938aa",1.5);
+        const width = type("21 miles",27,h-48,p ? 152 : 118,{
+          family:HEAVY,color:INK,weight:900,letterSpacing:-5,role:"headline",maxWidth:w-57,
+        });
+        marker(31,h-32,width,17,E(13.05,13.97,t));
+      });
+    });
+  });
+}
+
+// One shared exit, then three illustrative tracks to the west coast of India.
+// Precompute arc lengths once so a seek can reveal any fraction of the route.
+const routes = [
+  [[LON,LAT],[56.72,26.44],[57,25.78],[57.71,25.06],[59.5,24.1]],
+  [[59.5,24.1],[62,23.64],[65,23.21],[67.2,22.62],[69,22.38]],
+  [[59.5,24.1],[62,23.07],[66,21.22],[69.4,19.86],[72.76,18.9]],
+  [[59.5,24.1],[62,22.29],[66,18.89],[70.2,16.57],[73.77,15.42]],
+].map(points => new THREE.CatmullRomCurve3(points.map(([a,b])=>geo(a,b,.02))));
+
+function tradeLines(t) {
+  const tips = [];
+  for (const [i,route] of routes.entries()) {
+    const s = i ? 19.52 + (i-1)*.35 : 19.02;
+    const reveal = S(s,s+(i ? 1.36 : .55),t);
+    if (!reveal) continue;
+    const trail = [];
+    for (let j=0; j<=64; j++) {
+      const pt = project(route.getPointAt(reveal*j/64));
+      trail.push([pt.x,pt.y]);
+    }
+    layer(1,() => {
+      ctx.lineCap = "round";
+      line(trail,"#071c26ce",8.5);
+      line(trail,"#ffb729",4.5);
+      ctx.setLineDash([16,35]);
+      ctx.lineDashOffset = -67*t;
+      line(trail,"#fff6bf",3);
+    });
+    if (i || reveal<1) tips.push([trail[64],reveal]);
+  }
+  for (const [point,q] of tips) {
+    const arrive = S(.86,1,q);
+    glow(...point,23,GOLD,.76);
+    if (arrive) circle(...point,9*arrive,INK);
+    circle(...point,4.5+arrive*1.5,GOLD);
+    circle(...point,3.2,PAPER);
+  }
+}
+
+function regional(t,st) {
+  const {safe,isPortrait:p,W} = st;
+  const a = pin(LON,LAT,0.02);
+  layer(S(17.49,18.36,t),() => {
+    for (let i = 0; i < 6; i++) {
+      const q = (t-17.55-i*1.19)/4.4;
+      if (q<=0 || q>=1) continue;
+      const pts = [], r = (0.30+q*q*21);
+      for (let j=0; j<=160; j++) {
+        const angle = TAU*j/160;
+        const v = pin(LON+r*Math.cos(angle)/0.894,LAT+r*Math.sin(angle));
+        pts.push([v.x,v.y]);
+      }
+      layer(S(0,.10,q)*(1-q)*.85,() => {
+        line(pts,"#ff4c2645",14);
+        line(pts,"#ff5635",3.2);
+        ctx.fillStyle = "#e9371e0a";
+        ctx.fill();
+      });
+    }
+    tradeLines(t);
+    beacon(a.x,a.y,t);
+  });
+  layer(S(18.73,19.33,t),() => {
+    const x = a.x+(p ? 32 : 58), y = a.y-(p ? 160 : 125);
+    leader([[a.x,a.y-24],[a.x,y],[x,y]],PAPER,2);
+    ctx.fillStyle = INK;
+    ctx.fillRect(x,y-26,193,52);
+    ctx.fillStyle = RED;
+    ctx.fillRect(x,y-26,6,52);
+    small("HORMUZ",x+26,y+10,30,{color:PAPER,letterSpacing:5,role:"locator"});
+    const india = pin(73.6,24.3,0.05);
+    type("INDIA",india.x,india.y,p ? 34 : 32,{
+      align:"center",alpha:S(20.54,21.12,t),letterSpacing:5,maxWidth:145,weight:900,
+      strokeColor:"#102128db",strokeWidth:4,shadowBlur:9,role:"geography",
+    });
+    const sea = pin(62.8,16.85);
+    type("Arabian Sea",sea.x,sea.y,p ? 32 : 34,{
+      alpha:S(0,92, safe.bottom-(p ? 149 : 118)-sea.y)*S(20.12,20.84,t),
+      family:SERIF,style:"italic",align:"center",weight:400,color:"#d1e6df",
+      letterSpacing:1.8,shadowBlur:8,role:"geography",
+    });
+  });
+
+  const appear = S(18.67,19.32,t);
+  layer(appear,() => {
+    const x = p ? W/2 : safe.left+24-16*(1-appear);
+    const y = p ? safe.top+243 : 463;
+    const align = p ? "center" : "left";
+    const width = type("20%",x,y,p ? 264 : 265,{
+      weight:900,role:"headline",align,family:HEAVY,letterSpacing:-13,
+      maxWidth:p ? 736 : 658,
+    });
+    marker(x-(p ? width/2 : 0),y+21,width,20,E(19.12,19.77,t));
+    type("of global oil use",x,y+(p ? 146 : 133),p ? 82 : 73,{
+      family:SERIF,style:"italic",weight:400,align,role:"subhead",maxWidth:p ? 850 : 684,
+    });
+    const tab = S(19.56,20.22,t);
+    layer(tab,() => {
+      const w = p ? 638 : 574, h = p ? 145 : 142;
+      paper(p ? (W-w)/2 : safe.left+21,y+(p ? 181 : 187)+17*(1-tab),w,h,-0.033,() => {
+        small("U.S. EIA   /   2024 AVERAGE",26,42,p ? 23 : 21,{
+          color:"#873219",letterSpacing:1.6,maxWidth:w-56,role:"source",
+        });
+        type("20 million barrels a day",24,h-30,p ? 50 : 45,{
+          family:SANS,weight:800,color:INK,letterSpacing:-1,maxWidth:w-48,role:"statistic",
+        });
+      });
+    });
+  });
+}
+
+function captions(t,st) {
+  if (!showCaptions) return;
+  const {W,H,safe,isPortrait:p} = st;
+  const y = safe.bottom-(p ? 23 : 24);
+  // Keep one continuous matte across speech pauses to avoid a flash of land
+  // every time the caption changes. Leave the chart clean in nocap mode.
+  const top = y-(p ? 200 : 156);
+  const v = ctx.createLinearGradient(0,top,0,H);
+  v.addColorStop(0,"#03111600"); v.addColorStop(p ? .48 : .68,"#031116c9"); v.addColorStop(1,"#031116ee");
+  ctx.fillStyle = v;
+  ctx.fillRect(0,top,W,H-top);
+  const cue = st.meta.captions.find(c => t>=c.start && t<c.end);
+  if (!cue) return;
+  const step = 51;
+  // Break the longer lines only at spoken phrase boundaries.
+  const breaks = {
+    "Follow a tanker out of the Persian Gulf.": "Follow a tanker",
+    "Look at the gap between Iran and Oman.": "Look at the gap",
+    "In 2024, a fifth of the world’s oil passed through.": "In 2024, a fifth of the world’s oil",
+    "If tankers stall here, Asia feels the impact.": "If tankers stall here,",
+  };
+  const first = p && breaks[cue.text];
+  const lines = first ? [first,cue.text.slice(first.length+1)] : [cue.text];
+  layer(S(0,0.12,t-cue.start)*S(0,0.12,cue.end-t),() => {
+    lines.forEach((text,i) => {
+      type(text,W/2,y-(lines.length-1-i)*step,p ? 41 : 37,{
+        align:"center",color:"#fffbeb",weight:700,strokeColor:"#071419a6",strokeWidth:3.5,
+        maxWidth:safe.w-28,shadowColor:"#081219",shadowBlur:10,role:"caption",
+      });
+    });
+  });
+}
+
+stage.start((t,st) => {
+  const cam = fly(t,st);
+  sail(t,cam);
+  world.renderToStage({ ctx, width: st.W, height: st.H },{ bgTop:"#102934",bgBottom:"#061117" });
+  optics(t,st,cam);
+  if (t<5.39) locator(t,st);
+  if (t>4.8 && t<11.83) flyover(t,st);
+  if (t>11.6 && t<17.94) caliper(t,st);
+  if (t>17.49) regional(t,st);
+  captions(t,st);
+});
+</script>
+<!-- Natural Earth public-domain land (1:10m) and borders (1:50m).
+     SVG path coordinates in the nonuniform atlas projection above.
+     Small islets near the southern caliper jaw are schematic. -->
+<script type="text/plain" id="land">
+M4 3160l41 2-18-2 5 0-19-4 26 2 12-2-4-2 1 0-5-1 16-1-6-1 7-2-16-3 4-1-7-1 0-2 14 2 4-1-2-1 6 1-2-1 2-1-7-1 7 1-2-1 7-2 4 1-2-1 9-1 0-1 27 0 13 0 2-2
+2 1-2 2 5-1 0-1 3 1-3 2 26 0-9-5 8 0-8 0-1-2 29 1-1-1 3 0-1 2 14 1 4-1-1-1 8 1-1 1 19-2 4-2-4-7 4-1-1-1 2-3-3 0 1-2 2 1 0-2 6-3 0-1 15-5 2 1-4 0-1
+2-8 3 0 2 4-1-1 1-4 0 0 1-3-1 0 2-4 1 0 2 2 0-1 1 5 0-2 1 3 2 2 2-2 0 3 1-2 0 3 1-3 1 3 0-3 2 3-1-1 2 3 1-5 0 3 2-3 1 3 0-21 6-17 0 5 2 6 0-3 2-16-1
+9 2-7 1-7-3 2 2-2 0 7 2 10 0-8 1 7 1 3 1-1 1 10-1 20 2-9 1 13 1-6 1 5 1-2 1 5 0 13-3 25 0 14-3 73-3-51-1 3 0-19-2 6-3 18-3 80-2-6 0 12-3 20 0-1 0
+8-1-19-1 46-3 4-1-13-1 21-1-4 0 18 2 7-1-1 0 1-1-3-1 21 0-6 1 47 0 6 2 77-4-2 0 43 1 12-2 66 1-4 1 6 1 24-2 9 0-8 1 26-1 36 2-1-1 70-2 3-1-7-2 24 0 2
+0-11 1 22 1-2 0 58 2-4-1 16-1-2 0 3-1-2-1 52-2 82-2 39 1-8 0 34-1-29-1 76 1-3 0 6 0-26-2 56-1 1039 1-643 0 476 1-549 1 770-1 451 2 12 2-17 1 11 0-10
+1 7 0-18 1 12 0-9 0 5 1-38 1 40 0-40 4 2 1-8 2-14 0 20 1 80-5-6 0 37-4 33 0 44-5 73-3 161-1-3 0 40-2 59 3 41-3 24 3-19 1 61-1-16 1 65-3 8 1-3 0 4 1
+18 1 14-3 40 0 54 2-2 3 6-1 3 2 10 0 2 1 6 0 0-1 5 2 10 1 7 4-1-2 21 3-2 2 1 1-5-1 4 1-2 2-7-1 4 1-5 1-3-1 2 3-5-1-2 3-5 0 6 1-2 1 2 1-1 1 5 2-2 1 9
+1-14 0 1 1-6 2 5 0-9 2 7-1-3 1 4 0-4 1 11 3-8 1 11-1 9 2-5 0 31 3 0 14-3682 0z
+M209 3060l-2-4 1-1 0 2 1-6-1 3-2-1 1 4-2-3 1 1-1-4 4-2-3 0-1 5 0-6-1 2 0-5 2 2 0-3 0 4 1-5-2-4 1 3-1-1 0 5-2-11 1-4-1 3-1-5 1 1 0-7 1 2-1-6 0 4
+0-9-1-4 1 2-1-2 2 2 0-3 1 1-1-4-1 3-1-1 0-2 1 2 0-6-2-3 0-2-1 4-1-2 3-8 2 6 1-10 1 1-2-4 2-4-1-3 2-24 0 2-2-2-1 3-1-6 2-15-1-18 5-43 0-34
+3-72-1-29-12-39-7-68-4-24-1-16 4-24 0-7-1 9-2-7 2-36 3-7 1-17 0 2 0-3 1 2 2-18-1 1-2-65 1 4-3-15-3 14 1 11-2 4 0-10-1 4-2-11-1 5-1-11 0 6-4-30 0
+12-1-6 0-18-4-33 0-10-1 6-1-2 0 2-4-13-2-2-7-50 0 5-3 12-7-23-4-29-1 1-2-10-4-47 0-47-7-271 0 14 0-54 0 41-1-466 0-33 0 75-3-437 0 20-4-231-4-31 5
+308 4 918 2 57-1 30-4-143 0 13-2-717-1 179-3-386 1 12 1-14 0 41 0-111-6-227-3-25 0 1-1-12-2 0-4-73 0-6 1 8-1-11 2-3 0 2-2-3 0 7-3-47 0-96 1 2
+1-1-2-1-1-30 3 5 1-2-1 15 1-23-1-13-1 4-1-11 0 6-1-15-1 6-1-3 0 3-1-1 1-7-1 5 0-5-1 3-2-4 1-6 1-2-1 1 0-2-1 5 1-11 1 4 0-10-2 7-1-22-2 8-1-7 1-4-1
+1-1-6 1 4 0-15 0 7 0-11-1 14-1-16-2 7 1-9-3-11 0-8 0 0-1 1 0-4 0 1 0-5-1 3-2-14 1 14-1-3-1 1 0-7 0 3-2-3 2 6-1 3-6-15 1-5 0 5 1-3-1-3-2 4-2-2 0-3 0
+2-2-1-3 1 0-8-2 4-1-5-1 1 1-5-2 3-1-3 0 4 0-5-2 9 1-2 0 7-1-1-1 2 0-2 0 4 0-3 0 4-1-2-2 7 0-1-1 1 1-17 1-4 3 2-2-3 1-4-1 3-1-1-4 13 0-1 0 4-2 9 1 3-5
+22-4 6 0 5 0-2-2 7 0-3-3 6 0-3-1 6-1-3-1 6 4-14 0 4 0-3 1 2 0-7 5-13 1-19-2 6-1-7 0 9-3-8-2 6-1-24-1 8-2 2-3-8 1-4 1 4 1-3 0 2 1-3-3 0 1-8-2 6-1-6
+2-10 1 1 0-8 1 0 0 2 1-1 2-5 1 1 1-2-1-8 1-6-3 7-1-4 0 3-1-2-2 1-2-1-1-6 1-1-3-4 6-10 1 5 4 1 0-3 1 2-3-9 2 5 2 1 0-3-2 1-1-6-1 1-2-1 0-5-5-7 1-6 3 0
+4-14 0 1 4-4 0 4 1-7 0 2 2-2 3-5 1 2 0 4 1-4 2 4 1-2 2 1-1 3 3 2 3-1 7 5 4-1 15 14-2-5 1 1-1-2 3-2 0-2 1 1-1 4 9-11 0 3-3 4-2 1-1 3 0-1-1 5 1 1-1-1 2
+0-1-3 2-3 0 1 1-2-1 2 1-3 0 5 1-6 3-3 0 3 3-5-1-4 5 13 1-9 0 8 2 0 1-4 2 0 9 9 2 1 0-2 4 6-2 2 0 4 6 1 4-3 4 10-1-1 2 8-1-18 3 0 1-5-1 3-3 0 1 2-2 0
+0-5 4-3 4 9 2-1 2 4 3-1 4 1 0-4 3 5 0-3-1-1-1 2-1-6 2 0 0-1 2 3 1-1-1 3 2-3-1 9 0 2 2-1 0 4-2-1 1 5 1-15 1 0 3-6-1-5-2 3 3-7-2 0-1-2 0 1-2-2-1-5
+1-3-2-2 1-6 2 1-1-3 3-4 6 18-2-1 1 3-2 3 2 2 2-2-1 2 2 0-1 2-1-1 3 12 2-11 2 5-1 9 2 8 2-2 2-14 2 0-1-2 1-1-2-3 0-6 7 2 0 2-2 0 4 4-1 2 1 0 0 3-3 2 3
+14-4 7-1-5-1 2-1-4-1 1 1 0 2 8-2-2 1 2-2-1-1-3-2 1 2 3-4 9-4-6-1 1-3-1 3 1 2 5 4 1-2 12-1 2-1-2 0 2-2-3-1 6-4-1-3-5 0 4 1-2 3 3-1 2 1-2 2 4 1 3-2 3-2
+0 1 2-1 0 0 5-2-2 1 1-4 19 0 17 1 4 0-1 0 6 0-6 2 0 1 21 5-3 3 4 3 10 4 5 1 7 0-4 3 0 0 2 0-1 3 2 1 36 3 6-1 9 1-4 3 7-1-8 1-4 1 7 1-14-3-30 4-7
+3-13-1-16-4-11 2-12 1 2-1-14-1 0 2-8-2-8 2-4 4 4-1 1 1-2 2 3 2-4 2 4 0 3 1-1 0 4 1-2 1 6 3 1 0 3 1-3 0 11-3 0 3 3 0 12-1-3-1 3 1 2 2-4 2 2 0 7-3 4
+4-9 0 8 3-11 1 6 1-13 1 1-1-5 1 1 1-7 1 1-1 3 1-1 1 8 1 1-1 3 2 0 0 4-1 4 2-2-2 6 2-2 2 6-2 2 3 4-1 6-2-2 1-1-1 1 2 2-1 4 2 0 1 8 1-2-1 9 3-4-1 7
+2-6-1 3 1-2 1 4 3 3-5 7 3-3-4 6 0 3-2-4 2 4-1 3 4-8 2-2-1-1 2 0 0 9 2-4 2 3 0 11-2 1 2 1 0 2-1-2 1 3-3 10-2 0-2 3-3 13-2-1-2 3-2-3-2 1-1-1-6 0-7
+29-3-4 3 4-1 9-9 29-1-1 1 3-1 5 5-22 4-7 4-19 5-10 2-2 3 4 0 6-2 7-2-3-2 3 1-1 2 6 2-2-1 10 1 0 0 12 2 1 1 7 2-1 0 2 2-4 2 9-6 10-1-1 1 4-1-4-1 3
+0-1-3 17-1-6 0-11 0 2 4-14 0 6 2-6-3-1 0 1 1-6-1-5 0 7-3 6 0-4-1 6-2-2 0 9-2 5-1-3 0 4 0-5-1 9-1-1 0 4 0-4-1 5 0-2-2 25 1 10 1-6 0 6-1 3-1-4-1 5 0-6
+0 8-3 1-3 8 0-8-2 43-1-13 1-7-1 6 1 24-2 27 0-50-1 8-1-1 1 23-1-8-1 1 0-10 0 10 2 10 0 6-2-11 2 25-2-7 2 10 1-2 1 26-1-22 0 15-1-6 0 8-1-8 2 16 0-8-1
+15 0-4-1 3-1-3 2 16-2 8 0-5-7 74-1-9-1 64 2 214-1-95 2 905 0-25-1 108 0-7 0 8 0-8-1 14-4-1002-2-76-3 23-1-35 0 10-2-19-1 8 0-12-2 19 0-25 0 20-2-6-1
+14-1-12 0 19 1-7 0 15 0-11 0 72-1-44 0 32-1-18-1 16-2-45-1 18-2-15-1 5 0-16-2 36 0-25 0 7 0-5-3 90 0-23 0 15-1-13-1 96 0-7 0 108-1-42 1 704-1 299 0-3
+5 135-1-3 3 16 2-7 1 2 0-6 0 4 2-7 0 8 0-2 1 1 2-76 5-21 2 6 0-7 1 21-4 140 0-6 1 6 1-5 0 3 1-1 2 1 0-5 1 3 1-2 3 17 0-5 0 76 3 36 1 1 0-3 1 6 4-13 3
+6 3 20 4-50 1 5 1-10 2 2 3-21 2 7-2 9 0 40 2-4-1-23 3-13 1 2-1-13 1 13 1-2 2 6 0 12 4-3 3 10 3-7-1-3 6-1-1 3-2 0 0 9 1-4 1 9 0-6 1 7 0-5 2 7-2 14 1 2
+1-2 2-1 2 9 1 24 1-7 3 10-1 10 1-8 3 5 0-4 2 2 0-2 1 0 1 9 0-6 3 5 4 20-1-7 2 31 2 5 0 7-5 31-2 3 1-1 1 2 3-9 1 14 1-3 1 3 1-4-1 11 4-24 1-1 1 2 0-2
+3 8 0-2 1 3 0-3 0 5 1-2 0 5 1-4 1 12 0-3-1 13 2-10 0 5 2-6 5 8 0-2 4 0 7 24 2 2 3 1 2 23-2 22-5 21 0-2-3 22-1-5 0 3-1-1 0 50-5 43-3 9-2 0 0-3-2
+4-2-1-2 9-2-1-1 2 0-1-4 15-1-2 0 2-1-1 0 30-8 34 4-16-2-4-3 29-6 16-2-2-1 2-2-4-2 0-1-19-1 17 4 9 1 15-4 14-7 4-3-1 1 18-3 3-3-4-1 12 2 3 1-3 1 6-2 1
+0-4-1 2 1 3-2 6-1 11-3 2-2 8 2 8 3 1-2 6 1-1 1 2-4 9-1 8-1 1-1-3-1 2 2 2-3 8 1 4-1 0 1 0 2 6-2-1-4 4z
+M1078 2796l-1-5 2-3-7-6-3-6 2 0-1-2 2-2 2-1 1-4 5-1 2-3 11-9-2-2 2-3-4-4 0-3-4-3 0-7-2-2 9-9 1-5 8 1 8-4 1 2 1-1 5 1 1-3 9 1-1-1 3-1 4 3 3 0-4-2 1-2
+14-4 3 1-3 3 6-2-4-2 9-5 2 1-2 3 9-5 5 2 0-2-6 0-1-2 2-2 4 0-1-1 2 0 0 2 1-2-2-1 1-1-3-2 1-1 4-1 6 3 1-3 5 0-2-2 9 0 4-6-2-2-4-2 6 1 7-4-3 0 4 0-2-1
+3-1 3 3-4 0 9 2-2 0 3 1-1 1 3 2 3 0 6 3 0 2 6 5 2 10 10 6-3 3-6 4-6-1-4-5-8 2 2 3-1 2 5 2 0 3-4 2 4 1-7 0-5 4 2 5-2 4-19 18-11 14-11 11-4 7-4 3 1 1-7
+6-5 6-43 7-22-6-3-4z
+M3365 2890l-2-8 4 1 3-3 0-14-6-11-2-13-6-10-2-7-7-11 1 1 0-3 1 4-1-4 2 6 3-1-4-7 1-2 2 3 0 3 1-2 2 4 1-1 1-4-8-14 0-5 3-4-1-8 3-7 2-1-1 7 2 0 3-7 8-3
+12-9 0 1 8 0 4-3 6-1 3-3 4 1 14-5 6-11 5-3-2-2 0-7 4-3 0-2 2 0 1-4 6 12 0-6 3 3-1-3 1-1-1 0-3-2 1-1-2-1 3 0-1-3 2 0 0 3 1-3 2 2 6 0-4 0 3-6-2 2-1-5 2
+0 0-2 5 2 0-2-3 0 2-1-2-1 2-1 1 2 0-2 2 1-3-4 2-2 1 1 1-1 1-3 0 4 1-2 1 2 2-7 2 3 2-3 0 3 3-5 2 2 2 0 8 8-2 8 1-3 1 2-1-3 1-2 1 1 1-3 5 2 0 3 1-4 4 4
+0-4 3-1-2 1-2-2 2-1-2 0-2-2 1-3 3 0 1-6 4-1-2-4 3-4 2 1-1-3 3 3-1-3 2 0 0-3 2 1 0-2 1 3 6 0 1-2 1 3 1-3 3 0-3-7-3 1-3-3 2-1 2 3-1-3 1 1 1-2 3 5 2-2 2
+4 3 1 3-1 0 1 2 1 1 2 5-2 3 4 6-6-2 5 1 1 3-3-1 5 3-1 0-2-1 0 3-3 1 4 1-1 1 1-3 6-1-1 2 2-2 0 0 3-1 1 0-3-4 3 0 4 2-1-2 6-4 5 0 2 11 11 3-1 10 8 7 2
+1 5 7 4 3-1 3-16 2-35-1-2 2-19 4 40 2-4 2 8 3 40 7 14 3 23 0-5 2 5 0-3 0 12 6 17 1 28-1 30-5 18-3 36-1 3-5 1-3 7-1 0 0 4-2-8-2 2 0-6-4 9-3-4-2-1-1
+1-8-10 0-8-7-7 6 6-5-6 1-1 1 2-1-2 1-1-10 2 3-2 1-5-4-6-3 9-8 1 2-3 3 0 0-7 4-5-1-3 2-2-2-5 0 4-3 2-2 4-5 3-7 8 2-1 0 3-7-4 0-2 3 2-7-13-3 0-2-2 0-2
+2-1-2-2-2 1 1-1-3-3-3 1-4-2-5 1-9-6-19 2-15 6-11 0-16 7-6 8-31 0-4 2 0 2-7 1-5 5-4 0 1 1-11-1-7-2-4-4z
+M742 2889l0-5-6-8 5-2 0-7-11-14-8-16-8-6-5-6-4-15 0-7-4-9 0-15-27-45-1-22 4-6 4-18 4-7 8-6 2-13-9-20 4-4 0-5-5-11-1-4-5-9 9-3-3-1-5 3-1-2-3-10 1
+0-24-30 3 2 1-1-5-2-3-6 3 3-1-2-2-1-3-7 3 5 3-1-1-2-2 2 0-4-1 2-2-2-3-8 3 3 3-6 1-9 1 3 0-1 3 2 0-1 2-1-5-1-2-3 2-2 1 3 0-7 3-1-5-1 4-6-2 0 2-4
+2-15-3-6 1-1-2 0 0-3 2 0 0-1-2-1 2-2-2 2-1-2 0 3-2-1-1 0-2-1-1-7-1 0-1-2 0 3-1 0 0-4-1 1-3-4 1 7-7 0 0-3-3 3-2-3 1 3-1 1-1-4 1 5-1 0-2-6 1 6-1 0 0-3
+0 3-1-2 0 2-3 1-1-3 0 3-1-2 0 2-1-2 0 1-4-4-1-7-1 0 0-3 2 0 1-2-3 2-2-2 3-1-1 0 0-2-2 2-1-1 2-3-2 2-6-9-10-1 4-2-3 1 0-1-1 3-20 4-3 4-6 1-10 7-8 3-3
+4-12-5 4-1-2 0 0-3-2 4-6-2 2 0-1-2 1 2-1-1-8 1 1-1-2 2 8-1-8 2-4-2-1 2 4 0-9 1-14 9-7-3-9-8-20-26-8-6 3-3-3 1 0-3-2 1-2-3 1 0-1-5-2 1-1-5 2 2-1-2
+2-3-1 2-1-2 0 3-1-5 2-1-2-1 1-4-1-1 0 1 0-2-1 1-1-5-2 1 1-4 0-1-1 2 0-4-1 2-2-3 1-3-2 3 0-2 0 1-2-2-2-5 1-6-1 4 0-2-1 1 1-6-2 2 0-1-1 4 0-7-2 4 0-4 0
+1-2-1 1-4-1 2 1-5 2 1 1-1-2-2-2 3-1-4 4-2 1 3 0-4-4 0-3 4 0-2-1 2 2-5-4 3-2-4 3-5-4 4-3-5 2-3 8 1 2-5-2 5-3-3-3 3-1-3 0 2-1-1 0-2-1 4-1-14 1-3 3 5
+1-2 1 1 0-3 7-1-10 2 0-7-1 1 1-6-2 5 0-4 3-4-2 3-1-1 0 5-2-11-2-6-2-1 0 2-1-2 3-3 6-18 0-18 4-24-2-33-2-11 2-5-2 4 2-24-2-17 0 6-4-20-1 14 1-43 5-27
+5-71-2 17 10-75 4-231 6-239 5-443 2-36 8-19 5-25 3-38 5-19 6-54 2-28-2-13 0-32 5-29 0-12 7-23 9-11 6-11 8-45 6-3 0 5 2 7 6 6 4-3 2 2 0-2 4 2 3-6 1 8
+0-3 2 3 2-1 4 2 6-6 3-9 2-2 2 1 2-4 3 3 4-10 6-6 12-4 3 1 3-5 2 2 1-2 2 1 4-3 8 1 5 5 5-4 4-2 2-4 5 5 2-1 1-4 5 2 1 3 4-2 2 1 3-1 4-6 6-2 0 4 1-2 4
+1-2 1 2 6-1 2 2 1 6-8 1 5-6 15 1 8 4 5 2 10-3 11-9 17 3 13 2 2 2-2 0 7 2-5 1 0 1 8 2 2-2 0 1 3 2 0-1-2 10 13 4 1 5-3 2 0 2 3 6 3 3 7 7 4 6 37 3 4 10
+4 9 11 12 30 3 0 4-7 5-19 1-16-3-22 2-15 5-13 6-7 4 0 3-5 2 1 3-1 10 10 0 10 3 6-1-2 7 2 2 5 6 1 2-2 3 3 2 16 2 1 7-4 16 9 2 7 2 1 2-2 1 5 5 2 1-1 8
+11 2 0 3-6 7-15 2 5 1-2 0 1-1-2 2-9 2 2 6-5-6 6 3 2 1-3 2 1 0-4 2 1-2-3 1-1 6 6 5-3 3 9-4-9-1 10 2 4 1-1 1 6 3-3-1-7 5 10 4-4-3 5 3-3 1 2 1-3-2 1 3-4
+0 7 3-5 4 2 5-5 8-21 4-37 2 0 6-32 2-2 0-9 5-6-2-10 1-12-3-4 1-7 3-3-3-8 6-6 0-4-3-3-6 5 2-1-1 3-4 1-9-6-6 5-4 9-1-2-3 4 0-2-2 2-5 0-5
+2-5-3-5-9-9-6-8-1-3 15-4-2-6 4-7-6 0-6-2-2-1 3-4-6-1 2-2-1 1 2-4 4 0-1 1-1-1-1 1-1 0-1-4 1-1 2-3 0-1-1 4-2 4 0 1-3 1 0 2-2-9 1-2-1-2 1 0-3 4 0 0-4-1
+1-1-4-3 2 1-5-3-2 3-1 0-5-4-1-2-4-2 2-4-3 3-3-1-1 0-4 3 3 0 4 1-2 1 1 4-2-3 1-2-5 4-4-3-1 1-3-3-4 3-5-10 2 2-10 6-7 7-2 2 3 3 0 2-1-3-2 1-1 3 1-1 2
+14 0 1-2-5-1 3-2 12-1-9-2-3-4 2-3 26 2 2-4 11-6 14-5 19 1 4-3 3 1-2 2 3 4 4 1 7-1 1 4 4 4 5-2 5 3 6 2 4-1 2 2 6 1 17-3 12 3 20-8
+7-9-6-13-5-1-5-5-8-1-2-3-5-1-18-14-9-1-6-6 0 2-4-1-5-5-9-2 6-2-3 0 0-1-1 0 2-1 4 1-1 2 7-2 3 1-1-5-1 3 0-3 4-2 1-4 3 0-1 3 2-4 6 0-8-4-1 0-4-4 13
+0-3-1 0-1 14-3 1-2-1 1 0-3-13 2 5-2-10 4-8-1-4 3-7 1-1 2-1-2-6 3-5-1-13 8 5-3-2-3-2 3-4 2 2 6 6 6 2 1 5-3 2 2 4-2 5 2-3 1 0 3-8 1-5-1-6 4-8 1-8 6-7-3
+3-1-1-7-14-5 9-5 8-2-2-1 0-3-2 2-3-1 0-2-10 2-9-3 4-1-5-1-2-2 10 2 4-3-4 1-4-1 0-5-3-4 2 5-1 4-5 0 2-2-2 0-1 2-8 1-3 7-9 5 1 1-2 1-1-3-1 4 2 0-1 1 1
+0 0 3-1 1 0 6-8 2 2-4-3 0 1 3-2 2 2-1-3 1 0 2 2-2-3 5-1 13-1 2-4-1-3 3 0 8-2 0-3 4 3 2 5 13 12 6-2 4-4 1-1-2 0 1-5-2-3 2-5 0-2 5-8 5-6 7 1-5 7-4
+0-2-9 1 0-4-11-3-3 3-4-2-4 4-5 0 2 3 0 2 2 0 4 5-5-4-3 0 0 2 3 3 0 3-6-6-1 2 5 4-5 0-1-5-4-3 0-5-4 3 0 8 9 16-3 2 2-2-4-3-1 2 2 4 1 0-3 3-3 0 6 2 0 3
+3-1 0 3 2 0 2 3 3 1 1 11 0 2-5-8-7 3 2 2 0 4 2 2 1-2 1 4-4 3 0-3-5-3 5 25-5-9-3 5 0 5-3-14-3 0 0 6-2-2-2-6 1-6-4-5-2-7 3-1 0-4 3 1 2-4 12 9 1-1-1-2 3
+0 1-2-5-1-2-4-1 2-2-3 0 2-4-1-5 2-2-4-1 4-2-1 0-3-4-6 0-3 4 2 1-2-4-1 0-2-1 4-5-9-1-4-2-1-1-7-7-7 2 2-1-6 0-4 2-1-1-11 2 0 0-4-5-2-3-6-3-2 1-1-2
+1-6-6-10-4 8 3-9-9-5-2-5 0 0-2-8-8 1-2 3 0-7-6 0-6-5-4-5 9-4-11 3-2-2-2-2 1-3-1 0 2-7 3 2-2-2 0-2 4 3 5-1 2-1 0 1 9 12 11 5 15 7 8 4 3 10 0 1 2-3 3 0
+3 22 14 5 9-2 7-3-3-2-6-5-1-2-2 2-1-5 1-4 12 7 7 0 7-1 3-1-1-4 2 0 8-6 10-3 0-1-2 0-4 3-5-1-4 3-1 1-3-6-23-4 1-3-4 0-2-2-5-4 2 1-3-2-2-2 1-4-8-7
+0-12-14-1-4-3-2-3 0 1-2-5-4 1-2-3-1 0-4-3-12-14-7-7 8-9 4-5 6 1 1-5 3-8-3-1-2-2 0 2-2-2-1-2 3-1-4 1 4-8-3-7 5-2 4 0 7 2 4-1 1 0 6-10 10-10 4-3 5 1
+1-2 2-9 20 1 7 5 8-7 8-4 12 2 2-6 1-3 5-4 13-2-2-4 3-2-1-13 0-2 5-5 2-2 7 0-1-2 4-4-5-3-10 2-6-2 3-4-8 0-3-1 3-5-1-3 4-7-2-3 2 2-15-2-15 3 1-1-3 0
+2-4 1-1-5 3-2 0-3 2-3-3 7-4 0 1-13 3-3 3-10-2-2 2-8 1-2 0-1-1 3 1-9-2-9 1 0-1-1 1-4-1 2 0-4 2-4-2 2 2-3-3-1 2-3-2 2 1-5-2 1-2-4 4-5 5-1 1 1-1-4 5-3 6
+5 11-3 12 4 8-2 6 3 2-2 4 3 4-1 4-4 2-15 2-2-1-1-1 2 1-14 5 10 1-2-3-7-4-3 1-2 1 2-1-3 0-6-6-3-3-4 1-3-2-2 0-2 4 1-7-1 2-3-5 0 1-2-2 0-1 2 0-3-2 0
+0-1-1 1-7-3-2 2 0-3-3 0 4-2-1-1-1 1 0-3 3 1-2-1 1-1-4 1 0-3 7-2 1 1 0-1 3 1 0-2 4-1 0 2 1-1 3 4 3-3 3 3 0-3 6 1-2-1 0-7-2-2-1-4 6 0 1 5 8 1 7-3-4-1
+1-2 14-7-1-6 2-3 16-6 8 1-1-1-4 0-3-2 4-1 4 2-3-2 2 0-3-3 2 0-1-2 5-4 2-8 3 0 5-4 11-2 5 2 1 0-3-1 1-3 8-1 3 3 0-2 3 1-1 2 2-7 6 1 5 4-9-6 1-1-2-1
+2-2-4 0 4-2-3-3 0-5-2 1 2-1-1-3-5-2 1-5 0 2 2-1-3-2 2-7 4 2 0-1 4-2 1 1-1 1 1-1 1 2-1-5 7-1-12 1-3 3 2 1-3-1 2-4 10-2 5-5 6-1-2 2 1 4-2 2-4 0 4 1 0
+3-5 1 5-1-1 3 1-2 7 2-3 3-1-1-1 2-1-1 0-1-1 1-1 4-3 0 1 0 0 2-4-1 3 2-4 1 2 0 0 3-3 3 4 1-4 1 6 1 0 2-2 1 3 0 0 2 2-1 4 1 4-1 0 3-4 2 8 1 2-3 4 0 0 1
+4-5 4 1-5 0 0 2 6-2 5 4 3 0 0 3 8 3 1-3-8 0 2-2-3 0 0-2 6 3 19-4 3-3 17-4 7 2-4-1 3 5 7 0 5-3 2-5 5 1 4-3 3-7 0 4-6 5 8 1 0-5-2-5 0-13 3-2 1-3 3-3
+10-2 0 2 6 2 1 3 4 2 9-4-1-6 3-6-2-1-3 2-5-1-2-4 4-1-5 0 1-1-1-1 2 0-2-1 0-2 7-1 0-1 8-1 1-1 8 0-1-1 29 3 2-2 0-3 4 2 1-2 4 0 4-2 13 1 1-1-20-4-3-2 4
+1-1-3-6 2-20 1 3-1-1-1-4 3-5-1 3 1-3 0 1 1-3-1-13 2-2 2-11 1 1-2-3 3-4 0 5-2-3 1 2-1-4-2 2-2-6 2 1-2-9-1 0-2-2 2-3-1-1-6 2 0 0-4 1 0-1 0 3-1-5-5
+1-3-3-4 4-4 3 0-3-2 5-1 1 1 4-1-2-2 2 0-1-1 2 1 2-3 2 1 7-3 0-1 2 0 11-8 9-1-2-1 3 0-3-2 2-4-8-1-1-1 1-2-3 1-14 0-1 1-5-2 0 2-5 0 2 0-2 1 2 1-7-2 5
+2-8 2 2 1-4-1 3 3-6 2 7 4-7 4-4 3-10 4-3-1 1 2-2-1-3 3-3-1 1 1-7 2 4 0-4 2-6-2 4 4-3 2-4 0 3 2-3 4 1 3-3-1 1 1-2 0 2 3-2 0 3 6-2 1 5 2 3-1 3 3 4
+1-3-1 5 4 0-1 3 2-3 2 3 0-8 4-3 0 7 1-4 0 1 2-4 1-1 2-3-4-1 4-2 1-12 1 8 2-6 0 4 2 0 2-2-1 2 4-3-1 2 3-3-2 3 2-2 1 2 2-2 2 1 3-2 0 1 3-7 8-3-1-9 0 1
+2-5 2 1 3-2 2-14 0 3-3-7-8 4 1-2-2 3-1-5-5-3-6-2 1 0-4-2 0 2-7-4 1 2-2-2-1-1 3 0-2-2 1-1-8 2-1 1 1-2-2-5 0-1-6 1-2-2 1 1 2-1 1-3-2 3 5-2 3-4 1-4-2 2
+1-4 2 2 0-4 1 1 1-10 7-2-2 0 2-9 1 1-1-6-1 3-1-4 0-7-4-2-2 1-3 1 2 2-1 3 1-1-1 5-1-6 1-1-2 6-2-5-1 5-2-3 0 1-1-4 3 3-1-4-1-1 2 2 0-3 1 0-1-1 1-3-3
+3-2-1 3 2-2 2 0 5-2-6 0 6-3-2-1 5-3-1 4 1-3 5-2-9 1-1 2-3 3 0-2-2 0 2-2-4 3-2-3 1-2 4 1 1-3-5 2-3-3 5 2-2-2 3-1-4 1-1-3 10 0 2 1 3-2 3 1-1 2 3 0-1-2
+6-2-3 0 2-2-3 1 1 2-8-1 2-2-3 4-12 0-2-2 7-1-7-1 8 0-6-1 3-1-5 0 0-1 4-2 5 1 0 1 9-2-16 0 2-1-3-2 4 2 1-1-1-1 3 1-1-1 2 0 0 2 1-2 4 1-5-2 4-1 2 3-1-3
+3-1 3 2-1 2 3 0-2 0 0-2 4 0-6-2-6 0 5-1-4-1 8 0 4 1 2 0-3-1 7-1-12 0 3-1-3-1 3-1 8 1 5 3-7-4 2-1 3 2 3 1-3-2 3 0-5-1 8-1-5-1 3-1-1-1 3 0 1 2 3-1-2-1
+3 0-3 0 5-2 3 2-2 1 5 1-3-1 9-1-1-1 1-1-2 1 8-3-4-1 4-1-2-1-7 3 5 0-2 1-9 3-2-2 3-1-5 1 2-1-2 0 6-2-3 0 2-1-2 1 1-2 6-3-1 0 3 0-1-1 3-1 3 2-1 1
+6-3-4-1 8-3-9 2 4-1-4 0 9-1 7-4-4 2-1-1 3 0-5 0 5-1-2-1 3 0-4-2 1-1 3 1-2-1 1-1 0-1 5 1-3-2 1-1-3 0 8-1 0 1 3-1-2 0 6-1-12 1 5-1-5 0 2-2-2 0 4 0-1 0
+4-1-5 0 2-1-2 0 4 0-4 0 8-1-4-2 10-1-3 0 5-1-2-1 10 2-2-1 4 0-7-1 1-1-8 1 7-2-3 0 4-1-3 1 6 0 2 2-1-2 4-1-7 0 2 0-3-1 2-1 5 0-4-1-7 2 4-1-4-1 11-1
+2-1-8 0 6-1 2-1 0 2 5 2-3-2 3 1-1-1 3 0-4-1 3 0-5-2 7 2-6-2 10-1 2 3-1-3 6 0-4 0 1-1-11 0 5-2 7 0-4-1 5 1-3-1 4-1-4 0 2-2 5-1-1 0 1-3 4 1 0 2 1-2 5
+1-6-2 4-1 5 3-2 0 3 1-5-3 3-1-3 0 9-2-3 4 2-2 4 0-3-1 4-3 3 1-1 3-4 3 5-3 4 1-4-3 7-2-2 1 3 1 1-2 9 2-2-2 2 0-3-1 3 0-10-1 4-1 4 1-1-1 5 0 0 1 3
+1-2-1 0-1 7 1-8 1 8-1 1 2 5 0-4-1 5-2-1-1 9-1-2-1 2-1 5 1-6-2 6-1-2-1 5 0-1 1 4 1 1-2 2 1-1 0 5 0-9 4 2 0-4 4 3 0 18-9-1 2-4 1 4 0-2 3 7-1-1-1 3
+0-2-2 7 0-6-2 5 0 1-2 11 2-4 2-6 0 5 0-6 2 8-1-6 2 6 0-4 4 10-8 7 1-1 1 10 0 3 1-4 0 13 2-11 3-20-1 14 2-4 1 4 0-3 2 9 0 0-2 3 1-1 1 1-1 12 1-1 1 6-1
+0-2 4 1-2-2 16 3-4 1-9-2-3 1 7 2-4 1 12-1-3 2 9-1-4 1 4 1-7 2 10-3 30 1 25 5 11 4 23 3-2-1 12 4 9 1 0 2 2 0-1 2 5 0 0 2-14 6-31 4-44-3-11-2-4 0-2-1 2
+0-5 0 0-1-2 1-6-2 1 1-11-3 2 0-14-1 9 2-2 1 12 2-5 1 8 0-8 1 11 1-6 1 11 0 10 4 2 2-4-1 1 2-1 2-6 1 7 3-1 1 3 1-2 1 3 0-4 2 9 3 6 0 7 3 17 2 9-2-2-2
+2-1-5-1-9 0-10-6 6 0 0-2 23 4-5 0 0 1 6-1 17 2 6 0-2 0 1-1 11 1-2-2 2 0-13-6 0-2 16-5 15-2 9-3 9 0-2 1 14 0 7 2-7 1 4 1-3-1 9-1 6 3-1-4 9-4-4-1
+3-2-4-1 1 0-11-2 7-4-2-1 1-2 3 0-2-1 5 0-4 0 0-3-17-4 45 2 20 4-1 0 6 3-30 1-1 1-8 2 14 3 5 3 17 0-5 1 28-1 4-2-2-1 7-3-3-2 33 0-9-1 1-1-5-1 14 1
+51-6 55-2-7 1 14 0-10 1 12 1 15-2-11-1 7-1-17 1 103-4 38 0-72 1 29 1-21 2 14 2-45 1 89 0 32 1 10 0-8-1 45-2 163-2 649 1 107-3 24 1-16 0 73-2 1 0-23 1
+34 1-23 2 4 1-2 1 35 1 15-2-10-1 56-3-2 0 1-1-2-1-13 0-2-2-19-3 35-3 105 3 23 3-4 0-1 2 7-2 46 4-1 1 22 4 3 2 7-1-1-1 10-5-3 0 5-1-14 0-9-3
+2-3-23-1-3 1 2 1-4-1 0-2 2-2 10-1-5-1 3-2-1-1 3-3-14 0-2-1 6-2-5 0 6-2 29-4 14-10-1 0 9-3 58 3-2 0 2 4-8 4 0 2-9 2 14 3 3 3-3 3 2 2-6 1 3 1-2 1 3 2-3
+2 3 3-3 0 3 1-3 2 3 2 16 4-9 3 2 3-2 1 1 1-9 1-3 2 0 1-6 1 3 1-5 0 1 0-4 2-8 0 4 1 1 2-15 2-7-2 8-1-33 0 8 3 47 3 5-1 1-2-2 0 25-5 1-3 12-5
+2-2-2-2-6-3 2-3 31-3 2 2 9 3-2 2 2 1-2 2 2 1-4 1 9 3 19 0-22-2 1-4 9-2-6-2-2-4-22-3-19 1-16-1 3-2-6-4 3-3 0-1 8-3 1-2-12-6-8-2 7-2 1-1 23-4 0-4-4-2
+11 0-3 1 6 1-3 1 3 2-7 3 0 2 4 2-4 2 24 2 0 1 9-1 12 3 9-1-9 1 1-2-8-2 1-1-7 1-17-3-4-3 13-2 9 2 9-1-11-1 10-3 15 0 21 3-3 0 15 4 19-1-3 4-10 1 1 2-1
+1 2 2-4 2 3 4-2-4 4 0 1-3 4-1 3 2-1 4-5 2 7 0-3-1 10-2-5-6-3 0 6-6-3-2-15-2 2-1-19-3-3-2 3-3-8-2 5-1-4 0 5-2-2 0 1-1 79-3-15 4 1 2 11 3-11-5 15-1
+6-3-4 1-4-2 5 0-17-4 16 0-9-1 3-1-12 0 4-2 10 2-2-1 7-2-2-1 7 0-11-1 12 0 15-4 54-4-14 0 4-1-1 0 33 0-7 2 11-1-2 1 25-4-1 0 10 2-3 2 5-1-1-1-10-4 34
+1-14-2 4-2-4-1 12-5 20-3 18 1 4 2-21 3 17-1-5 2 20 1-10 4 14-1 1-2 29 0 11 3-4 1 4-1 5 1-3 1 4 1-3 1 7-1-4-1 3 0 3 2 0 2 3 0-4 3 2-1-12-2 5 1-1 2 5-1
+4 2-18 7-21 4 4 0-18 7-9 0-4 2-7 1-2 3-7 2 9-2 10 1-8-2 20-1-1-1 12-1-3-2 5 1 12-2-13-1 4-2 9 1 5-2-3 1 11 3 6-1-1-2 5 4-3 1 4 1 0 3-4 2 1 1 8 2-8-2
+3-2 0-3 5-1-6-1 18-2 33 2-5 0-1 2 12 3 27 2-4-2 9 0 1-2 3 0-4-2 1-1-1-1 1-1 5 1-1-2 11 1 1 1 4 1-1 1 7-2 0 1-2 1 3 0 1 2 0-2 4-2 8 1 0 1 4 0-1 1 6
+1-2 1 6 1-11 2 10 1-12 0 11 2 3 2-3 1 2 0-4 1-11-4 11 7 2 0-1-2 4 3-6 0 3 1 4 4 0 1 8 2 1-1 4 2 6-4 3 0-2-1 6-7 6 1-6 1 4 2 12 2 1 1 1-2 7-1 10 1 8
+2-2 1 5 0-3-1 5 0-4-1 2-2 16 1-2-2 0-2-4-1 7-2-9-1 4-2 9-1-1-3 17 5-5-1-2 2 1 1 7-1-3 4 1-3-2-1 0 3-2 0 0 3 3-1 3-6 7 2 1 3-1 1-1-1-1 2 3 0 0 2 2 0-2
+3 2-2-1 1 3 0 2 3-2 0 3 2 8-3 6 0 3 2 2 6-1 5 3 2 1 6-1 5 2-10 2-2 4-1 2 2 5 1 2-3 1 6 3 1 0 3 3 1 1-3-2-6 0-6 6 2 1 2 0-2 6 2 1-1 6 5 3 4 0 41-4
+5-3-5-2 0 2 0 0 3-3-2-3 3 4-3 0 4 3-2 5 23-2 4-4-3 0-4 0 4-10 12-2 6-3 5-1 6-3-8-5 2-2 7 1-8-4 5 0 3-1-3-1 3-1-3-4 23 1 4 1-3 1 3-1 11 1 7-1 2-1-3
+1-3-3 11 1 10-1 3-2 0-2 4 0 13-1-2-2 5-1-2-1 14-4 14-3-55 2-16 2-9 0-5 1 0 1-3 2 1 9-28 4-5 2-17 2 1 1-1-3-2-3 1-1 11-1-2-6 13 1-6-2 2 2-12-2 4-2-3-4
+1-2 3 0 4-6 14 0 5 2 0 1 3-2 0-1 2-2-2-1 3-2-1-3 2 0-3 3-1-2-5-2 2-4-3-1 6-2-2-2 2-3-3-1 4 0-3-8 0-6 11-2 7-15 10 0 2-1-1-3 3 1 2-26 19 1 2 4 1 9-1 0
+11 3-1 1-2-2-2 6-2-2 3-2 0 5 2-6 4 1 1 7-2 4-4-3 6 2 0 2-6 0-4 5 2 4-2 5 5 3 8-1 4-1-2 3 12-3 11 0 23-2 7 1 0-2 8-6 7-7 13-5 12-15 25-3 2-6 13-10
+10-7 4-1-3-2 1 0-2-2 1-2-2 0 2 0-7-4 3 1-4-2 0-5 13-1-2-2 1-1-2 1 3-1 4-3-1-4 7-2 7 1 2-1 10-4 2-1 4-4 3 0 2-3 3-2 0-5 5 1 9-1-3-1 5 3 1 6 8 8 29 1
+29 1-2-4 24-1 1 0-2-2 1-1-3 0 4-1-2-1 2 0 5-1-3-1 2-1-1 0-4-1 3-2-1-1 3 0-2 1 6-1 3-1-7-1 11-2-2 2-4-1-2-3 9-1-4-2 8 0-8-2 1 0-6 0 4 0-3 3 3-3-4
+3-1-1-2 0 3-2-1 1-4-1 1-1-5 1-1 1 4-1-6 1-7 2 0-2-3 3-6-2 0 0-2 3-2-2 2-2-3 1-8-1 1 0-7-1 3-2-3 2-5 0 4 0-5 1 4 1-3 0 2-1-4 2 3 0-2 1 6 2-6-1 2 0-4-1
+1 1-2-2 0 0-2 2 0-3-4 0-7 2 3-1-4-1 1-2-2-2 3-1-4 0 2-3-4 1 2-4 5 2-5-2 2 0-2-1 1-2-1 3-3-6-1 3-2-1-3 2-6 3-1 2 2-2-3-1 1-2-2 3-15-3 1-3-4-1
+3-1-4-2-2 2-2-1-1-2 5-4 0-1-2-2 4 0-2-1 0 0 3-2 0-7 6-3 8-2-2 0 3-5 3 0-4 5-3-1-3 3-3-3 1-1-3-2 0 3-2-1-4 4-3 3-9-4-6 1-3-2 3-4-2-7 13-8 6-3 6 0 3-3
+5 0-2-5 4-2-3-2 0-3 7 1 9 3 4 8 1 3 8-2 0 0 9 2 3 5 0 1-4 4-5-1-2 4-3 4 2 0 3 2-1 2 4 1-1 3 1 1-3 0 3 5 1-3 8 2 0-1 3-1 1-2-4-1 3-1-3-3 6 0-2-5 5-2 0
+1 3 0 2-1-2-1 7-3 3 0-6-1 3-1-1 2 5-4 6 0 3-2 1-4 14 0 7 1-1 3 6 5 6 6 38-1 10 5 10 0 8 4 7 1 10-6-8-1 4-1-1-3-9-5 5-3-13-2-2 0 6 1-2 3 10 2 2 2-4 3
+1-1 6 4 5 5 16 3 15-1 3-3 2-5 11-2 13-1-5-2 0-3 10 1-4 1 1 1-6 1 0 1 13 1 3-1-4 1-5 1 3 3-9 4 20 2 4 2-1-4 20-1 3-1-2 0 10 2-10 1 4 1-10 0 29-1 2
+0-14-1 12 0-8-1 8 0-8-2 14 2-1 0 7 1-2 0 10-1-4 0 3-1-2 2 10-2 10-3-12 1 14 2-2 1 38 0 3-1-8-1 20-2-25-2 44-3-7 0-8 3 28-2 24 0-7 0 50-2 71-2-40 0 13
+0-7 0 21 0-10 2 31-1 16-1-12-1 104-1-7 1 198-2 106 1-241 0 8-1-6 0 126 0-163-1 86-1-63 0 98-1-84 0 162 0 40 1-43 1 153-1-55 0 97 1-53 1 35 0-6-2 42-2
+86-3-43 2 52 2-26 1 12-1 63 0-4-1 4 0-1 1 49-2-37-2 27 2 22-1 8-1-4 0 11-1-20-1 23 0 8 1-5 0 17-2-1-1 5 0-11 0 8-1-1 2 11-2 21-1-16-2 14-1-13-1
+20-1-3 0 3-1-2 1 7 1-2 1 8-3 27-1-10-1 20-1-13 0 10-1 2-1-2 0 11 0-5-1 8-1-6-1 3 0-3-1 17-3-3 3 11-1-4 0 6-2-4 0 15-2-2-1 8-1-5-2 8-1-8-1 4-2-4 1 4
+1-1 0 9-2-1 0-5 0 2-1-2 0-5-3 10-1-3 1 10-2-3 1-10-3 5 0 12-1-7-2 3 1 1-1 5 1-4 0 10-2-5-1 0 1-7-1 0-1 4-3-28 1-4 2 0-1-2-2 5-1-2 1 9-3 1 3 6 1 24-1
+3-3-18 2 17-2 7-1-8-2 14-1-4-2 8-2-12 0 13-1 1 0-5-2 2-1-5 1 6-1 3-1-3-1-1 1 7-2 3 0-2-1 2-1-3-1 6-1-3-1 2 0-3-1 5-2 1-1 5 1-7-1 8-2 1-1-9 1 10-2 5
+0-2 0 8 1 0 0 6 2 6-2 7-3-2-1 2 0-5 1 2 0-3-2-2 1-7-2-5 2-22-1 1 0-4 0 4-2-11 0 10-3 2 0-2-1 4-1-9-1 1-1-8-1 8-1-8 0 3 0-8-1 15-2-7-1 9 0-5-2 3 0
+4-1-3-3 8-1-2 1 2-2-1 0 11-2 3-1-1 1-3-1 2 0-1-1 2-1-1 0 4 0-5-2 0 2 11-1-1-1 3 0-1-1 14-1 0-5 9-3 28 5 17 2 5 1-1 1 10-2-2 8 17 0 5 1-1 4 7-2-2 3 8
+2-1 2 3 0 4 1-3 0 4 4 14 1-3 6 53 0 2-1-4-2 3 2 4-2-1 1 10-1-5 1 7-1 3-1-1 0 5-17 16-3-2 0-4 0 4-2-3-2 3 2 0 0 3-3 0 4 2-2 3-3-5 3 7-5-6 4 8 0 2-1
+1-6-7 4 10-7 3-4 8-4 0 3-1-2-2 1-14 2-3 0 1 0-3-3-3-2 1 0-4-7-5 0 3-2 1-2-2 3-5-2-4-1 4-3 0-1-9 1 0-1-3-1 1 1-3-2-2 1 5-3-11-1 3-2-3 0-3-1-1 0 2-2-4
+0 1-3-4-3 2-6-1 2-15-4 0 0-2-1 2-3 0-3 3 2 5-1 15-8 31-1 0 1 17 1 1 5-1 1 10 2 4 0-2 4 19-1-1 0-4-2 0 0-3-1 2 3 7 1-1 5 5 3 0 0-1 2 1 3 6 5 4 8 11 3
+8 0 25 5 8 3 12-2 0 1-2-2-1 0 2-3 0-1 3-2-4-20-17 0-5-6-8 1-2-3-4 1-5-3-6 0-13-2-7-5-5 0-7-3 0-1-4-2-1 0-3-3-2-1-5-2 1 0 2-2-1 1-15 4-18-2 6-1-12 3-3
+0-12 1-1-1-3-1 3 0-3-1 0 2-2-1-4-1-1 1-1 0-7-5-25 0 10-3-22 1 1-2-4-1-20-1-5 2-11-4 2-2-10 1-4-2 1-2-9 0 10-2 10-2 2-2-1-1-6 0 10-1 1-1-2 0 3-3 3
+0-2-1 6-3 4-1 0 1-9-2 8-1-8-1 8-2 0 2-10-3 9-1-2 2-5-3 5 2-13-1 6 0-2-3 8-1-1 4-34-5-30 1 0-2-3 0-14-1 6-1-1 1 9-5-13 1-3 2 6 2-4-3-7 1-4 0 2 0-2-2 1
+2-6-2 1-2-6-1 2 0-2 0 1-2-1 0 8-2-9 2-3-2 2 1-13-2 14 0-12-1 2-1-8 1 14-5-26 0 10-3-14-2-39 1-10-1 8-4-30-2 10-1-2 1 5-2 4-1-7 0 5-2-5-2-18 0-26-1 3
+0-6 0 2-1-1 1 11-4-4 4 12 0 8 0-1-1 3 1 7-2 7 3 18-2 12-1-9-2 19-1-1 0-4-1 3 2-13-2 8 0-7-1 8 1-22-3 18 1 7-2 2 0-3-1 8 0-25-1 14 0-13-1 24-1-10-1
+13-2-20 0 9-2-2 2 14-2-2 0-4-2 8 0-26-2 27 0-16-1 13-1-4 0 4-1-7 0 9-1-24-2-3-1-8 3 14-4 14-7 7-3 8-1 19 2 3-3 7-1 6 1-1-3 4-1 6-3-5 2 6-10 9 1-7-2
+0-2 3-2 9 2-5 2-1-1 3 3-3-10 15-8 22-8 10-3 8-10 11-2 4 1 2 0-2 0 8-7 6-5-2-1 1-4 12-1-5-1 7-2-4-5 4-3 12 2 11-2 7 1-1 2 15-2-5-1 2 4 5-2 14-6 14 1
+6-2 1 2 0 0 17-3-1-4 2 0 3-5 9 2 3 3-1 2 3-6-2-8 3-3 3-2 8-8 4-7-5-6-7 2-2-3 1-3-16 1 7 2 0-4-9 0-2-1 0-6-19-6-9 1-1-3-1-5-14 1-1-1 0-2-9 0-5-4-11 1
+0-3-6 2 1-5-6 2-1-2 0-3-4-1-6-1-1 3 1-3-2 1-2-2 1 2-3-2 1-7-20 1-2-4-21 2-1-5-17 2 2 1-2-3-2 0-5 2 2-3-5 1-4 1 2-1-4 2-3-1 0 0-4-3 7 0-11 3 0 1
+2-4-4-1-3 2-2-2-1 0 1-1-9 5-28-1-4-1 1-1-10-1 2 0-3-2 2 2-3-3-7 3-2 0-1-2 2 4-8 4-5-3 3-6 1 0-7 3-6-3 3-1-2 2-9 2 1 3-5-3 2-2-2-2 2-1-6-1 5-2-2-1 1 0
+1 1-1 1 8-2 5-1-2-1 3 2 1 0 3-2-2 1 2-2-1 0 3 3 0 2 6-3 16-19 16-4 0-12-15-13-26-1 0-7-18 2-8 0 4 3-1 0 6 5-3 1-4 2 4 2-6 1 3 3-5 4-1 6-25-1-2-1 9-2
+0-1-3-2 3 0-2 0 3-5 3-3 5-9-5-11-15 0-5-2-1 1-2-1-6-1 1-1-2 1-4-1-2 0 3 0-7 1 0 0-2 7-13-4 2-6 15-4-1 3-5-1 0-1-5 0 2 0-10 0 13-2-2 1-6-2-7 0
+10-3-9-1 7-2-2 0 3-2-1 0-8 0 5-2-3 0 2-1-1 1-3-1 1-1-4 2-6 0 1-4-2-1-17 1-1-1-2-2-17 1 0-2-2 2-13-2 0 0-4-1 0 0 3-3-6 0 3-2-4-5 1 2-35-4-22 0-20-1
+1-3-17-4 5-2 17 3-2 1-8 1-1 2 10 1-2 1 13-3-9-3-1-2 4-6 4-5 9-5-5-1 2 0-3-3 3-1-2-2 11-6-4-2 1-2-1-2 9 1 8-2 2-1-1 1-6-2-5-1-1-2 5-2-6-7-6 0-15-1
+1-1-1-2 5 1 2 1-2 1 9-4 1-5-6-5 2-3 10 1 11-10-8-4 5-8-5-9 0 0 5-2 1-2 6 1 7-4-1 2-3-2-9-4-1-3 6 1 6-7 1-1 7-4 2-1-2 2-17-1 2-2-3-4 0-1-6 0 6-2-1-1 2
+2 2-4 12-9-6-1-5-5-5-17-8-1-16-4-6-4 4-2 6 4 11-5-5-2 0-2-6-4 1 1 6-5-2-2-4-7 2-2 3-6-8-9 1-4-2-5-8-16 5-5 4-1-2-4 1-3-3-5-13-6-2-2-5-6 0-14-4-9
+1-2-2 1-2-6 1-3 4-2-1-3 3-1-1-4 3-4 1-12-5-9-18-4-2-18 11 2-10-4-8-5-1-11 3-6-3-9 1-11-3 2-1-25-3-3-12-8-23-7-9-4 0-6-22 0-9 7-9 2-6-3-10-14-23
+1-10-1-2-3-30-9-25-1-18 4-89 0-42-16-195-4-11-13-24 1-8-12-14 4 0 10-6-3-3 0-5 3-7-12 5-3 0-10-11-6 3-2-1-1-7-4 1-3-2 0-3 14-12
+0-2-10-2-8-5-6-7-2-7-10 5-11 0-7-2-7-6-4-1-57 0-14-2-5 2-17-4-105-4-50-5-79-1-23 2-29 7-49 3-11 6-2 5-9 3-32 17-16 15-28 7-12 0-8 6-9 0-9-3-4 3-12
+19-10 27 5-7 1 13-3 36-9 33-7 13-7 6-7-2-12-19-7-4-5 12-4 42-6 6-7 17-20 119-15 59-4-9-9 5-4-5-5-60-4-7-8 3-3-14-5-84-2-20-2-3-3 7-6
+4-1-2-8-21-1-15-3 3-4 25-6 14-2 1-4-14-2 11-15-117-2-63-2-8-22-42-5-28-4-6-6-23-6-12-1-9 1-4 3 0 0-7-3-8-5-22-3-6-10-8-8-20-5 0-2-2-5 3-6-3
+0-4-3-2-3-9-1 4-5-25 1-11-7-29-1-17-3-7-4-1-2-8 0-4 3 3 1-8-3-6-5 2-2-2 2-10-2-11-8-11-8-17-2-13-5 0-11 9-2-7-7 0 0-6-2 3-7-8 4-2 4 3 2-5-2-2-1
+1-2-2-4 1 2 3-2 1-2 3 2 10-1 7-7-2 0 4-3 1-1 2-10-6-4 2-1-5 2 15 5 16-6-2-6 13 3-1 0 4 4-5 3 3 1 23 4 20 2 1-1 9 1-1 3 14-1 10 2-3 3 39 4 5-2 6 4
+18-1 14-1-15-1 16 1-3 1 12 1-4 0 13-1-2 0 2 1 1 1-5 0 11 2-9 2 15 0-4 2 3 2-3 3 13 0 8-1-6 0 5-2-1-1 3 0-3-1 3 2 10 1-7 0 21 1-6 2 45 1-10 1 3 0-2-1
+16 1 8 1-10 0 7 1-1 1 4-1-13 1-4 1 5 1-6 0 28 3 57 6 51 2 3 7 156 0 25-3-48-2-10 0-42 1 220 5 54 0 86-1 10 0-6-1 40-3-47-2 19 1 38 0-10 3 15 0 23 5
+42-4-17 0 6 7 36 1-7 3 10 3 45 3 7 4 24 3-6-4-39 0-39 2-5 1 9 0-16-2-4 2-8 2 19 3-18-2 3-1-8 1-23 1 7 1-42 1 3 1-21 4-9 1-15 1 2 2-8 3 16 2 38 5 1 2
+11 0 30 0-4-1 4 2 5-2 5 0-5-2 4 2 9-2 2-1 14 2 28 3 4 1 16-2 19-3 9-2 16-4 9 0-6-2 0 0-1-3 2 4 2 0 8 3-10 4 4-6 12-2 10 5-2 6 5 1-9 1 11 2-3 1 4 2-5
+2 20 5 2 1-2 5 2 7-1 10-5 6-6 1-4 4 4 13 1 3-2 3 3 3-1 2 1 0-3 1-1 5 5 11-1 8 5 5 0 3-2 11 0 18-5 4-4 11-5 5 1 9-9 0-3 1-1-1-1 5 1-3-3 6
+2-1-2-6-1-7-4 3-2 1 2 2-3 4 6 3 0-2-1 3 0 6-7-2-2 5-4-3-7 6-5 5 1 2-2-1-1 22-12 9-4 0-2 4 0 24-22 0-3 3-2 2 0 3 4-2 4 4-1 0-2-4-8 5-4 4-1 0-4 3 0 9-7
+3 2 1-3 1 1 6-8-2-1 10-14 3-1-4 6 1 2 15-1 6-9 6-4 11-4 8-6 19-5 9-4 17-11 8-4-7 8 5 1 4-11 17-9 9-8 1-4-12 6 18-18 15-30 31-29 13-15 5-3 10-3 0 7 7
+5-5 7 5 0 6-3 17 0 8-4 9 2 9 4 2 5 6-3 22 1 23-6 10-1 35 3 2-3-11-6-36-1-31 9-9-2 0-3 6-16 0-6 25 8 11 2 5-6-14-7-22-5 4-3 15-3 10-6 5-5-1-10 3-7 6 0
+12 13 20-6 7 3-5 5 5 4 9-3 17 6 22 3 23 0-7-9 19-3 8 11-1 4-35 0-16 3-44 13 1 3-8 3 32 11 13 2 28-5 10 5-17 10-8 1-6-7-21 0 5 6-5 3 39 10 6
+6-20-1-18-4-14 2-11-1-7-4-1-5-25 4-1-3 2-3 11-3-21-1-22 4-12 6 6 4-5 3-1 4 6 7 14-9 10 0 6 1 1 4-7 6 18 2 85 0-8 4-14 3-66 9 3 4 24-3 14 3 0 4-22 3
+21 8 30 2-10 2-4 3-30-3-13 1-10 2 15 5-6 4-27 9 0 6-17 3-24 7-11 2 0-4-21 9-5 6 9 7 48 4 7 2 20 10-6 12 4 5-8 3 21 6 1 2-7 7-9 5-3 17 40 16 71 12 11
+5 89 17 45 6 48 9 14 6 85 18 83 10 19 0 11 4 26 1 17 5 22-1 6 4 5 2 3 0 4 7 7 4 11 15 9 5 4 7 14 10-1 1 7-1 7 4-1-2 3 0 2 4-2 11-6 4-2 7-9 6-9 12-11
+3-21 10-4 5-10 5 2 1 3-1-10 5-6 7-6 2-22-2 1-2 2 2 0-2 3-4-5 0-11 1-3 2 1 1-12 2 1 3-16 4 2 2-4 4-15 8 4 2-2 3 9 4-3 4 7 3-1 2 5 1-5 2-118 2-149 8-13
+2 4 1-62 7 11 1-186 5 1 0-193 0-142 3-32 7-1 1 9 1 2 2-8 2 2 1-25 5-30 2-21-2-41 0-8 3-60 6-22 4-11 4-6 6 1 2 2 1 0 5-35 8-29 3-12 4-18 2-14 5-3 3-8
+6-13 1-5-2-15 8-16 4-23 2-5 5-6 2-2 3 0-1-3 0 0 2-5-2-4 3-9 1-7-3-2 2 0-3-4-8 1-8-6-15 1 1-3-13-5-3 2-2 2 3-2-10 3-8-3-14-6-11 0
+4-1-10-9-9-5-10-1-6-4-6 0-10-2-1-2-11-3-3-1-5-1 1-2-6-7-10-3-1 0 2-3-3-9-25-1-7 1-4-1-12-2-12 1 2 2-17-1 1-2-21 0 4-2-9 2 5-1-3-2-5-3-30 0
+3-2-17-8-22 0-4-1 4-3-10 0 3-2-2-5-47 1-2 0-29-5-65-3-22 0-51-3-23-7-494 0 3-3-126-8-142-2-7-3 6 0-6-1 6-1-8-1 12-1-8 0 1 5-120-3 16-6
+152-14-96-1-34-6-33 0 2-2-32-3 23 3 14 1 27 12 97 1 45-1-6 0 6 4 83 2 131-1 161 3 218 3 137 5 100 6 94 5 28 0-2 4 16-4-5 0 29 2 27 3 12 5 5 3 12 7 12
+0 16 6 22-1 1-2-7 2 52 3 20 1 4 3 0 6 7 0 5 3-2-2 3 3-1 3 4 7 25 4 24 2 3 1 5 2 1 2 8 1 1 1-2-1-5 1-2 3 3 0 2 2 5 2 2 4-2 2 2 2 4 6 1 9 14 5 1 2 4 4
+1 1 7 3 0 4 7 3 1 2-2 5 7 2 8-12 5-2 3-2 0 0 1 11-2 6 4 0 2 7 8 10 6 12 0 17-8 14 3 22-8 18 1 10-3 13 1 17-3 15-1 12-3 4-4 8-1 17 2-7 9 0 2 3 1-2 3 1
+6-5 3 8 0-2-2 9 1-2 2-5-1-11 1-4 12 1 3-13 8-12 11-8 3 0 3-17 14-5 6-1 3-28 24-44 26-22 8-24 12-32 23-1-1-1 4-8 8-7 2 0-1-1 2-2-2 2 5-2-1-3 3-7 2-2
+7-2 0-2 4-1-1 1 2-2 4-3 0 2 0-2 4-6 3 0 5-6 11 2 4 10 7-3 3-2 6 2-1 1 1-2 5 1 4 3 3-3 0 5 3-2 2 4 5-2 2 12 3 0 2 4 2-3 1 2 0-4 6 2 0-1 3 2 2-1 5 1
+1-1 1 3 3-4 2 3 0-1 6 2 5-2 1 3 1-2 4 4-2-1 1 1 3-3 1 2 1-4 1 2 1-1 3-9 5 1 0-2 3-3 0 1 2-12 5-14 3-2-1 1 1-14 5-3 3-2-2 2 2-8 7-3-1 1 2-2-1-18
+11-4-2 3 2-2 7 7 4-2 1 4 5 0 8 2 1 0-4 1 2 1-1-1 5 1 2-3 7 0 3 2-2 0 3-6 5-25 7-10 6 5 3 1-2-1 9-6 14-13 8-17 18-36 20-7 2-8 0-2 1 1 2-9-1-1 2-26-1-8
+3-14 1-6 3-7-2 0-1-2-2-4 1 0-3-3 0z
+M3360 2638l-13-5-5 2-15-3-21-7-4 3-5-1-5-3-9-1 1-5-13-2 2-1 1 1 1-3 2 0 2-7 7 3 3-3 6 4 6 0 3 6 15 1 2 1 2-5 4-1 1 3 3-1 6 4 4-1 0 4 2 0 0 3 3 3 9-2
+3 2 0 8z
+M3613 2659l-5-6-2 0-5-22-4-7-1 3-2-4 0 9-3 1-1-1 3 3 1 6-2 3-2-2-3 1-2-7-3-5 1-3-1 3-5 1-2-3-2 4 1-8-3-4 4-1-3 0-2-2 3-1 2 1-4-3 1 0-5-9 1-1-2 0
+2-1-2 0 0-3-7-6-4 0-7-5-7 0-4-4 0-2 2 0-3 1-2-2 0 2-2-4-1 2-3-5 0-3 3-1-1-2-3 5-1 6-1 2-3 0-1-9-1 1-3-5-3 0 0-2 3-1 3 1 5-4 1 3 0-2 2 2 1-3 2-1 0-2-2
+1 2-2-3 2-11 0-3-4 0-5-2 1-4-3-1 2-2-1 3-4 0-3 5-2 5-4 4 1 4 3 5 0 3 8-2 4 1 8 2 6 0-4 2 0 0 5 1 0 0 2 3 3 3 0 7-13 7-2 0-4 6-4 16 11 6 1 11 16 3 12
+0 7 5 6 1 8-2 1 0 8 3 6 1 11 2 0 1 11 3 2z
+M258 2538l3 2 1-2 1 2-2 15 0-2 0 4-1-2 0 4-2-4 0 4z
+M3405 2603l-2-3 3-16-2-6-5 1-1-9 3-4 2-7 0-7 3-8 2 3-1-9-1-1 2 0-1-4 4-9 3 3 3-8 5 1 1 3 8 1 3 2 3-2 7 2 6-5-1-2 4-5 2 4-8 13-6 2-3-1-2-2-11 1-2-1-4
+1-6-1-3 4 0 10 3 4 2 6 4 0 4-8 1 2 4 0 1-2 6 0-2-2 3-1 4 3-2 3-2-2-2 1-4 7-4 2-2 3-4-1 11 15-2 6 4 3 0 3 1-1 1 4-2-1 0 2-1-1-4 1-1 4-4-1 0-8-6-6
+2-9-3-2-5 4 2 4 0 16-2 6 2 5-1-1z
+M3170 2463l4 0 9 5 6 0 2 1 3-1 4 5 1 5 3 1-1 4 1 0 17 16 1 4 0-1 1 2 1-2 2 6 5 5-1-4 2-2 4 8 3 1 4 3 3 7 5 2 1 3-5 3-1-1 1 1 8-4 4 3 0 4-5 3 2-1-1 2
+2 1-2 0 0 3 5 5 5-1 1 11 1-1 0 2 3 1-3 4 1 1-1 3 3-6 7 2 2 6 2 1-2 8 1 1-1 5 1 8-2 11-4-5-1 4-6-3 1 4-1 1-7-10-15-13-1-4-6-5-7-10-1-5-11-23-6-4-5-16
+1-3-10-6-2-8-2-1-5-10-5-1-9-12-4-9z
+M3383 2443l1 5 4 3 0 7-2 1 5-2 1 2-2 1 1 2 3-2 2 2 0 2 1-1 2 3 3-1 0 1-1 4-4 2-3-1-2 2 4 5 0 2-5 2-3-3-1 4-2 0 4 7-3-2 0 2-4 0 4 2-2 3 3 2 0 2 1 1-1
+1 5 6-3 4 11 13-2 2-4 0-4-3 1 3-2 1-3 8 0 8 2-1-2 3 1 1-2 2-1-2-3 6-1 0-1-3 1 4-5 5 2 0 0 2-2 3 3 0-1 4-2 0 0 6-1-2 1 3-3 6-12 7-1-10 0 2-2-2 1-2-2
+2-1-2 0 2-4 1 0-3-3 0 0 1-3-4 0 3-3 3-4-1-3 2-2-9-1 3-2-1-4 2-2-1 2-2-3 3-1-3-2 2-1-5 1-1-4-8 1-7-2-5-1 2-4-2 0-2 2 0-3-2-1-4 2 0-1-3 1 0-3-3 0-11
+3-3-3 2 4-9 3-2 2 5 4 0 0-1 4 3-1 1 1-1 6 2-4-2 1-2 2 1-2-2 3-5-2 0 0-3 3 1 0-5 14-6 9-15 0-4 3 0 7-6 0 3 1-2 2 1 2-5-2-2 2-3 0 1 2 0 8-21 1 6z
+M3457 2400l5 6 1 3 1 0 1 7-2 3 3 2-1 9 2 3 0 6-2 7-1-1 0 8-3-15-2 1-2 9 2 9-2 6-2-3 0-4-2 3-7-5-2-8 3-9-5-6-2 0-1 7-2-2 0-4-1 4-1-1-1 1 0-4-1 0-5
+13-2-4 3-12 6-3 1-5 2-1 1-2 4 4 0 4-1 3 5-4 1-6 2 3 1-1 1-8 2 3 1-4 3 1z
+M3416 2227l1 2 2-2 5 8 0-1 3 2 1-6 2 3-2 16 3 16-2 18-2 5 1-5-5 7 0 6-2 6 3 12 0 11 5 5-1-5 1-1 0 3 1-5 2 1 1-1 3 5 1 7 1-2 1-5 0 3 3 0 2 4-3 0-1 2 3
+7-1 3 1-2 2 3 1-1-1 9-2-5 2-2-3 2-4-3-1-8-5-10-2 1 3 10-1 4-2-7-6-8-4 7-2-1 0-2-1 1 0-4-2 0 0 3-1-8 4-6-1-3-3-5-1 9-2-8-1 2-3-30 1-4 0 3 4 5 0-37
+2-20z
+M1470 552l-59-7-3-2-2-3-7-3 0-2-15-2-30 1-12 3-9 4 8 0-6 5 5 5-1 1-5-5-11-3 2-2-8-2 3-2-4-4 13-7-6-3 7 2 2-2-27-3-10 1-11-6-14 1 1-5-16-9-1-2-20-3
+0-3 2-2 19 1 10 2 16 0-23-6 1-1-1 0 12-1-1-2 6-3 84 0-28-3 18-7 4-3-6-3 3 0-1-1-4 0 11-3-5 0-3-2-30-2-15 3-4-2-11 0-3-2-3 1-15-2-21 3-1 2-5-1-19
+5-15-1 3 2-4-1 3 2-6 0 4 2-4-1-3 1 2 1-14 1 5 4-7-2-7 2-1 2-9 0-1 1-7-2 2 3-6-3 4 3-4 2 2 1-2 3-7 3 0 3-2-2 0 1-6 3-1 2 1 1 12 3 6 7-3 3 0 1 4-5 4
+0-5 6 0 3 2 0-3 1 0 3 6 3 0 3 9 5 8 7 7 2 10 7 6 7 9 4 0 2 15 1 10 4 1 3-4-2-12-1-11 4-2 2 1 1-2 1 0 4-4 4 4 2-1 1 1 1-5 0-1 5-3 1 2-2-6-2-1 5-2 2 1
+11 4 11 10 4 25 3 4 5 26 9 31 3 78-6 34-2-26 2 18 2 10-1 0-3-3 0 2-1-7-5-6-10-2-6 4-5-2-7 10-6-19-3 2-3-4 1 1 2-4-3-3 1 1-2-1 0 1-1-25 0 3 0-2 3-5-4
+11-5 2 0-5 3 31 0-13-3-7 0 1-2-3 0 11-4-37 0 8 4-16-5 1-2-3-2 2-4 6-3-2-1 5-4 0-3 6 4 4 0-3 1 3 1 14-1 7 2 8-3 3 1-1 1 5 3 31-2 19 1-4-1 6 0-9 0-6-3
+34 1 12-2-9-2z
+M3506 705l0 9 3 2 2-3 1 5-2 7 3 0-1 4 3 6-4 13-3 42-1-4 0 8-5 11 1-28-1 22-1-4-2 0-1-6 1 1 1-7-2-20 3-8 1-15-3-13-1 10 2 1 0 5-2 3 0-6-3 7 1-5-2-12 1
+7 2 1-1-5-3-7 1-5 2 3 0-8 1 4 2-7 0 3 1-1-1-2 2-5 2-3 2 2z
+M3505 706l0-14 2 2 0-2 0 2 2-2 2-6 2-2 7-14-1-4 4-4 2 1 1 3 2-2 5 0 3-3 3 0 3-3 0 8 2-4 0 3 1-1 1 1 2-7 1 3-1-8 6-17 0-13 5-4-4 10 2-1 0 6 2 2 1-4
+10-10 2-9 5-7 5-30 0-3-3-1 3-5-1-7 3-4 1-8 1 8 1-3 0 2 0-11 1 3 0-1 2 33-1 25-1-3-1 5 0 53-2 15-2 0-2 6-1-11 3-6-2-2-1 1 0-1-1 13-1-5-3 2 0 9-3 7
+0-13-2 1-3 13-6-3-4 3 2-4 0-2-2 1-1-4 0 6-1-1 0-9-2 10 3 7 0 4-2-2-3 5-5 21-6-13 1-8-1-3 3-6 0-5-3 2-5-4-1 2-1-1-1 3-1 1 0 3-2-2-2 3 0-2-2 5 0-3-1
+4-1-3-3 5-3-4-2 16 0-3-3-5-3 2 0-1-1 3-2-4z
+M3590 481l6 22 0-1 2 3 1-7 1 18 1-2-3 7-2-2-3 18-4-11-2 5-1-5-2 6 4 7-1 2-1-2-2 7-2-3 1-7-3-5 1-6 3-3 0 1 2-3-1-6 2 3z
+M250 465l0-9-1 6 0-15-3 14-1-2 3-9-1 1 0-3-2 5 0-2-1 1 1-6-2 6-3-3-1 1 0-1-2 1 2-12-2 0 2-9 1 3 1-23 4-12 0 2 1-1-1 3-1-1 1 4-3 20 2-8 0 3 1-2 1 1-2
+8 1-2 0 2 1-1 0 1 0-1 0 2 1-3-1 7 2-7 0 4 1-3 2 3-2 12 3-5-3 7 1 10 2-9-1 10 1-5 1 4z
+M3592 362l1 36 1-1 4 39-2-8-2-2 1 1-2 3-2 18 3 20 0 5 0-7-2-3-2 12 1-72-2-15 0-13 2-2 0 2 1-4-1-7 0 0z
+M505 353l3 5-2 2 3-1 2 2-1 2-2-3 1 4-4 3-2-1 1 1-2 0 4 13-4 8-1-1 1 3-3-1-2 2 0-3-1 2-5 1-4 3-3-1 1 2-2 2-6 2-2-1-4 1 3-2-3 1 4-2-1-1-6 2 6-3-7 1 0-3
+5-2-6 0 3-2 3 1-2-2 3-2 8-1-2-2-3 3-2-1-4 1 4-2 2-5 4-1-7 0 1-2-2 1 0-2-4 0 2 0-2-1 4-1-1-2 3-1-4 0 2-1-2-3-1 1 0-2 3-1 4 0 1 2 1-1 5 1-1-2 5-4-3
+1-4-1 5-2-1-2 1-2 4 0 0-1 1 2 1-2 1 2-2 2 2-1 0-3 2 0-1-2 4 2-3 2 7-2z
+M532 312l0 3-9 5 1 1-4 0 6 0-6 4 4-2-2 3 7-3 13 0 2 3-7 10-7 3 4-1 2 2-6 3-5-1 7 2 4-2 9 6 4 12 6 1 5 5-2 1 4 5-4-2-4 1 4 0 4 3 2 4-3 3 3 1 2-2 6 0 4
+3 1 3-2 5-5 2 2 1-5 2 2-1 0 2-5 2 10 1-1 3-3 3-7 2-5-1-5 1-6-2 1 2-6 0 0 2-4 0 0 1-4-3-5 1-2 6-5-3 0 2-5-1-3 2-1 4-5-3 7-5 1 0 3-6 2 0 1-3 11 0 0-2
+5-5-8 5-5-3-4 1 2-2-3-1-5 2-2-1 3-1-4 0 2-1-2-1 9-4 3-4-1-1 0-4-6 2 5-5 8-2 2 2-1-2 1-1 2 2 2-1-3 0-1-2 3-9-4 2-4-5 2-5 3-1-4 0-4 3-4-2 0 3-4-2-1
+2-2-4 2 1 0-3 3-4-3-2 1-3 3 0-3-2 0 1 1-2-2 0 0 4-2-2-1 2 0-2 3-3-4 3 1 3-2 5-2 0 2-6-1 0 0-2-1 1 1-5 5-3-4 2 2-2-1 1 1-2 3 0-3 0 1-2-5 4-3-1 5-1-7-1
+6-1-3 0 1-2 3 0-2-1 3 0-3-1 3-1-3 0 3-2-4 1 0-2 3 0-3-1 1-1-1-1 6-1-2-1 3 2-3-3 1-1-1-1 4 0-2-1 2-3 3 0-1 2 2-2 0 2z
+M439 242l-6 0 4 1-3 0 3 1-3 2-4-1 2 1-2 0 0 1 2 0-5 3-5-1 0 1-12 5-1-1 0 1-7 1-2 2-7 2-12-2-3-2 2 0-1-1-1 1-2 0 2 0-1-1-4-1 1 0-14 1 0-3 5 1 3-2-2 0
+5-2-6 1 5-4-6 2-2-2 2-1-2 1 0-2-12 1-2-1 19-2 1-2-7 1 7-3-6-1 3-1-3 1-1-1-11 2-6-1 2-1 4 1-2-3 4 2 3-1-2 0 3-1-6-1 5 1-5-2 4 0-2-1 2 0-2 0 1-1 6 3
+1-2 0 3 1-2 1 2 0-3-5-1 6-1-7-1 2-1 4 0 7 5 2 0-2 0 3 1-2 1 1 1-3-1 3 2-1 2 2 0 1 3 2-5 2-1 2 2 1-1-1-5 3 0 5 4 1-4 5-1 6 6-2-6 7 3 3-3 7 1-2-4 5-1 6
+4 7-2-6 3 5 1-2 3 5-1-2 3 2-1 6 1-3 3 3 0-4 0z
+M4 201l7 12 0 3 0-3 2 16 1-2-1-6 1-1 1 3 0-1 2 0-1-1 2 1 3 9-1 5-2-2 1 4-3-3 1 7-2 3 2 4-1-1-1 3-2-7-2 1-1-7-1-2-1 2-2 0 0-10 0 2-1-2-1 14z
+M143 203l-5-1 1-2-3-1 0-3-2 5-3 3-8 3-1-8-6-2-1-7 5-2 6 0-5-4-7 1-1-4 6-6-6 2 1-3-2 1-1-2 2-5-1-2 8-9 1 2-1 6 2 0 1-4 4 3-2 5 3-4 1 1-2-5 3 1 3 13
+1-3-1-15 4 3 2 20 4 6-1-2 4 6 1-1 0 5-1-2-1 2-1-2-1 3-1-1 0 6 2-4 1 3z
+M1274 172l18-3 24 1-2-1 15-1-5-1 14 0-10-1 8 0-6 0 20-1-19 0 4 0-3-1 25 0-42-1 51-1-14-1 14 0-15-1 38-2 99-1 601 3-458 0 365 0-408 1 225 0-68 2-190 0
+115 1-82 0 22 0-101 2 55 1-18 1 34 1-56 2 43 1 32 3 116 3 668 5-35 2 8 0-179-1 161 1-318-1 69-1-311 1 356 1-200 0 142 0-445-1 75 1-156-2-8 1 19 0-46
+1-69-2 5 0-8 0 27 1-109-2 27-1-15-1 51 0-54-2 32-2-30 2-13-2 11-1-30 2-15-1 2-1-5-1-8 1 2 1-12-1 6 1-31-1z
+M220 276l-6-5-1-4-1 0-3-3 1-2-1 2-2-5 2-2-1-2-1 2 0-3-1 1-1-9-2 4-1-6 0 5-3-2 0 2-2 2-3-2 2-11 3 2 1 6 1-5-2-2 2 1 2-3 1 1-2-8 5-11-2-10-1-1 0-4-1
+2-2-3 0-3-4 4 0-3 3-1-3-5 1-1-2 0 1-3-2 2 0-4-1 0-2-5-1 3 2 5-2 0-5-3 2 5-4-6 2 3 0 2-6-3-2 1-1-5-4 2-2-3-1-5 5 1-2-3-4-1 0-10 3-10 4-5 4 1-4 10 0 8
+4 7-4 3 4-2 0 2 0-7-3-3 1-3 3 3-1-3 1-1-3-1 0-4 4 1-3-4 3 2-3-3 2 1 0-3 1 2 0-3 5-1 3 9-3 5 2-2-1 6 2-4 1 1-1-3 1 3 1-2 0 4 1 1 0-3 2 4-2-5 0-1 0 2
+1-2 3 2-4-3 2-3 6 3 0 3-3 3 2-2-1 4 2-5 2 1 0 3-3 1 0 2 2-2-1 5 3-6-1 6 1-4-1 5 2-3 0 4 1-7 4 4-4 5 1-1-1 3 5-5-3 8 1-3 0 6 1-7 2-2-1 4 2-3 3 3-5 6
+4-3-3 6 4-7 3 6-7 2 3-1 5 3-1 2-5-2 2 1-2 0 0 2 2-2 1 2-2 0 2 2-4-1 3 2-1 1 2 1 0 1 0-2 0 2 3 0-3 2 2-1-2 2 2-1 0 2 1-1 0 4 1-4 0 5 1-3 1 3-1-3 2-1-1
+4 1-2 2 5-2 0 1 1-1 1 2-1-2 3 3-3-1 3 2-4-2 6 1-1 0 2 1-3 0 3 2-4 2 5-2-1 1 3-2-1 0 3-1-1 2 3-2-1 2 3-2-1 1 3-2-3 0 11-2-6-1 3 1-3-2 1 1-3-1 0 1-1-2
+0 3-7-4 5 1-5-1 3-2-6 0 2-2-1 1 3-1-2 1 6-1 0-2-4 0 1 1 1 0 6 2-2 1 10 1-3 2 4 0-2 0 4 1 0-1 2 2 3 0 8-1-6 1 10-1-1 0 5-3-9 0 4-3-8 0 4-3-4 7 17z
+M107 146l4 3-1 2 1-2 0 2 1-2 3 0 4 7-10 12 0 8-2 0-3 4-4-9-1 0 4-18-2-5z
+M2824 125l-17 3 2 1-158 8-20 2-8-1-22 3-37 0 35 1-22 1 8 0-44 0 20 2-44-1-2 0 13 1-13 0 9 0-9 1 4 1-75-2 47 3-55 2 11 1-97-2 19 1-46 0 51 0 46
+3-349-1 269 1 41 1-45 1 4 0-173-1 155 2-154 2 17 0-448 0-90-1 36 0-275 0 41-2 93-1-117 1 2 0-46-2 93-2-21 0 45-2 149 1-142-2 111 0-91-1 311-1-270-1
+21-1 675 0-629-1 514-1-536-2 440 0 189-1-67-1 224 0-33-2 82-1-28 0 201-5-11 0 8-1 51 1 94-4-6-1 40-3 18 0z
+M458 79l-18 5-10 0 3 1-11 2-46 1 33 0 10 1-6 2-26 0-6 1 2 0-4 3 11 1-4 5 3-2 3 2-8 1 0 2-10 1 2 0-4 1 4 1-10 8 4 0-1 2 6-5 17 4-4 1-6-2-6 1 4 1-5 0
+14 3 6-1 3 2-2 3-18-2-10 1 8 0-7 2-5-2-5 2 4 2 4-1-2 0 3 1-7 0 8 0 0 2 17 1-20 2 17 0 5 2-2 1 2 2-2 3-23-5 8 2-10-1 17 3-10 2-6-1 6 2 9-1-1 2 2 1-5 1
+15-1 4 2-6 3-21-4 3 2-6 1 3 0-3 2 4 1 1 3 1-4 12 2-2 2 1 2-9 0-7 2-15-4 16 1-5 0-13-2-1 2-10-4 8 5-11 2-12-2 9 2-11 1 2 1-1 2 2-2 7-1 12 1-1 1-8
+2-11-1 9 1-1 2 8-3 8 3-11 2 5 0-2 2 3-2 5 0 7 1-1 2 11 2-5 2 11-1-6 2 1 3 6-2-1 0 2 1-2 0 2 0-3 1 2 2-5 0 5 0-2 1 3 0-3 2 3 0-2 0 3 1-2 1 2 0-8 1
+0-4-2 4-6 0-6-2-5-7-3 1-11-4-4 1-9-6 0 2 5 3-5 1 21 2-3 1 1 1-10 2-6 0-1-2 1 2-3 0 2 1-1 3-3 2 3-1 0 1 12 0-13 3 5 1 3-3 5 1 9-2 0 1 2-1 10 2 15 1-10
+2 2 1-8 0 3 2-6 0 2 2-9 1 1 1-2 1 0 1-3-1 2 1-8 3-11 1-4 4-2-2 0 3-3-1 2 2-4-1-2-5 1 7-3 2-4 14-1 0-1 2-1-3 0 4-2 2 0-2-1 3-1-3 0 3-2-1 2-4-2-2 0
+6-1-1 0 4-2 1-1-2 0 2-1-2-1 2 1 5-3-1 2 8-4 1 3 2 0 4-2-1 2 3-1 1-1-1 1 2-2-1 2 2-2-2 0 7-1 0 0-1-1 2-2 0 3 4-2-2 2 2-1 4 1 0-1 3-1-1 2 1-1 2-1-1 1
+2-2 1 2 3-3-1 3 1-1 2-1 0 1 1-2 0 2 1-1 1 1-1-1 3-1-3 0 2-1-1 2 2-1 2 1-1 1 3-3-1 0-2-2 4 1-8-2 3 0-3-1 3 0-2-1 1 2-5-2 3 2-5-2 3 1-5-3 6 0-2-3 2
+0-6-1 2 0-2-2-1 2-1-2 0 2-1-2-1 1-3-1 3 1-4-1-1-1 2 1-3-2 0-1-3 2-6-2 3 0-3 1-1-2 0-1-2 2 0-2-1 2-2-2 1 1-4-2 1 0-2 4-2-1 0 0-2-2 3-1-1 3-2-1-2 1-1 2
+4-3-10 1 5-2 2 0-2-2 6 0-5 2-4-2 3 0-6-1 2 2-6 3 0-2-1-3 4-1-4 0 1-1 0 1-2 3 0 0-2-4 3 1-2-1 0 5-9 2 0-1 0 2-1-1-1-8 10 1-2-1 0 0-2 3-1-2-1 2 0-1-2 2
+0-1-1-3 1 1-1-1-2 4-2 2 2 2 0-2 0 0-3-6 2 0-2 3-3 6 3-2-2 2-1-2 1-1-1 2-1-2 1 1-3-2 3-1 0 1-3-5 5 1-5 3 1-3-3 8 3-3-3 1 0 0-3-4 3 0-1-2 0 6-3-1-5 3
+1-1-3-2 1 3-3-2 0 2-6-6 0-5-6 1-2 3 1 6 4 0-2-1 2-1-2 1-1-1-1 1 1 0-2-3-1 3 0-3-2 1-2-2 2 3-3-4 1 3-4-1 2-3-1 1-3-1 2-1-6 1 5-2 2 1 2-4 0-1-2 3-5-2 2
+2-4-3-1 4 0-2 0 0-5-2-1 2-3-3-3 1 0-2-4 1-2-3 2 3-4-2-4-3-1 0-4-1 1 1-4-12-6-1 2-1-2-2 3-1-2-2 2-1-2 1 3-4-1-3-4 4-2-5-1 1-2-2 2-2-3 4-1 7 1-6-2 4-1
+3 1 0-3-1-1-4 2-1-2-1 2-3-1 2-1-2 0 1-1-3 0-4-3 1-4 9-3-1-1 4-2 3 1 2-3 0-6 3-1-7 1-1-2 1-3 7-6 3 4-1-4 4 1 1-4-1-2 2-2 4 1 5 5-7-6 9-3 2 1-2-1 3-1 2
+2 0 6 2-5 7 4-2-3 3 0-4-5 6 0 11 7 1-1-2-1 1-3 6 0-9-5 9 0 1 3 0-3 5 4 0-3-18-2 2 0-1-1 8 1-6-2 7 0-3-1 4 0 10 5-1-3 6-1-5-1 0-2 6 1-1-2 7 0 1 1 0-1
+34 2-33 2 3 1-9 1 1 1 15-3 26 0 4 1-9 2 16-1 0 1 5 0 17 2-9 2-55 1 5 2-8 2 2 1 12-3 26 1-1 2-17 2 3 1 25-3 2-3 15 0 3 1-2 4-22 9 25-6 10-5 6 1-4 2 20
+0 6-3 10-1z
+M209 2253l-2-16-1 2-2-3-1 6-1-8 1-8 3 6 1-2-1-25-2-7 2-8 2 9 0-7 1 2 1-3 2 9 0-2 1 11 1-2-1 8 2 3 1 9-1 11-1-5-2-2-1 7-1-6z
+M207 550l-1 5 2-3-5 9 1-6z
+M151 178l-8-15 1-3 3 4 1-4 0 2 0-3 1 0-4-3 2-1 1 2-2-3 1-2 2 2 0-3 1 3 3-2 1 1 0 4-2 5 1-2 3 6-1 7-2 2-1-3z
+M153 141l-5 0 1-2-2-2 4-3-8 2 0-1 2-1-1-1 3 0-2-2 1-2-2 0 1-2 4 6 1-1-3-5 1-2 2 3 1-3 2 2 1 10-1-1z
+M138 133l-1 8-3 1-1-2-1 2-1-2-7 7-2 0-2-3 7-5-3 1 0-2-3 3 1-4-1 0-2 5 0-3-1 2-1-2-3 0 1-2 4-3-4 2 1-2 4-1-4-1 1-2 3 0-3-1 2-3 2 4 3 0 2 6 5 1 0-3-2-2
+1-2-2-2 3-5 2 11 2-2 0 3 1-4z
+M191 142l-2 0 1 3-4 1-2 0-1-4 0 3-2 1-2-2 0 2-1-2 0 2-1-1 0 1-1-1 0 1-4 0 0-4-2 4-3-2 0-2-1 3-3-17-5 1 1-1-4-3 1-1-1-2 6 1 1 5 1-3 4 0 1 2-2 0 5 2-2
+1-3-1 3 2-2 0 0 2 2-2 2 6 1-2 1 2 2-2 1 3 2-1-1-1 5-3 6 1 2 2-1 1 2 0-2 4z
+M160 80l4 1 3 7 3 0 2 4 0-3 2 0-1 3 2 1-1 2 1-1-1 4 3-1 0 2 1-2 2 3-5 2-1 4 0-4-1 1 0 4-2-1 0 5-2-5 1 5-2-2 0 2-3-1-2-2 3-1-4 0-1-2 2 0-3-2 2-2 6-1-4
+0 3-1-4-1-2 2-1-1-2 1-1-2 3-3-3 2-2-5 5 1-1-1 2-1-3 1-3-2 3 0-1-2 4 0-3-3 1-2 3 0z
+M232 70l0 3-7 4-9 2-2-2 1 2 5 0-8 4 13-4-12 11-3-2 2 3-5 0 0 2 4-1-2 2 0 1-2 1-4-2-2 1 4 0 0 3-4 0 0 1-5-1 3 1-5 0 8 2 0 1-3-1-5 0 4 1-6 0 3 0-1 3
+3-3 2 1-1 1 3 0 1 3-5 0 4 2-4 1 3 1-1 2-5-1 1 4-2 3-5 0-2-4 2 4-3 0 1 1 4 0-1 1 3-1 0 3 2-1 0 5-1-1-1 3-4 1 0-3-2-1 0-1-2-1 1 4-2-4 0 4-2-3 0 2-2-1 2
+2-4 0-1-3 0 3-2-3 0 3-2 0 0-4 0 4 0-2-1 1-1-4 3-2 3-1-2-2-1-4 3 0 2 4 5 0 2-7-3 6-2 0 1-2-1 1-1-2 2-1-3 0 3-2-2 0 3 0-2-1 0-3-2 4-1 0 1-2-4 2 1-6 4-2
+6 4 0-2-2-1 3 0 1-2-2 2-5-2 3 0-4-5-3-1 1-2 2 0-3-1 0-3 6 1 4 6 3 0 2-1-4 0 0-2-4-4 11-2-4-1 8-2-6 0 5-5-4 3-2-1 1 2-5 3-4 1 3-2-3 1 0-2-1 3-6 0 2-4
+7-2-7 2-4 3-4-3 6 0 4-3-11 3-1-2 3-1-2 0 6-2-3-1-4 2 2-2-4 1-1-2 4-2 1 1 3-3 3 2-1-1 5 1-5-2 5-3 3 4 3 0-2-2 8 4-8-5 3-1-2-2 4 1-2-2 6 1-4-2 3-1 4 1
+3 3-1 1 2-1-4-4 7 0 3 3-2-2 4-2 2 2 0-2 3 0 0 1 7 1-5 3 9-3 1 1 2 0 0 3z
+M810 610l-2 0-2-3-2-6-5 0 0-3-5-5-4-1 5-3 4 5 6 2 1 9 4 1z
+M834 589l-2-2 0 3-5-2 3-2-3 2-2-3 6-3z
+M792 294l-3 3-3 0 0-1 2-1-2 0z
+M250 199l-1-2 2-2-1 1-3-2 1 0-1-2 2 0-2-2 2-2 5 5 0 3z
+M272 74l-7-5 8 2-2 1z
+M3603 2972l0-1-2 1-4-26 5 5 4-4 1 1-1 21-1-4z
+M3121 2086l2 15 0 12-2 7z
+M30 362l0-6 2-2 0 5 0-1z
+M3599 136l-4 5-3-1-1-2 2-4-2 0 0 5 4 3-13 1-3-2-4 4-11-2-9-5 5 0-2-1 1-2-2-1 6 0-3-2 14-3-1 0 13 4 1 2 1-5z
+M776 105l-28 3 1 2-1 1 1 0-7 1-1 5-7 1-3 3-3 0 3 1-5 2 3 1-9 1-8-3 10-1-21-2-6-3 24 1-15-3 25-1-4-1 2 0-33 2-2-3 8 1-1-2 31-3-10 0 5-2-2-1-12 3-3-1
+3-1-1-2-4 3-5-1 1 1-2 0 4 2-18 1-6-2 8-1-16-2 3-1-6-1 12 1-8-2 4-2-5 0 1 1-5 1-5-4 8-1-3-2 6 0 5 1-1-1 16-1 2 1-16 2 11 0-2 1 8 2 1-1-3-1 7-3 7 2 5
+3-1 2 9 1-9-8 7-2 19 3-6 2 2 0-1 1 7-2 6 2-3 1 13 1 1 2z
+M3220 95l-2 1-2 4-6 0 9 3-14 2-37-3-7-2 0-2-7 0 3 0-3 0 2-1-7 2-4-2 20-2-5-1 7-2 33 1-9 3 12-2 2-1z
+M841 94l-17 3 2 1-22 3-16-1 3-1-23 0-13-2 17 0-8-1 20-1-38 1-7-2 9-1-13-1 20 0-6-2 9 1-2 0 2-1-5-1 2-1 13 3 11 0-2 1 9 1-1 0 2-3-2 0 4 0 1-2 6 1-3 1
+3 0-3 1 0 1 20-2-1 1 28 1-1 1z
+M3199 86l-9 1-1 1 4 2-38 3-19-1 13-2-20 0 14 0-8-1 9-1 6-2-9 0 7-2-1 0 27-2-5-1 7 0z
+M3454 2397l-3-2 0-11-1-3-1 3-1-1-1-11 3 4 2-2 1 1 0 10 3 8-1 2-2-3z
+M3460 2381l-1-2-4 1-3-7 2-4-6-7-1-8 3 2 5-2 3 7-1 10z
+M338 184l-21 2 5-4 12-2z
+M366 167l-7-1 6 2-4 1-13-3-3-3 11-1z
+M367 164l-23-3 15-1 7 1-2 2z
+M334 159l4-2 7 0 10 2-15-1 18 1-13 1z
+M382 149l-10 1-6-1 8-2z
+M248 3151l10-3-1 0 2-2 7-2 9 1-4 1 6 2-2 2z
+M216 3076l-2-5-1 3-1-4 4-1-1 2-1-1 2 2-1 0z
+M218 3072l-2 0 0-3 2 0z
+M206 3062l0-2-1 2-1-3 1-3 2 4z
+M220 3070l-5-2-1 1-1-2-3 1 1-1-1 1-1-2-1 1 0-2 2 1 0-2 0 2 1-1 1 1-2-4 3 4 0-2 0 3 1-2-2-5 2-4-2 1-1-6 1 1 1-4 2 2 3 12 3 5 2 0 0 2z
+M201 3028l1-6-1 4-1-5 1 2 0-7z
+M203 2970l-1-1 1-13 2 4z
+M195 2194l1-20 0-8-2 1-1-33-1 3-4-29 0 9-2-5 0-21 0 1-2-3-4 40 0-7 0 4 3-51 0 4 2-14 2 8 1-8 0 9 1-7 3 36 1 4 0-3 6 50 0-1 0 14 1-3 3 17-2 11 0-5-1
+5-2-3z
+M5 175l3 4-3 3-1-7z
+M3669 2945l1 7 1-3 0 3 1-3 0 8-3 12 1 5-2-1-3 5-1 14-4 7-3-5-2 1-1-4 4-15 6-11z
+M3675 2955l-2-4 1-10-3-7 2-4 1-15-4-17 0-8 0 6 0-2 2 5 1-2 0 16 2 3 0-7 1 10 3 4 2-5 1 2-1 14-1-2z
+M3383 2050l0 5-2-2z
+M3429 835l0 6-2-3z
+M1420 2003l-6-3 0-3 2-1 4 4z
+M1408 1600l-6-3-2-10-1-21 3-23 6 12 1 33z
+M1361 1341l-4-6-4-33 1-6 5 15 4 3 3 18-1 2-2-2z
+M1212 1112l5 11 0 2-2-3-1 6-2-11-2 13z
+M1178 884l2 0 1 5-3-3z
+M1222 470l-2 0-2-2z
+M3037 183l-2 1 0 2-3 1 3-4z
+M3450 2373l-1 0-1-3 1 0z
+M2844 226l-5 1-14-3 17 1z
+M698 209l-7 2 1-3z
+M169 123l0 4-1-3z
+M144 114l3 1-3 0z
+M2905 3054l-5 0-4-1z
+M1180 2687l-4-1 3-1z
+M1108 2681l-1 2-2 0 1-1-1-2z
+M1094 2677l-6-3 5-1z
+M1013 2626l-2 3-3 0z
+M1544 2592l14-1 15 3z
+M346 2313l-2-2 2-3z
+M358 2289l0-6 2 4z
+M346 2274l2 2-2 0 0 2z
+M401 1028l-1 32-2-18z
+M406 984l2 13-1 10z
+M664 707l3 2-2 5-2-2z
+M840 667l-1-5 2-5z
+M702 657l-2-1 0-3z
+M792 644l1 3-1 3z
+M842 633l-4 4 1-3z
+M817 631l-1-3 2-1z
+M821 626l1 4-2 2-1-3z
+M817 619l-2-3 3 1z
+M831 616l-5 3 1-2z
+M839 614l-2 3-4-1 2-3z
+M768 616l-2-3 1-2 3 4z
+M814 616l-2-4 0-3 2 2z
+M323 597l-2-1 0-3 2 1z
+M765 598l2-6 0 5z
+M811 594l-3-2 1-2z
+M575 587l1 2-3 4-1-3z
+M760 583l-2-2-2-6 3 0-2 2z
+M820 570l-1 5-1-3-1 2-2 0 0-3 3 1z
+M827 568l-5 1 4-3z
+M812 558l0 2-3-1 2-3z
+M660 522l0 2-3-1z
+M701 494l-2-4 1-1 0-3z
+M704 489l-3-2 1-2z
+M551 409l-2 1-3-1 2-1z
+M516 366l4-4 0 3z
+M666 353l-3 5-1-1z
+M708 353l-1 2-4-1 1-3z
+M514 350l-3-1 1-3z
+M504 344l1 3-2 1 0-2-2 1 1-2z
+M493 327l1 3-2-1z
+M496 324l-2 1-2-1z
+M535 309l-4 0-1-2z
+M768 189l-1 1-4 0z
+M761 190l-4 0-3-2z
+M800 186l-6 2 0-1-4 0 8-2-1 0z
+M805 185l-4 1-2-2z
+M829 180l-11 0 5 0-2-1z
+M3439 2633l-1 1-2 0z
+M3221 2571l-2-4 3 2z
+M3218 2565l-2-1-1-3z
+M3219 2453l-2 1-1-3 2 0z
+M3202 2432l0-6 2 1z
+M3259 2390l1 8-2-6z
+M3202 2353l2 2-1 4z
+M3154 2226l-2-5 1-1 2 1z
+M3156 2210l-2-8 3 4z
+M3322 2154l0 5-3-3 2-3 0 2z
+M3293 2147l1 2-2 6z
+M3126 2103l1 7-2 6z
+M3442 1989l2 4-1 8-1-3z
+M3447 1976l-1 20-1-8z
+M3456 1964l0-14 1 12z
+M3429 857l-2-4 0-8 2 5z
+M3501 830l2 4-2 7z
+M3501 748l-1 5-1-2z
+M3498 748l1 7-2 5 0-12z
+M3486 747l-1-2 2-6z
+M3490 695l1 1-1 5z
+M3464 688l1 3-2 3z
+M3540 687l-1 9-2 2 0-3z
+M3492 685l-1 10 0-7z
+M3480 685l-1-2-1 1 1-5z
+M3558 354l-1 2-3 0z
+M952 242l-5-1 4 0z
+M2923 160l-4 0-1 2-8-1z
+M752 146l-3 2-3-2z
+M3023 138l-4 0 0 1-7-1 9-2-2 1z
+M3550 135l-2 2-5 1 3-5z
+M3185 129l-4 0 1 1-11-1z
+M3185 120l-4 2-11 0z
+M678 110l-11-2-6-4 5 0 3 3 6 1z
+M1278 94l-50-1 32-1z
+M3495 2630l-2-2 2 0z
+M3411 2467l0 3-1-2-3 3z
+M3462 2402l1-5 1 4z
+M3408 2365l2 2-1 3z
+M3432 2360l-1-4 2 0z
+M3426 2308l1 1-1 7z
+M1347 588l3 0-2 1 2 5-3-3z
+M1233 490l-4 1-3-2 4-2-3 2z
+M395 132l-5-5 3-1-2-2 3 1z
+M398 116l3-2 2 0z
+M392 108l-1 1 1 1-3 0 0-1z
+M1381 2007l14-7 1 3 6 2 1 2-1 2-4 0-4-2 0 2-4 1z
+M1355 2000l0-2 3 0 5-3 2 2 0-3 3-4 2 2-1 4-5 2-1 3-3-2z
+M1242 1719l2 5 1-5 1 15-2 1 2 11 1-8 0 13-2 82-4-40z
+M2493 93l49-1 22 1z
+M1306 91l47-2 44 2z
+M1392 89l12-1-9 0 47 1z
+M2568 84l71-1-27 2z
+M3353 2112l2-7-1 5z
+M967 1898l-2-18 2 14 1-4z
+M964 1872l-3-11 1-13z
+M3385 2033l2 2-2 10z
+M645 332l-1 3-3-1z
+M674 317l-4 1 3-2z
+M3120 2081l1 4-2 4 0-7z
+M2791 2015l2 1-1 2z
+M1446 1689l3 12-2 15-3-5z
+M1863 1310l4-17 12-11 23-5 35-2 5 18-29 14-34 8z
+M2033 1194l-3 5-8 3-12 2-14 1-30-4 2-9 18-8 16-1 28 6z
+M1426 1998l-3 1-4-3 4-2z
+M1428 1992l3 1-1 3-1 1-2-3 2 0z
+M1312 1980l1 3-1 2-2-2z
+M1449 1806l0 7-3-5z
+M1654 1437l2 11 1 22-4 20-6 10-4-7 0-22 4-21 4-11z
+M1381 1426l2 22-1 11-3-22 1-10z
+M1421 1911l2 1 1 4-4-3z
+M251 72l5 3-4-1z
+M3121 2079l-2-3 1-2z
+M3486 676l-1 9-1-5z
+M385 142l-3 2-5-1 3-2z
+M391 104l-2 1 2 0-5 0z
+M405 102l-5 1 3-2z
+M385 93l3-2 6 1z
+M1325 1993l2 4-2 4-2-5z
+M1431 1985l5-4 0 3 7 5-12-2z
+M1015 245l5 0 1 1z
+M2774 186l-4-2 2-1z
+M1330 482l-7-1 5 0z
+M1501 1813l1 6-3 2-1-1-1-5z
+M260 2532l-1 5-1-3z
+M84 330l2 2-1 6z
+M83 331l-1-16 2 9-1-5 1 8z
+M50 314l2 3-2 3z
+M224 282l-2-3 1-1z
+M195 263l-2-5 2 2z
+M204 214l-2-1 0-4z
+M190 196l-2-2 3-1z
+M150 152l3-2-1 2z
+M140 141l-1-1 1-3 1 2z
+M114 130l-2 6-1-1z
+M140 131l3-2 0 2z
+M139 126l2-1 2 2-3 1z
+M169 120l-2-2 0-2 3 1z
+M139 121l-2-7 3 5z
+M122 114l-1 1-2-2 2-2z
+M149 92l2 0 0 4-3-2z
+M1643 2766l-11 2-90-1-18-3 56-1z
+M2403 2757l-15 2-57 0 47-5z
+M1074 2672l-5-2 1-4 3 0z
+M1007 2612l-6-3 2-5z
+M1009 2601l2-2-2-1 1 0-1-3 3 0-1 6z
+M624 2531l0 2-2 3 0-3z
+M645 2488l-2 8-2-1 2-6z
+M447 2437l-3-2 3-1z
+M353 2311l-2-3 0-6 2 7z
+M338 2268l-1-3 2-3 1 3z
+M422 988l1 40-2 17-2-34 1-21 2 3z
+M411 1009l-2-39 1-3 0 2 2-3 2-16 1 1 1-2z
+M435 934l0 47-4 22-1-6 3-11z
+M401 926l1 9-1 25z
+M439 898l0 17-2 13-1-16z
+M410 744l-3-2 0-5 4 4z
+M853 642l-2 10-4 3-1-6z
+M339 614l-3 1-3-4 3 2 3-1z
+M768 608l-3-1-1-3-1 2 2-6z
+M826 597l2 1-1 8-2-2 1-2-2-4z
+M591 572l-1 3 3 1-4 8-3-2 0-3-2 2-2-3 5-5z
+M601 574l-5-2 0-2 4 0z
+M523 376l-3 2-2-3z
+M694 363l-6 1 1-3-2 0 4 0-3-2 3 0z
+M674 359l-4 1-4-2 0-2 6 1 0-1z
+M664 353l-7 1-4-5 6-1 2 2 1-2 1 1-1 1 2 1z
+M509 338l-7 1 3 0-1 0 1-2-3 0 2-2z
+M728 327l-7 14 0-5z
+M498 326l2 0 0-2 3 2 0-3 1 5 5 1-4 2 2-2-4 0-2-1 2 0z
+M749 322l-3 2 2 3-9 5 2-2-2-2 0-3 6-4z
+M496 322l2-1-2-1 1-1-1 0 0-2 2 2 1-1-1-2 6-2 0 2-2 1 2 0-4 2 2 0-2 2-1-2 1 2-3 2z
+M762 294l-1 1-2-1 0 2-4-2 2 1 1-3z
+M548 290l0 3 3-1-2 7 0-5-2 1-2-1 4-1-3-1z
+M495 271l4 4-5-2z
+M708 207l-10 3 3-2-1-1z
+M723 203l-1 3-12 2 2-2-6 2 4-1-1-1 4-1-2-1 3 0-3-1 2-2 3 0-2 3 3-1-3 3 4-1 1-3z
+M700 204l8-1-1-2 1 0 3 3-7 1 4-2z
+M711 202l1-2 6-2z
+M739 197l-2 1 0 1-12 1 4-1-3 0 3-1-3-1 8-1-2-1 4 0 0 1z
+M749 193l-3 2-8 0 6-1-2-1 4 1-1-2z
+M756 191l-6 2-5-2 6-1z
+M780 184l9 1 1-1-1-1 9 0-8 3-7 0 2-1z
+M3379 2634l-1 5-7 0 2-1 0-3 2-3z
+M3224 2577l-2-5 0-2 2 3z
+M3314 2549l1 1-3 2 0-3z
+M3212 2558l-4-2-3-5 1-3 3 0z
+M3204 2544l-2-1 2-4z
+M3251 2526l-5-2 1-2z
+M3265 2526l-1-3-2 1 1-3 3 2z
+M3242 2519l2 2 0 4z
+M3259 2519l-3 1 1-2z
+M3245 2520l-5-4 4 1z
+M3184 2507l-8-4 0-4z
+M3300 2490l1-2-3-3 2-3 2 5z
+M3155 2440l2 3-1 4-2-4z
+M3141 2383l0 6-1 0 0-4z
+M3147 2336l0 9-2 3 1 8-1 1-1 16-3-6 2-6 1 0 0-11z
+M3482 1278l0 203-6 287 3-225 0-122 1 59z
+M3494 955l-3 40-2-15z
+M3425 788l-4-9-1-7 7 12z
+M3469 716l1 3-1 5-5 3 1-8z
+M3569 603l1 6-3 4 0-5z
+M3601 496l2 2-3 11z
+M3609 480l-5 17 2-15 1 3z
+M3628 408l-2 10 0-4z
+M3567 355l-4 5-2-4-3 2 3-5 4 0-1 2z
+M796 314l-11 3-4 4 2-3-3-1 1-1-2-2 3 1 5-3z
+M781 309l7-2 5 3-6 2-2-2z
+M3649 306l0 4-2 5 0-7z
+M1237 199l-45 5-16-3 4-3 15-2z
+M3660 195l-3-2 1-2 3 1z
+M2593 193l-51 0 5 0-42-2 13 1-53-4 32 1-25-2 39-1z
+M1357 179l-10 1 5 1-45-3 25-1z
+M2972 166l-11 2-11-1 11-3z
+M2988 163l-14-1 8-2 5 2z
+M2872 160l-6-1-27 1 4-2-2-1 17-1 6 0-5 2 8-1z
+M3587 149l-1 3-3-2 1-1z
+M3349 147l-6 3-12-2 4-1 2-1z
+M3155 94l-20 2 5 0-14-1 2-1-5-1z
+M2454 85l-728-2 433 0z
+M1438 84l23-1 655 1 277 2-113 1z
+M2177 80l225-1 76 1z
+M3566 2903l-6 2-7-1 6-3z
+M3580 2719l-5 3 1-3z
+M3556 2697l-5-1 2-6 1 0 0 2 2-1-2 4 2 0z
+M3500 2666l2 5-5 0z
+M3510 2669l-5 3-4-3-1-5 3 3 4-2 0 1 1-2 2 2z
+M3439 2656l0 3-5 2 0-1z
+M3444 2632l-3 4-3 0 1-3 2 1 0-2z
+M3447 2632l-2 4-1-1z
+M3573 2634l-3-1 2-2z
+M3454 2632l0 2-7 0 2-3z
+M3632 2636l-1-3 0-4z
+M3469 2626l-3 3-3-1-3 2 2-4 6-1z
+M3511 2620l0 5-3 5-2 0 2-6z
+M3355 2618l-5 3-8-2 4-2z
+M3426 2597l1 4-2-2z
+M3436 2584l2 1-1 2z
+M3482 2579l0 2-3 1z
+M3299 2568l2 3-1 3-2 2-1-3-3 2 1-7z
+M3605 2560l-1 3-1-1 0 2 0-4z
+M3465 2559l-8 1-1-1z
+M3501 2561l-3 1-4-3 6-2z
+M3456 2558l-7 3-2-2 2-3z
+M3556 2558l-6 2-7-4z
+M3286 2574l-7-3-2-8-6-1 3-6 1-1 2 3-1-3 3 1 3 10 5 2-2 4z
+M3481 2556l-6 2 0-4 2-1z
+M3441 2552l-3 4-1-4-2 4 0-5 2 0 1 3 1-3z
+M3551 2550l-4 1-1-4-3-3 4 1z
+M3264 2541l1 1-2 3-1-3z
+M3478 2547l-3-1-1-5 2-1z
+M3508 2540l-3 1-3-4 3 4-2 1 0-2-1 2-1-2-2-1 5-2z
+M3269 2540l-5-1 1-3z
+M3197 2529l-7-10 3-2 5 6z
+M3484 2503l1 5-3 3-1-3z
+M3469 2477l1 4-1 4z
+M3427 2447l3 2-4 3-1-4z
+M3448 2395l2 2 0 5-3 2-3 0-1-5 3-4z
+M3459 2400l-1-4 1-6z
+M3412 2365l-3-1-1-5 3 4 0-2z
+M3445 2369l-5-8-3 5 1-12 1 3 0-1 4 5z
+M3428 2353l-1 10-1-4z
+M3426 2337l2 2-1 4-2-2z
+M3446 2327l2 5-2 5-1-2z
+M406 140l-3 2-11-1 0-3 7-1 3 1-4 1z
+M388 95l5-2 13 0-8 3z
+M380 3136l-15-1 14-1-2 1z
+M203 3132l-1 1-4-1z
+M214 3118l3-3-1 3z
+M295 3069l-5-8 4 1z
+M3422 2458l-2 1-3-1 1-2z
+M1449 2355l-33 3-29 1-25-4 12-3 21 2 19-2z
+M1021 2297l-7 0-1-2 3 1-3-2 2-2-2-1 3 2 1 3 2-1z
+M1051 2276l-2-3-4 0-2-4 3 3 2 1 1-2z
+M1048 2272l-3-3 1-1-1-2z
+M2504 2167l-1 3 3 3-7 2-5 5-10 3 0-6 9-2 8-8z
+M1830 1234l6 9-23 8-39 7-12 9-17 37-19 25-7 16-15 14-24 48-10 15-7-9-14-33-18 27-9 22-5 0-11-6-4 4-4 8-11 34-11 20-9 28-11 5-7 10-4 11-5-4-1 13-5
+8-2-34 1-26-2-34 1-10 7 14 2-4 1 2 8-25 23-37 4-2 3-5 13-34 13-18 10 0 6-11-2-9 4-11 1-13-1-26-2-10-10-17 6-7 37 24 12-4 36-29 60-12 22 0 29 6z
+M1177 876l-5-12 2-2-1-3 2 1 1-2-2-3 1-2 5 14z
+M189 383l-3-4 1-2z
+M191 346l1-11 1 4z
+M1608 92l133-2 530 0 31 1-49 2z
+M2250 89l277 1-134 2-66 0 4-1-21-1 16 0z
+M3683 183l0-3 3-5 0 6z
+M3001 2459l-7-3-3-11-2-20 1-2 1 6 1-15 3-4-1-3 2-1-2-2 3 2 4 0-8-3 0-3 6 4-4-3 1-1 8 9 1 5 4 5-1 2 3 0 0 5 6 12-2 13z
+M3323 2184l3 5 1 10-2 3 0-2-3 13 0 10-5 7 0 3 0-1-2 1-1 4-1 2 0-3-1 2 0-2-3 0-4-6-1-21 6-12 0-2-1 2 1-6 2 3 1-1 0-3 1-2 1 3 1-2 1 3 2-5 1 0 1 4 0-5 2
+5z
+M3423 1907l4 31-6 130-4 29-1 26-7-50 1-32 8-106 3-13 1 2z
+M89 391l-3-13 2-2z
+M87 378l-2-13 1 3 1-2 0 6 1-7z
+M87 359l-2-7-1-13 3 10-1-1z
+M49 320l2 4-3 10 1-4-1 2-1-2 1 3-1-6 1-4 1 5z
+M81 327l-2-5 1-5 2 9-2-4z
+M233 2384l0 11-2 2 0-11z
+M219 2230l3 3-1 12-2-2-1 2z
+M196 2250l-2-13 1-7 3 9 0 7-1-3z
+M103 441l-3-6 1-7-2 4 0-7-1 2-1-1 1-4-1-4-1 2 0-4 0 2 0-2-1 0 1-6-1 2 0-5 4 7z
+M199 208l2 2 0 6-4 3-1-6z
+M188 153l8 2 2 7-7 1-3-5z
+M129 111l-2 3 2 0-1 3-4 1-1-5z
+M158 113l-4 1-1-2 2-1-3-3 0-4 7 4z
+M830 672l-2 5-2-1-14 3 0-4-4-3-9-1 0-8 1 2 0-5 1 4 3 0 1-2-1 3 2 0 1 3 5-2 8 4 4-1 0 5 3-3 1 1 2-3z
+M934 660l-9 10 0 3 3 5-6 0-1 4-7 3-1 3-1-2-6-2-3-9 2 1 2-3 4 0 1-6 10 1z
+M683 605l2 4 4-4 1 2 4 3 7-2 4-2 2 1 2-3 0 1 4-1-6 16 3 10-2 2 0 6-7-3-3-6-3-1-7-8-5-2-3-5z
+M648 548l5 5-2 1 2 2 1 5-2 5 0 18-1 4-5-3 0 5-3 2-3-7 2-11-2-2 0-10-2-2 0-6 3 2z
+M648 547l-4-4 1-2-2-1 1-3-2 1 2-3-2-2 1-2-1-1 1-4 4-2 2 1 1-6 2 14z
+M682 343l0 4-4 2 3 3-5 1 1 2-2 0 3 2-3 3-2-4 2-1-3-1 2 0 0-1-5 0-2-2 1-1-1-2-2-1 2 0-2-1 3 1 3-2-2-2 5 0-2 3 2 1 1-3 1 2-1 1 2 0-1-3-1-1 3-1z
+M3402 2636l-1 2-4 0 2 1-4 0 0-3-3 3-10 3-3-2 1-5 4-1 3 0 2 4 4-1-5-5 2-1 4 3 3-1 0 3 1-3 2 0 0 4z
+M3436 2633l-2 3-9 3-4-1-3 2-8-2-2 1-1-1 1-4 5-2 9 4 5-2 2 3 6-5-2 0 1-2z
+M3594 159l-14-2 6-1 1-4 3 0 4 3z
+M3614 140l0 2-4 2-9-5 1-4 1 3 5-1 0 2z
+M808 114l-13 5-10 0 5-2-22 0 9-4-8-2 23-1 5 1-4 1z
+M761 108l21-1 2 3-18 0 2 0-4-1 2 0z
+M1101 87l59-2 31 2-27-1-38 3 0-1z
+M1288 87l-101 3 13 1-19 1-43-2 38 0-14-1 15 0-21 0 47-1 14-2-21 0 45-1-14 0 34 0-26 1z
+M3639 2651l-2-2 0-6 2 4z
+M3440 2655l2-3-1 0 1-5 11-7 2-3 12-2 4-2 2 1-7 6-10 4-8 9z
+M3627 2617l-3-16 3 12z
+M3618 2586l-1 15-1 1-3 8-2 1-3-6 0-4 3 1 1-6 0 6 2-1 2-6 0-9 1 2z
+M3504 2583l-8-6-3-1-1 2-4-1-1-2-3 3-3-5-2 6-1-4 3-4 8-1 1 2 3-2 9 4z
+M3483 2548l-3-3-3-6-1-13-2-3 2-9 4-5-2 4 2 7-4 5 2 1 3-7 5-2 0 6-5 4 4 3 2 4-8-3 0 9z
+M3438 2381l3 3-4 16 1 9-2 4-6-13 5-4-1-7 1-6z
+M3445 2377l0 15-4 5-2 10 0-9z
+M3404 2374l2 16-3 2-1 5-4 2-3 9-11 15 4-11 4-4 8-17 2-2 0-7 2 4-1-5z
+M3426 2366l6 7 2-2 1 3 2-3 0 7-4 7-4 2-2 4 1-21-3-1z
+M237 3150l-4 2-14-2 12 0 4-1z
+M158 3130l-14-1 12 0-1 1z
+M200 3129l7-1-1-1 6 0-3-1 4-1-5-1-1-2 4-1 5 7 0 2-5 1-6-1 7 0-5 0 3-1z
+M3655 2778l-5-10-2-13z
+M3655 2711l-1-11 2 9z
+M232 480l-1-7 3-14-1 20 1-10 1 5z
+M229 474l-1-5-1 2-2-7 1-6 0 9 0-2 1 3 3-1z
+M225 419l4 4 2 7-4-4z
+M39 3149l-9-1 4-2z
+M109 3134l-3 1-3-1z
+M1500 1937l-1 0 0 3-3 1-5 0 2-5 2-1-3 2-1 3 4 2 1-1-1-2-2 1 1-2-1 2 1-2-2 1 2-1-2 1 2-1-1-1 4 0-2 1 2 0-2 0 2 0-2 0 2 1-2 0 2 0-2 0 2 2 1-4-3-2z
+M1239 1742l1 16-1-1z
+M1247 1702l1 31-2-21z
+M1253 1843l-2 25 0-17z
+M1515 1928l-5-1 3-2-1 2 2-2-2 2 2-1-2 1 2-1-1 1z
+M1536 1704l1 2 1 9-3 2-3-6z
+M3532 693l3 5 2-1 1 11-4 8-1 10-4-9-4 5-2 20-1-2-3 1 1-5-1-1-1 2-1-10 1 1-1-9-3 3 6-10 2-12 2 5 1-1 2 1 0-9 1 1z
+M156 207l-7-6 3-3 0-3 1 2 0-5 5 10z
+M193 1598l0-271 1 105 1-80z
+M191 270l-1 10 0-6z
+M185 264l1 3-4 6 1-8z
+M138 153l2 3-2 6-3-6 1-2z
+M162 145l-3 0-4-4 1-4 3-2 3 4z
+M163 115l-1 3-6-2 2-2z
+M130 108l0 1-8 0 5-4z
+M3416 2652l-3 3-7-6-5-1-2-2 10-2z
+M27 300l-2-5 2-3z
+M21 265l-2-6-1 1 0-5 0 2 2-1 3 5z
+M2659 86l-45 3-66 0-24-2 27-2 85 0z
+M3533 2618l-1-9 4 5z
+M3536 2611l-2-2 0-4-1-1 3-3 2 7z
+M3473 2580l-5 3-4-3-2-5 7-1 4 3z
+M3620 2594l-2-15-4-12 6 17z
+M3420 2361l-3-5-4-17-1 1 0-3 4 1 2-1 5 8 0 9z
+M220 3145l-7 4-5-1z
+M2667 85l63-3 13 1 5 1-62 3z
+M3686 2716l-1 6-1-1-1 3-1-3z
+M178 263l0-7-2 2-1-1 2-5 1-19 2 7 0-3 6 11 0 5 1-1 1 1 0-1 2 4-2 3-3-2-1-6z
+M162 149l2 3 5 0-4 11-5 0 2 3-1 5-3 0-1-17 2 0-1-3z
+M105 132l0-4 2-1 4-8 4 0 2-3 1 3-1 2 1 4-3 4-2-1 1-4-3 7-1-3 0 5-1 0-1-3 0 2z
+M138 100l3-1 2 5 2-2 1 3 2-1 2 10-3 0 0-4-4-1-4 0 0-2 3 0-1-1 1-1-2 0 0-2-1 2z
+M2852 3021l-5 1 3 0-14 0 11 2-3 0 2 1-19-2-7 2-1-1 2-2-2 0 3-1-3-1 3 0-4-1 3 0-2-2 5-1-3 2 6-1-4 2 12 0-7 1 5 1-2 0 17-2z
+M614 289l-1 3-2-1z
+M648 258l-9 1 5-2z
+M681 238l-5 2 3-4z
+M3370 2634l-5 5 0-2-5-3-2-3 4 1 4-2z
+M3374 2585l-1-5 2-5 1 8z
+M3250 2528l-6-2 0-4 6 4z
+M3236 2510l1 2-2 3-1-4z
+M45 2220l0-39 2 22z
+M3482 163l6-2 4 2z
+M3273 107l-6 2-35 1-14 3-6-1 8-3 3-4 8 0-3 0 1-2 7 0-6-1 8-3 4 1-1-1 2 0 8 1-8 4 13-3 8 2-1 1 8 1z
+M3574 2625l-1 5-4 4-7 0 5-10 4-1z
+M3433 2592l0 8-4 0 1-6z
+M3433 2604l-1-2 4-13 2 5-2-1-1 5 3 1z
+M3505 2547l1 1-1 5-3-4z
+M236 3039l-3 7 0-2 2-2-1 0 1 0-2-3 2 1z
+M237 3038l2 3 1-2 0 3-1 1-2 0 1 2-1-1 0 3z
+M3681 2737l-2-4 2-6 2 8z
+M3104 121l-2 1-3-1z
+M2039 1605 2043 1604 2042 1598 2039 1596 2038 1594 2032 1596 2032 1600 2035 1603z
+M2031 1614 2033 1613 2033 1610 2031 1609 2031 1609 2027 1610 2028 1612 2029 1613z
+M2043 1602 2044 1602 2044 1600 2043 1600 2043 1599 2041 1600 2042 1601 2042 1602z
+M2033 1650 2039 1649 2038 1642 2033 1639 2032 1637 2022 1640 2023 1645 2027 1648z
+M2019 1658 2024 1658 2023 1653 2019 1651 2018 1650 2012 1652 2012 1655 2015 1657z
+M2005 1661 2007 1661 2007 1659 2005 1658 2004 1657 2001 1658 2001 1660 2003 1661z
+M1971 1663 1976 1662 1975 1658 1971 1656 1970 1655 1963 1656 1964 1660 1967 1662z
+M1939 1646 1941 1646 1941 1643 1939 1642 1938 1642 1935 1643 1935 1644 1937 1645z
+</script>
+<script type="text/plain" id="borders">
+M1170 2428l26-22 0-29
+M1170 2428l-36 22-32 23-18-1-8 1-8 3-5 5-15 2-2 2
+M930 797l3-13 0-2
+M948 753l-3-4-2-1-2 3-2 21 3 1 1 3-4 5 0 10 2-1 5-4
+M941 730l5 1 1-6 1 1
+M951 742l1-7-1-11 1-4
+M926 675l-2 0-5 2-1-4-3 0-3 2-3-2
+M2963 665l2 1 2-1-1 6 5 16 4 3 4 5-3 8 1 15 2 3
+M2953 674l-1 3-5 7-2-1-6 3-5 4-6-2
+M3132 1041l4 5 1-12 1-4 1 3 2-4 2-14 0-23 5-23 2-26 6-8 1-9 3-8 0-13 4-11 2 9 2 2 4 8 4-21 4-3 1 9 1 0-2 9 1 11 2-6 2 22-4 31 1 4 3-9 2 9 2 3 1-3 2 15
+M3483 597l-3 6-8 1-4 10
+M481 1057l-1 0 0 121-1 10-2-3-1 1-5 114-1-35-2 28-3-66-2-12-1 4-5 61 1 201-3 281-3 20-4 173-5 30-2 35-5 18-3 69-4 18-1 14-2 2-9-2-6 1-2 2
+M953 2477l-2-3-1-7-4-1-2 0 0-1
+M101 438l2 4 0-11
+M3132 1041l0-22-4-19-3 13-3-13-4-1-1-4
+M799 398l1-1 3 0 5-3 16-1 16 2 2 2 4 1 0 1 2-2 4 0 7 2 4-2 3 3 11-1 4 2 1-1-1-3 3-4 4-2 9 0
+M952 720l2-5-1-2 2-5 4 0-1-2 4-8-1-6-2-2 1-3-1-1-5 1
+M2996 533l0-9 4-2-2-3 5-2-5-15 0-7 1-2-8-3 3-2 21-5 3 3 4-1 4 1 1-4-4-3 9-23 12 4 8-1 1 3 9-4 2-3-2-9 3-6 9-2 2-3 1-4 6-1
+M798 368l9 0 5-1 1-2 7-1 1 1 2 0 0-1-2-1 4-7 10-4-3-1 1-4
+M251 2884l0-10-6-16 0 1
+M3379 420l-8 17 0 5-3 1 1 4 3 2 3-2 5 0 5 3 4-5 6 0 11 12 2 7-5 1-5-2-6 1-3 2-3-1-1 3-4 0-3 1-4 8-4 4-11 2-4 6-4 3-9-2-2-3-5 0-3 4-2 7 5 10-9 6-5
+9-10 6-11-1-14 3-17 12-5-1 0-4-7 2-7-4-9-3-6-6-16-2-5 1-23-3-8 1-1-3-5-6-4-11-2-1 1-4-7-1-13-9-29-4-2-4 1-4 3-4-1-3 1-5-2-5-4-5-2-5-3-3-3 0-3-2-5
+0-5-3-1-2-6-3 1-2-4-2 2-2-1-2
+M694 435l-11-9-3-5 1-2-4-5 2 2 2-3 4 0 7-4 8-3-1-2 3 1 1 2 1 0
+M842 325l-4-1-6 1-6-3-8-3-11 2
+M842 325l6 3-2 5 2 0 3 4 1 4
+M771 342l11-4 23 2 8-2 3 3 6 1 11 5
+M766 201l-6 0 3 2-4 3 3 0-3 2-20-2 1 3-3 3-6-2-6 2-2 3-5 2 3 3 0 1-10 6 0 2-9 2 1 3-2 5-8 8 4 1 1 3-2 2-12 0-6 5 0 1-2 2 2 3-1 1 0 3 2 4-1 6 7 4-2
+3-4 1 3 6-1 4-6 3-2 3 1 3-2 4-1 0-3-2-3 2
+M766 201l5 0 0-2 6-1 9 6 10 1 6-2 12 2 9-4 1-3 3-4 6-2 14-2 17 4 2 2-6 3 2 2
+M3264 2391l1-2 3 0 2-3 0-3 2 1 1-2 3 0 1 2 3 1 0-4-3-4 0-6 2-2 4 1 0-5 3 0 5-6 1 1 1-2 0-12 1-7-2-13 1-11
+M213 2729l3 20-1 9 2 24 1 0
+M213 2729l-2 9
+M620 425l2-4-3-2-1-3
+M584 404l2 4 3 0 2 3 3 1 1 2 5 1-1 3 4 1 3-3 0 5 6 4 3-1
+M618 416l-1 0-2 3 1 4-1 1
+M1134 538l-17-6 1-4-7-1-4-2-6-2-2 3-5-2-13 2-2 0 1-2-19-7-21-1-15-5-8-1-3 3
+M770 556l-3-2-3-6 1-10
+M765 538l-1-6-4-5
+M1039 544l6 2 1-2 10 1 2-2 3 0 8 7 4 0 0 1
+M3231 2136l1 14 3-1 2 2 1-3-1-21-2-18 2-10 1 4 2-2 1 3
+M2902 581l5-2-1-5 2-4 13-5 0-3 4 1 6-3 2 5 9-2 1 1 2-1 6-10 9 0 8-1 4-6 18-8 1-2 5-1 0-2
+M1073 551l28-2-1-1 4 0
+M2996 533l-4-4-6-1-4-5-30-3-16 0-3 2-4 0-18-6-10 3-2 7 1 3-19-6-9-1-8 2-7 6 1 2
+M243 2512l-1 1-1-1-3 9-2-7-1-12 1-16-1-8-1-10-1 1
+M640 354l2 2 11 1
+M651 841l4-8 3-18-1-28 2-9 2-2 3-12 7-12 0-25
+M1104 548l4 2-3 2 7 1 4 3-5 3 2 2 11 6-2 3-6 1 13 7 6 1 0 2-2 1 4 3-4 1 2 2 0 3
+M1099 576l5-1 3 4 6 1 7-1 0 3 4 3 0 1 3 6
+M762 472l9-3 10-17 3-3 4-1 3-2
+M2858 566l6 0 7 2 4-2 3-3 4 1 1-4 3 1 9-5-8-1-5-3-3 1 0-3-5 0-3-6-2 3-3 0 0 4-9-2-3-4-4 1-5-2 11-7 1-2 6-2-3-2-2 1
+M747 425l3 1 3-3 4 3 0 3 3 0 3-3 6 1 2-1 6 0 10 4
+M495 354l-3 4-4 1 2 1-3 2 4 3 3 1 2-4 4 4 4 0
+M747 425l-3-5-6-2-2 0-2-2 1-2-3 1-6-3 1 3-4 2-4-5 2-2-1-1-3 1-11-5 0 1-2 1
+M2858 566l-7 6-1-2-9-3-8 2-1 3-3-1-2 4 2 5 21-2 6 4 11-4 1 2 4 2 0 2 5-1 3 3 2-3 3-1 9 1 8-2
+M759 576l3 1 1-3-1-3 4-2 2-6 2-3 0-4
+M916 2694l-3 0-4-5 4-3 0-7 7-3-3 0-1-2 0-7 2-3-2-3 6-4-5-5 1-2-2-3-3 0-1-2
+M782 439l1-2 4-7
+M456 2444l8-12 3-11
+M805 2418l2 6 6 2 4 5 1 6 7 5 6 6-1 3 2 5 8 5 2 8
+M1064 2381l6-8
+M1064 2381l-7-1-10 2-3 0 0-12 10-14
+M867 2590l-1 5 4 9-2 4 3 6 6 5 7 13
+M1054 2356l1-1 5 3 3-4 4-2
+M694 435l3 2 6 0 4-6 10 4 5-1 5 3
+M1054 628l7-6 3 1 3-1 11 3 8-1 2 1 0 4 1 2 7-4 3 0
+M718 461l3-2 0-6 3-1-3-2 2-1 5 0 1-4
+M627 475l7 0 4-4-1-1 4-3 0 3 3 2 0 2 2 2 3-9 1 0 1 2 4-1 2 2 0-5 3 1 1-5
+M661 461l-2-2-2 2-5-3
+M1099 627l1-3-5-3 0-6-7-4 5-8-3-1-1-9-2-2 0-4-3-5 8 0 1-5 2-2 5 2
+M798 368l-2-3-6-2
+M884 2632l4 4 4 0 4 4 3 0 0 1 13 4
+M629 376l-2 8-3 0 0 2 3 1-1 2-2 2 1 2-8 2 2 4-1 4-2 2 2 1-1 2
+M483 2435l3 0 2-8-3-2 0-3 5 0 0-3-2-2 0-3 2-2-2-2 1-3-2 0-1-1 0-8 2-3
+M631 507l2-6-3 1-4-4-1-2 2-5-4-4 4-2 1-2-3-6 2-2
+M862 201l-7 1 4 1-3 3 2 3 8 2 8 4-11 8 13 11 0 1-5 1 1 1-2 3 2 1-2 2 6 2-2 3 7 3 0 1-7 4 15 6 5 3-5 5-42 22
+M885 193l0 3-8-1-1 2-9 1-5 3
+M1519 2089l1-15 48-38 4-6-2-4-9-3 14-4 108-4 2-2-21-9-35 0-10-2 11-8 0-2-9-8 2-7 7-5 0-4-4-9 2-8 6-4 13-4 13-2 28 2 6 5-4 2-12 2 13 6 21 5 18-1 51-8
+40-3 35-6 33-4 32 0
+M1186 539l-5 4-9 2-6 5-12-2-4-4-9-5-4 0-3-1
+M248 2507l-1-4-2 3 0-2-1 9-1-1
+M1134 538l-5 4 10 6-3 3-8-1-5 0-4-2 0-1-10-2-5 3
+M458 2358l-1-10-2-8-1 0 0 1-2-6 0-10-2-5 0-7
+M248 2507l1 3 1-3 2 1 3-24
+M586 2452l0-39 3-1 3-11 2-2 0-6 2-5-3-13 1-5
+M687 2592l-3-3-4 3-4 4
+M722 466l-2 0-1 2-6 3 0 5-4 1 1 4-6 0-2-2-2 2-4 0-1 1-3-1
+M747 475l-5 2-6 0-14-11
+M762 472l-7-1-8 4
+M1269 1974l-6 4-5-1-3-9-2-9
+M818 2732l0 2 8 10 2 6 12 5 1 4 5 1 0 5 4 5 13 2 0 2 4 2
+M2963 665l-4 0-10-4
+M850 536l-6 1-3-3-8 3-3 4
+M3249 2370l-2-7 0-6-2-4-2-16 2-1 4-10 3-4 3-2 4 2 8-2 3 4 1-2
+M3101 1124l-2 37 2 79 3 83 2-22 3 36 0 63 2 17 4-47 1-68 2-26 3 73 1 7 4-24 2 10 1-52 1 39 2 4 3-40 1 4 1-167-2-37-1 4-1-1-2-22 1-33
+M3221 2451l1-3 1 2 4 1 1 3 2 0-1 7 2 2 4-4 1 2 2-1 3-6
+M617 408l3 4 1 2-3 2
+M208 2197l0 45
+M697 2346l-5-12
+M1136 908l9-28 5-27 5-4 7-1 9 6
+M3092 1026l1-11 3-7 2-10 2 10 1 18-1 55 1 43
+M169 2333l1-12
+M3453 2640l0 1 2 0-2 2 1 3
+M3365 2473l1 7-1 0-1-7
+M3314 2511l-1 2 1 3 8 10 5-3 7 1 3-2 1-4 2-1 5 0 0 1 6 3 2-3 6 0 3-7 0-3 3-4 0-4 1-2 2 0 1-12 2-6 12 0 4 3 3-1
+M661 461l5 1 2-3 10-1-1 2 3 3 13 3
+M693 466l-3 4 2 1-1 2 4 6-2 1
+M862 2569l1-1 4 2 6-1 1-4 2 1 4-1 1 1
+M3142 2121l1 25-1 1-3-6-1 5 1 18
+M574 526l-2-2-5-2-1 3-6 0-2-3-3 1-2-3-5-2-1 1 0-3-3-3
+M576 528l3 2 2-1 4 1 2-2 3 1
+M2922 625l3-3-3-4 0-4-2-9 0-5-8-4-2 0-2 3-3-2-2-5 2-2-3-5 0-4
+M2922 625l-3-1-5 3 2 3
+M770 556l6-1 5-4 7 0 2-4 1 0
+M776 532l-3 2-2-1-3 2-1 3-2 0
+M785 531l-1-1-8 2
+M785 531l2-2-1-7 3-1 3-5-5-4-2-5 1-3 3-4
+M791 547l1-7-2-4-5-5
+M742 527l-6-6-2 0
+M763 522l3-3 0-3 2-1 6 7 0 2 4 1-2 5 0 2
+M750 511l5 6 7 4 1 1
+M170 2321l2 10 1-2 1 2 0 9
+M175 2347l2-19 1 3 2-18 0 3 3-7
+M200 2538l-2-7 0 3-2-2-3-14
+M241 2493l-1-10 2-19
+M249 2494l0-28
+M239 2886l0-13
+M241 2852l-2 21
+M248 2808l1 0 1 15-5 10-4 19
+M766 201l15 5 9 1 9 5-1 1-1 4 3 0-1 3 4 4-3 4 5 6 0 3
+M600 400l-3 2-4 0-1-2
+M617 408l-3-1 1-4-5-2-2-2-8 1
+M620 425l4 4 7 0 7 3-5 11 0 8
+M651 452l-9-4-2 1 2 1-1 1-8 0
+M627 475l-2-4-1-4-3 0-2 4-2 0 0-1 4-10 6-5-1-2 4 0 3-2
+M493 626l0-11 4-9-1 0-3-6 4-12-2-1-3-10 4-1 1-6-1-2 2-3-1-12 7-9-1-2-2-1-1-4-5-1-2 3-5-1-2 1-1-5-4 3
+M694 435l-1 3-2-1-1 3-6 4 2 3-1 2 2 1-1 2-3-2-5-1 0 1-12 4-1-2-5-1 0 3-2 1-2-3-2-1-3 1
+M718 461l-2 3-11 1-3 3-9-2
+M742 527l2-2-1-5 1-1 1-3 2-2 2 1-1-4 2 0
+M750 511l3 0 1-2-3-5 4-1-5-5 2-8-5 0-2-3-7-1-2 1-10-3-1 1-3 0-2 3-3-2-2-1-1 7 4 4 2 6 10 10 0 3 4 4-1 1
+M748 490l1-4 4-1-5-3 1-1-2-5 0-1
+M727 437l2-3 6-1 4-3 0-2 8-3
+M729 445l-3-5 1-3
+M729 445l6 3 10 0 1-3 7-1 2-2 4 1 4-2 1-3 11-1 3 3 4-1
+M704 407l3-5-2-3-1-1-2-4 2-3-2-3 1-3-6-4 3-4-2-9
+M791 446l-1-2-8-5
+M857 508l-4-1-4-3-6-1-4-2-10 3-8 5-26-3-4 0 0-2 1-2-3-2
+M762 472l6 5 0 4 7 5-1 2 2 2-2 1
+M791 547l18-4 3 4 3 0 3 2 7-1 3-2-1-5 2-1 4 3 1 3-4 3 0 5-3 4
+M760 527l-3 1-2-2-4 7 1 5
+M834 441l4 2 7 11 6 5 2 5-2 10 1 5-1 0 2 3
+M791 446l3-2 3 1 13 1 5 3 5-3 8-1 2-3 4-1
+M787 430l3 1-1-2 0-6 8-7 7-5-1-3 1-1-4-6-1-3
+M769 352l18 2 3 3-1 3 1 3
+M897 391l-3-3 0-5-4-4 2-2 10 1 7-3 0-1-3-1 0-2-9-2 1-2-6-2-4-4 1-1-4-2 2-4-2-3 1-3-9-3-9 2-1-1 0-2-4-1-3 1-3-2-5-1
+M897 391l4 0 5-3 17 0 9 7-4 1 2 5-1 1 12 0 1 2 2 0 2 4 0 3 2 2 8 0 7 2 12-2 4 4 5 2 3-2 10 3 4 0 10 4 4 0 1 4-7 3 5 3-3 0-2 3 3 1 0 3 2 0-3 6-14 0-4
+3-4 0-3 5 1 0-1 3
+M1073 551l4 3 2 4-3 4 3 6-1 1 6 2 6-1 9 7
+M3089 429l3-1 1-3 11 0 1-2 5-1 0-3 3-1 1-1 15-5 5-3 4 0 2-2 3 2 3-1 2 2 12 1 1 4 3 3 9 1 6-1 3 1 7 1 4 1 7-4 2-5-2-2-3-5 2-5 4-4 3-1 2-4 11 4 5 1 17
+4 2 10 10 5 7 1 13-4 8 2 5 0 5 4 6 1 1 4 6 4 6 0 14 2 6-2 13-3 7-6 7-4 4 1 6 4 8-1 4 2
+M3379 420l11 4 5-4 7-3 1-3-2-1 8-16 7-6-1-6-5-1-1-1 6-6 15-3 11-1 11 5 2-1 5 2 3 4 8 21 3 5 1 4 2 2 0 6 3 3 7-1 3 3 3 0 7 7 3 0 0 4 2 3-1 5 2 4 13 0
+2-3 4-2 3 0 7-4 2 1 2 8-5 6-3 15-4 9-2 2 0 5-2 2-9-5-4 6-4 2 3 12 0 10-2 8-6 3 1 3
+M3501 527l-2-3 0-3-3-1-2 8-3 1-3 6-8 1 2 7-1 3-9-2-2-4-2 1-6 14-2 0-8 8-4 8
+M2858 566l-5 1-5-3 7-6-6-6-2 3-11 4-6-2-3 4 2 4-2 1 1 1-12 1 6 1-3 1 2 3-5 1-1 4-2 1-15-1-6 3-2 4 6 2 1 3 9 1-2 5 1 4 5 5-1 4-9 11-1 7
+M952 655l4 2 3-4 0-4 4-2-1-5 1-7 5 1 1 2 6 0 11-6 4 1 5 4 9 0 10-3 12-6 13 0 10-2 2-2 3 4
+M946 786l0 14-4 32-2 46
+M948 753l0 22-2 11
+M948 743l0 10
+M3092 1026l-2-3-3 10-4-1-2-2-5-32-1-1-1 17-1 4-4-22-1 24-4-42-3 0-4-4 1-26-1-1-3 4-7-29-2-22-2-4-4 6-6-27-1 0-10-25-3-14-5-3-2 3-4 15 0 0-2-6
+M3192 984l0 33-4 52 2 111-1 4-4-66-4 15-2 16-3 96-7 270 0 264-2 70-3 54 0 42-5 82-5-9-2 3-2-6 0 56 0 3-2 0-1 15 1 21-2 10-1-1-2-5-1 7
+M3221 2179l-3-3-1 3-3-1 0 6-1 2-3 0-1 9-6 3-4-2-2 8 0 24-3 2-1 0 1 4 1 2 1 12 8 19 2 14 2-1 0 5-3 2 0 15-4 3 0 5 4 12 6 12 0 12 3 9 2 13-5 12-4 7-1 8
+M3250 2240l2-7 2-1 5 3 5 15 3 6 0 23 8 17-1 8 0 13-3 5
+M3221 2179l0 2 2-4 2 6-1 13 1 6 1 1 3-3 3 2 1 16-3 14 1 7-2 15 2 1 10-17 4 6 1 3 4-5 0-2
+M3231 2136l-4 12-2 9 1 4-4 5-1 13
+M3192 984l3-29 2 15 1 0 2 22 3 86 1-21 2 14 1 349-1 317-1 34 1 48-2 14-2 36-1-3-3 47-1-2 0 40-3 21 2 31-1 21 0 2 6-15 3 0 1 3 3-3-2 14 2 41 6 6 1 5-4
+38 8 4 0 10 2 11 2-1 3 1 4-11 1 7
+M3241 2104l5 28 2-5 1 5-1 15 3 13 5 7 4-8 1 1 4 8-2 7 2 2 1 5 1 0 1 6-3 12-3-2-2 0 0 6-2 5 8 13 4 4 1 8 3 5 2 10 8 19 1 10 1 1 1-2 1 4 4 7-2 5 5 11-2
+6 0 5
+M843 2470l-4-1-3 1-15-3-5 5-9-1-10 5-6-1-5 8-21-4-3-5-5-4-3 0-5 3-5 7 0 12
+M881 2566l-1 5 4 2 0 3-4 4-6 8-3 2-4 0
+M862 2569l3 4 0 9 2 8
+M869 2553l-4 4-1 6-3 3 0 2 1 1
+M944 2465l-4-6-4-11-9-8-1-3-4-4-6-1-3-2 4-8 9 0 1-2 0-14
+M791 2383l-5-2-8 6-1 6-9 14-5 4-15 3-1 2 3 3-6 9-10 1-9 6-3-5-1 3-5 3-5-1
+M689 2509l-1-1-19-1 0 2
+M667 2583l4-4 2 2 2 0 0-5-4-5 1-6 5 1 3-1 0-5 2-1 2 1 2 5 5 1 2-4 3 5 2-2 0-2 2-4 1-15-6-5 1-7 3-3 2-4-3-6-3 0-7 2 0-7 1-5
+M711 2435l1-3-4-12-8-10-4-7 3-5 14 0-4-6-2-12 0-13-2-11-4-9-4-1
+M697 2346l1 12 3 1 2 3-1 11-6 5-3 6-4 13-1 8-3 2-1 9-2 3-2 0-4 16-2 4 1 2-3 4-1 4-3 2-1 0-1-4-4-5-1 3-3 0-1-2-3 4-8 12-4 16
+M594 2370l1-15 3-7 1-9 5-5 6-1 2-2 8 4 6 12 4-2 5-4 2 1 7 7 8 1 4-7 5-2 9 0 7 4 4 0 4-6 4-4 3-1
+M571 2456l-4-5-2-6 1-7-1-3 2-12-3-6 1-1 0-9-1-1-1 0 1-13-4-6 0-7
+M536 2406l-1 7 2 12-2 4-4 19 2 13 2 2-1 6-2 1
+M510 2391l0-10 2-6 0-7 5-5 3-4-1-6 3-2-1-6 2-5 2 0 3 4 2-2 1-7 2 0 1-6 4-6 3 2 1-5 3-1 6-6 2-5 2 0 2 1 1-1 4 3
+M536 2406l-2 1-3-8-5 0-5 4-3-1-3-3-1-5-4-3
+M483 2435l2 8-3 7 7 4 0 4 3 2 0 20
+M483 2435l-1-2-2 6-2 1-3-3 0-4-1-10-2-3-3 2-1-1-1 0
+M510 2391l-3 0-2 4-1-1-1-8-1 1 0 2-2-2-1 5-2 0-1 3-3-2-1-2-1 0-3 4
+M426 2382l3-9 8-4 0-5-2-3 2-2 0-6
+M458 2358l-1 3 1 3 4-3 2 5 3-5 5 3 3-4 0-4 3 2 2 12 4 5-2 6 3 1 0 8 3 2 0 3
+M3293 2315l-1 3-1-1-3 5-2 0-2-5-2 3-1-1-1 2-1 1 0 8-1 0-4-4-1 0-2-4
+M3355 2477l5 7 2-4-1-5 3-2
+M173 2294l-3 27
+M196 2419l0 10-1 11
+M233 2469l-1-11 0-10 2-5-1-8 2-10 0-5
+M233 2469l0 9-4 7-1 5-1-4-1 0-2-5 2 24 1 1-5 22 0-4-2 3-1-6
+M1320 540l28-7 66-3 65 6 36 7 40 5 125-1
+M1680 547l590 1 24-1-24-2-15-7 74-4 77-1 23-5 25 1 15 2 2 0-29-5 29-1 9-2 21 4 19 0 12 4 28 0 8 2-4 3 13 3-6 1 3 3-3 3 18 3 33 1 10-2 15 3 6 8 10 6 3
+6 31 11 18 8 4 0 33 15 8-1 14 5 1 2-2 3-1 9
+M1204 469l-19-4-1-2 1 0 9 0 2-1-21-13-17-1-4 1-5-3 1-3-2-1-9-3-1-2 2-3 8-5-6-3 2-4 9-4 2-4 4-1 5 0 16 7 11-1 2-1-6-8 5 0 14-3 6-3 24-3 16-5 14 1 6 2
+36-3 16 3 46 0 68 9 5 2 7 1 9-2-4-3-6 0 9-1 85 4 59 1 146-3 520-3 87 2 30 0 23-2 53 0 40 5 41 1-2 1 18-1 12-3 18 2 22 0 18-2 7-5-8-3-38-2-3-2-17-2
+43-5-9-4 11-4 39-1-3-1-31-3 3-1 11-1-21-1 5-2 1-2 4-1 25 1 76-6 16 1 10-3 58-5 1-1 0-1 15-3 22 3 10-2 7 9-1 5 15 0 3-2 4 5 3-1 0-1 10 2 8-1-1 1-6 3 0
+1 2 2 7-2 7 1 2-1 12-4 3-2 20-4-3 3-3 0 1 1 19 10 18 18 11 14 6-2 0-3 4-2 5 1-1 3 4 0 1 3 13 0 3-2 8-1 7 3 5 7 8 2 0 2 3 4 11 2 6-4-1 3 8 6
+M929 792l6 51 4 40
+M1046 2485l-13 0-6-4-15 6-5 5-23-2-17-11-12 0-2-2
+M796 2731l-29 4-4-2-15-1-6-4-46 1-5-4-4-1-6 3-8 0
+M818 2732l8 2 12 0 11-11 10-3 2-6 7-3 11 0
+M796 2731l16-1 6 2
+M891 2778l14-11-1-2 2-4 7-7-3-6 1-3-2-1 4-6-2-15 1-2-13-2-9-4-10-1-1-3
+M679 2607l9-1 33 0 3 3 3 12 6 10 5 0 6-2 8 0 2-9 4-2 8 0 0 4 13 0 1 15-1 9 5 8-1 9 1 1 3-1 15-1 1-1
+M412 2336l9 0 1-2 4-2 5 6 4-1 1 4-4 2-7-6-2 3-4 1 0 3-7 0-1 2
+M562 2311l0 8 4 15 3 2 3 4-2 0 0 6 5 7 2 1 3-2 1 4-1 3 3 7
+M744 2492l-1-2-4 2-7-3-9 3-1 8-3 8
+M719 2508l-2 7-3-3-9-1-3-2-13 0
+M711 2435l-7 18-3 4 1 2 0 8 2 10 3 4 1 6 9 12 2 9
+M926 2482l-7 6-4 0-2-1-9 2-2 2-5-3-3 1-5-1-4 4
+M687 2592l-7 5 1 7-3 1
+M899 2812l1-14-6-10-3-10
+M916 2694l-39 10 2 7
+M939 2668l-4 1-4 6 3 12 9 6 9 8 0 2-1 12-6 1-3 4 2 5-3 0 0-2-9-6-2-4 4-6-1-7-2-2-10 2-5-6
+M869 2553l2-18 3-5 0-4 16-15-1-3-5-3 1-5-1-2 2-5-1-1
+M961 2324l-1-18 7-24 0-7 1-10 6 0 2-6 4-3 7-3 5-10
+M1054 2356l-7-7-3-5-11-11-5-7-12-6-3 0-6-2-6 1-2-3-3 3-6 1-9-8-4 14-5-6-3 3-3 0-5 1
+M842 325l3-3 2-1-3-4-1-6 6-6 3-1-2-1
+M2913 739l1 1 4 1 1 8 4 2 5 4
+M184 2427l1-23
+M219 2521l-1-15-1-5 1-8-1-15 1-23-1-2-4 3-1-12-2-2 0 1-2 0-3-34 0 1 1-26 3-17
+M216 3047l-4-3-4 0-1-11-2 1-1-9
+M215 3050l0 19 5 2
+M790 363l-35-1
+M1182 952l-19 1-6-37-21-8
+M1099 627l2 8 3 2 1 5 4 3 2 7 4 1 5 4 8 0 3 1-6 2-1 4 3 5 0 5-4 2-5 6-1 6-3 0-1 4 2 6-3 6 7 11 3 0 0 3 3 2 3 6-2 4 1 4 6 1 17 15 5 1 4 10 8 13-4 15 0
+16 8 1 0 24 4 2 2 5 2 1 3 13 3 4
+M2623 662l-1-2 0-4-3-3 2-3 0-2-2-2 0-6-2-2-33 0-14-7-32-6-5-2-4-4-32-3-34 1-49-5-74-2-8-3-22-2-338-1-107 1-41 3-244-1-76 4-20 3-16 6-48 3-20 0
+M3587 2568l0 74
+M651 841l-2 6 3 27 2 33 1 131-1 82 1 433-5 165 1 54 8 204 1 8 3-5 8 18 5 51
+M437 2353l-13 0-3 3-10 2
+M458 2358l-9 1-5-4-1 1 0-2-6-1
+M569 2382l-4 0-5-2
+M75 297l0-4-2 2-2-1 0-100
+M90 359l1-17-3-6-7-37-4 10-2-12
+M171 2291l0-44
+M200 2538l0 17-6 23 0-1-2 19-2-8-1 1 0-12
+M212 2587l-2-5 2-13-2-6-1 2-1-2-1 3-1 0-2-14-4-14
+M219 2521l-1-11-1 4-1-3 0 4-4 0 0 8 2 0 0 5-1-1-1 2 1 22-1 36
+M213 2662l2 16-2 33 2 7-2 11
+M213 2662l2 1 5-13 2-2 1 25 2 4 3 3 3 9 1-1 2 4 1 25 4 0 0 10 2 10-2 19
+M212 2587l0 1-2-2-4 11-3 28 2 16 0 4 2 1 0 6 2-1 2-6 0 17 2 0
+M229 2776l2-25 4-4 2 0 2 9
+M408 2163l1-18 34 0-1-61 5-23 2-2 3-8 0-261 30 0-1-659
+M481 1131l7 173 5 280 4 117 6 121 5 55 8 62
+M481 1057l1-117 8-49 2-2 3-14 5 2 1-14 3 1 2-2 5-7 4-25 6-11 3-10 3-2 0-4-2-6 0-18 4-2 4-4 1-9 4-2 11 1
+M481 1131l0-74
+M450 2313l-8-16-3-11-3-1-2-5-4-6-4 0-7 4-4-1-2 15
+M516 1939l-16 0 5 233 4 104 2 6-1 17-34-1 0-3-1 5-5 2-6-1-3 5-4-10-3 5-1 10-2 3-1-1
+M600 2213l-8 5-2-4 1-7-1-12-2-4-5-4-2-6-3-1-2-3-1-6-4-8 0-10-23-63-18-70-14-81
+M600 2213l15-9 16-43 24-54 21-59
+M651 841l-4-77-7-16-2-13-4-10-2-17 0-7 7-17 1-12-1-15 1-13-2-3 4-7 0-2
+M803 2203l-27-36-20-33-21-39-18-43-11 23
+M815 2120l0 69-12 0 0 14
+M817 779l-4 13 1 28-3 23 4 60 0 1217
+M791 2383l0-7-3-4-1-7-1-2-1-10-5 0-1-2 5-10-2-9 5-7-2-7 3-3 3-9 0-8 2-3 10-1 0-91
+M815 2120l75 0 2-9 1 3 0 6 73 0
+M1046 2485l-16 16 0 46 9 9 1 1
+M1064 2381l-5 7 3 6 7 6 5 7 10 7 62 14 24 0
+M884 2632l-23 3 0 3-6 5 2 5 1 9-3 11 1 3 7 5 5 1 0-2 4-1 0 14-3-2-7 1-7-9-11-3-4-7-4 4-9 0-8-3-1-5-10 3 0-3-5-3
+M796 2731l-13-11-2-3 0-34 22 0-1-2 2-14-1-6
+M925 2549l1-15 7-11 4-2 3-7-2-10-6-8 0-6-3-3-3-5
+M925 2549l53 24 0 6 24 13
+M669 2509l-13 0-2-2
+M669 2509l0 15-17 0
+M818 2732l-4 1-5 2-3 0-7 4-4-5-25 4 0 36-11 0 0 26
+M759 2801l0 34-5 2-4 3-11-1-7-1-1-4-3-3-2 1-1 3-4 2
+M569 2382l-1 9 5 7 0 10 2 5 1 30-1 0 2 10-1 1
+M1062 2281l6-7-1-6 1-6 2-2-1-2 4-3 9 4 5-2 20 0 8 3 16 1 10-1 5 8 4 0 7-4 4-8 14-17 24-11 98-11
+M1297 2217l16 21 18 22 4 0 14 14
+M1519 2089l31 15 43 16-51 32-49 37-99 11-50 8-47 9
+M1519 2089l-11 4-114-7-71-7-20-27-21-38-1-15
+M1054 628l-10 11-6 2-2 3-1 7 2 10-3 9 0 13-4 9-9 6-26 24
+M951 742l8 11 7 2 29-33
+M1001 762l2-4-1-4-3 2-1-6 1-1-4-27
+M939 891l15 11 7-20 4-22 10-7 3-17 5-8-15-42 30-19 3-5
+M1136 908l-4 3-34-9-25-53-24-47-29-33-19-7
+M2635 1917l3-77 3-17 3-98 9-35 1-23 4 6 1-36 4-76 2-15 6-28 5-47 9 11 2-16 1-158 2-25 0-90 1-25-1-16-3-12-7 9-3-3-2-6 2-55-2-105-6
+2-7-18-8-6-3-1-5-5-10-21-10-34-1-7-19-29
+M2606 861l36-48 1-11-2-8-3-4-33-5-1-14 1-13-11-25 0-4 15-11 0-1-15-2-4-3 2-4-2-7 7-6 11 0-7-5 9-4 6-5-1-2 3-4-2-5 4-1 4-5-1-2
+M2904 633l5 1 7-4
+M2606 861l60 27 33-6 15 7 2-5 6-5 3-1 14 0 26-16 3-7-2-8 2-10-1-14 3-14 3-3 4-9 4-4 8 3 3 0 6-5-3-6 9-7 3-4 5 2 3-2 4 6 4-1 5-10 0-18 3-8 1-11 4-2 4
+0 6-6 1-2-3-8-5-8 1-3 1-1 6 3 6 0 7-3 1-9-2-4 11-17-1-2 0-6-3-8-4-4 8-9 2 0 8-7 6-2 18-1
+M2858 532l-6 3-3 0-6 4-19 8-1 2-8 6 0 5-3 0-8-4 2-4-4-2-25 0-5-14-11 0 2-16-7 1-7-6-14-7-12 3-34-2-39 3-31-11-6-3-65-10-71-8-222 5-575 3 0 59
+M692 2334l-1-13 9-27 11-25 3-77 2-14-4-12 1-8-5-20-2-63
+M676 2048l15 18 7 27 8-18
+M562 2311l1-1 6-1 4-5 15-2 1-2 4 2 0-3 3-4 4-28 0-54
+M560 2380l-2-1-3 4-4-2-17 0 0 7 2 18
+M441 2413l2-1 5-13 11-1 5 10-1 4 1 0 1 6-2 5 2 1 2-3
+M1719 1774l16-2 25 6 3 24-10 20-1 19-4 9 21 8 40 3 20-1 15-3
+M881 2550l-2 0-5 4-2-1-3 0
+M881 2550l0 1 4 5 1 7-1 2-4 1
+M925 2549l-44 1
+M115 748l5-6 0 7 7 43 5 0 0-17 4 0 6 141 2-56 2 5 4 211 1 576 3 165 0-19
+M164 2318l1-31 3 0-2-26 1 0 0-14 4 0 1-16 2 7
+M248 2808l1-14-1-3-2 2-1-16-2-2-1 2-2-2-1-19
+M229 2776l4 15 8 15-3 19 5 2 1-2 1 1 2-8 1-10
+M229 2776l-1-2-2 0-1 8-1-6-2-1-1-3-3 10
+M834 441l2-1 5 0 4-2 9 4 2 2 3-1 2 3 3 0 1 2-1 4 5 3 0 5 4 2 1 4 2 1-3 1-2-1-5 0-1 1-1-2-2 1 0 6-6 5 0 3-3 1
+M2799 627l4 4 2 0 16-8 8 5 2-2 0-4 1-3 6-2 4 2 3-1 1-2-1-5 7-8 5-3 7 3 1 3-1 5 5 0-2 17 4 9 2 0 9-6 5-1 4-5 7-5 6 1-1 4 8-2 2-2 5 1 4 3
+M2772 623l7-1 5 1 3 2 7 0 5 2
+M2623 662l3 0 10 4 13 0 8 4 3 3 5-2 8 0 11-5 3-6-1-4 25-3 3-3 11-5 7-18 7-2 11 0 2-5 3-2 8 3 9 2
+M3142 2121l-4-83-1-2-1 3-1-1-2 32-1 6-3-12 0 8-2-32 2-27 2 0 2-9 1 3 1-13 2-2 1-43 3 4 0-9-5-23-6 3-2-4-9 2-7-17 0-102-3-75-1 65-3-31-3-121 0
+77-1-5-1 3-1-15-3-164-1 52 1 78-4 147 6 66 2 1 2 29-2 11-4-3-1 32-2-4-2 27 3 13 0-2 2 7 3 9-1 39 1 14 0 9 3 4-1 7 2 43
+M583 2366l0-5 4-3 7 12
+M744 2492l-1 7-5 12-3 32-9 8-7 12 0 10-2 9-14 13-3-1 0-6-4 2-3 0 0 3-3 1-3-2
+M862 2850l5-7-9-6-11 3-8 7 4 6 4 2 4 1 4-5
+M867 2776l24 2
+M759 2801l5 3 4 8 0 2-2 3 1 3 10 0 11-6 3-7 2-1 3 0 6 3 10 2 8-1 2-1 3-9 6-1 5-3 3-7 8-3 6-5 14-5
+M939 2668l9 1 5-2 5 3 10-2 6 2 5-2 3-3 9 2 20-6 11-5
+M852 341l-3 1-4 3-6 0-6 2
+M853 482l3 2 3 1 1-1 7-2 4 2
+M774 491l8 4 5-2 2 2-2 0-1 2 3 3
+M1799 1905l-11 4-4 7 19 0 29-3 4-5-8-3
+M901 2820l10 0
+M105 431l53 0 0-5 1 9 2 3 2-1 3 7 1-2 3 3 2-4 8 20 0 6 1-1 1 6 0 0 3 11 1 27-3 24 1 7 8-18 1-13 4-1 4-20 8-1 1-5 0 1 4-31 0 3 2-2 1 4 0 20 2 8
+M939 2668l-4-5 0-4-2-7-7-6-1 2
+M3298 2139l-2-6-3 2 0-1-1 1-4-12-2-3-1 1-1-22 2-13-2-6-2 2-2-5-1 0-2 2-3-7-2-14-4 10-2 16-1 1-2 4-2-4-2 12-3-11-2 9-1-9-4 15-5-14-3 17
+M3601 518l-2-11 1-15
+M549 763l0-8 2-5-4-10-2-17-1-40-4-9
+M862 2404l6-3 2-4 5-4 9 9 6-1 7-9 2-5 6-7-1-11-3-5 8 0 0-3 7 0-2 11 1 13 3 2 7 8 1 5-1 5 2 1
+M805 2418l4-3 3-14 4-8 9-2 0 4 9 11 5-2 10 0
+M849 2404l2 4 9 0 0-2 2-2
+M243 2512l-2-19
+M248 2507l1-13
+M925 2648l-13-3
+M921 472l1-2 7 2 3 2 4 0 1 3 3 0
+M2953 674l-4-13
+M2953 674l10-9
+M2981 726l4 3-1 5 3 8-2 5-2 2
+M2983 749l-2 4-2 1-3-8-4 1 1 11
+M2973 758l3 9 0 4
+M2976 771l0 5 1 5-1 11 2 1
+M2978 793l2-1 0-4 5 14
+M2985 802l2 6 3-1 2 3
+M2992 810l4 6 0 9
+M2996 825l6 7 4 9 0 4
+M3117 995l1-14-5-7-2 8
+M3111 982l-3 20-4 61
+M3104 1063l-1 19
+M3103 1082l-2 42
+M2928 755l-1 7-8 6-2 5-1 4 1 10-1 11 2 6-5 6-6 21 0 11-2 6-7 9-7 56-9 22-4 36-3 18-1 25-6 12-4 2-2 3-5 17-1 1-2-9-1-23-3-11-1 0-5 23-10 132-2 195 5
+131 3 38 3 6 1 25-1 253 3 39 1 3 3 1 2-4 1 6 0 36 7 77-1 10 1 14-6 12-2-3-1-11-8 10-1 7-4 2-2-1-3-7-8 0-4-1-1 2-1-4-1 4 0 20-7 1-4 6
+M964 479l-1 5-2 1 2 4
+M244 2858l-2-7 0 1-1 0
+M205 3021l4-34-2-5 2 0 0-2-1-1-1-16 1-26 2-10-1-15 2-7 0-7 1-9-1-29 2-25 3-13-1-22 3-6 0-12
+M2928 688l-15-5-6 3-2 6 0 3 3 2-1 5 5 2-1 3-3 3 0 1 2 7-2 8 5 7 0 6
+M799 398l-1-2 1-4-5-4 8-6-4-14
+M927 2406l4-11 0-8 3-4 3 3 2-2 3-16 7-14 7-3 5-27
+M583 2366l-4 8-5 0-5 8
+M899 2812l-7-2-2 1-5 5-1 4 4 3 5 2 6 0 1-5 1 0
+M901 2820l0-8-2 0
+M2949 661l-3-3 0-3-6 2-1-4-2-1 1-8
+M842 2469l6 7 4 4 3 1 4-3 6 2 3-3 3 0 6 8 4 2 1 3 2 0 1 2
+M791 2383l8 17 0 8-2 4 1 4 7 2
+M1127 592l8-1
+M1099 577l8 8 7 4 13 3
+M1135 591l23-11 13-3 8 5-5 3 4 4-6 2-1 1 15 9 8 0
+M3006 845l-1-1-7 24-4 60 5 19 1-5 8 30 9 54 2-6 6 35 2-3 1 29 7 30 2-20 5 19 3-24 6 42 1 78 5 87 2 88 4-74 1 7 1 195 1 3 2-46 4 69 4 98 4-83 1 84 2
+37 1-31 3 12 2-20 2 29 2-332-2-155 1-148
+M2938 644l-2-6-3-2-3 0-2-4-12-2
+</script>
+</body>
+</html>

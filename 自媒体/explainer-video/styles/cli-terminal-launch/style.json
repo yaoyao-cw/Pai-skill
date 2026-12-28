@@ -1,0 +1,41 @@
+{
+  "id": "cli-terminal-launch",
+  "station": "03-ai-tech",
+  "stationTitleEn": "AI Workflows & Tech Reviews",
+  "stationTitleZh": "AI 工作流与科技横评",
+  "order": 24,
+  "titleEn": "Frosted CLI Walkthrough",
+  "titleZh": "毛玻璃终端工具演示",
+  "taglineEn": "Translucent terminal over an aurora desktop running a one-line build alongside a live preview window.",
+  "taglineZh": "极光桌面上的半透明现代终端，演示一行命令并行构建与实时预览联动。",
+  "palette": [
+    "#F2EFE9",
+    "#D4D4D8",
+    "#18181B",
+    "#EA580C",
+    "#059669"
+  ],
+  "bgm": "cyber_grid",
+  "bestForEn": [
+    "Open-source CLI & developer SDK launches",
+    "GitHub README & Product Hunt release trailers",
+    "AI coding agent & build-tool announcements"
+  ],
+  "bestForZh": [
+    "开源 CLI 工具与开发者 SDK 首发大片",
+    "GitHub 高星项目与 Product Hunt 宣传视频",
+    "AI 编程工具与极速构建引擎发布"
+  ],
+  "demoTitleEn": "Zero to 1080p Launch Video in One npx Command",
+  "demoTitleZh": "一行 npx 命令：285 毫秒并发直出 1080p 发布大片",
+  "duration": 20,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Anodized instrument enclosure",
+    "Key travel and live repo payload",
+    "Recessed CanvasTexture OLED"
+  ]
+}

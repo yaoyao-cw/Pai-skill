@@ -1,0 +1,57 @@
+{
+  "id": "illustrated-civilization-story",
+  "order": 123,
+  "station": "07-courses-books",
+  "stationTitleEn": "Mindset, Psychology & Books",
+  "stationTitleZh": "认知心理、自律觉醒与拆书",
+  "titleEn": "Hand-Drawn Chalkboard History",
+  "titleZh": "深色网格手绘历史插画",
+  "taglineEn": "A raised eyebrow, a clay impression and a question the Indus Valley left us.",
+  "taglineZh": "挑起的眉毛、黏土上的印痕，还有印度河文明留下的一道难题。",
+  "demoTitleEn": "Can You Read This Seal?",
+  "demoTitleZh": "这枚印章，你读得懂吗？",
+  "palette": [
+    "#232726",
+    "#242328",
+    "#DCDCDC",
+    "#171219",
+    "#F3C441",
+    "#E6C68B",
+    "#BD2A3A",
+    "#27728B",
+    "#614B78"
+  ],
+  "bgm": "editorial_pulse",
+  "duration": 24,
+  "fps": 30,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "bestForEn": [
+    "Illustrated history",
+    "Archaeology explainers",
+    "Character comedy"
+  ],
+  "bestForZh": [
+    "手绘历史故事",
+    "考古知识解说",
+    "人物喜剧短剧"
+  ],
+  "tech": [
+    "Canvas 2D ink paths",
+    "Articulated cutouts",
+    "Seeded paper grain",
+    "Three.js orthographic seal projection"
+  ],
+  "benchmarkChannel": {
+    "name": "Odd Compass",
+    "handle": "@OddCompass",
+    "url": "https://www.youtube.com/@OddCompass",
+    "subscribers": 412000,
+    "subscribersDisplay": "412K",
+    "referenceVideo": "https://www.youtube.com/watch?v=bBbE4iOm4cs",
+    "referenceTitle": "INDUS VALLEY 3D: a deep dive into India's first civilization (No AI)"
+  },
+  "darkHorses": []
+}

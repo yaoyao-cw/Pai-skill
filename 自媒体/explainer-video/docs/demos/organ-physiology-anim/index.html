@@ -1,0 +1,708 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Blood and the Return to the Heart</title>
+<script type="importmap">{"imports":{"three":"../../vendor/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from "three";
+import { ExplainerStage } from "../../runtime/stage.js";
+import { TAU, clamp, lerp, smoothstep, createRng } from "../../runtime/motion.js";
+
+const stage = new ExplainerStage({
+  id: "organ-physiology-anim", title: document.title, duration: 24, fps: 30, bg: "#FFFFFF",
+  chapters: ["Red blood cell", "Contents of Blood", "Saphenous vein", "Venous valve"]
+    .map((title,i) => ({title, start:i*6, end:i*6+6})),
+  events: [
+    {t:1.12,sfx:"marker",gain:.13}, {t:6.02,sfx:"whoosh",gain:.12},
+    {t:6.46,sfx:"data_tick",gain:.1}, {t:12.62,sfx:"marker",gain:.11},
+    {t:17.97,sfx:"whoosh",gain:.16}, {t:22.55,sfx:"pop",gain:.09}
+  ]
+});
+stage.meta.narration = [
+  "Red blood cells carry oxygen from the lungs to the tissues.",
+  "In a separated blood sample, plasma sits above the red cells.",
+  "In the leg, blood flows up the saphenous vein.",
+  "A valve opens to let blood through, then closes to prevent backflow."
+].join(" ");
+
+const renderer = new THREE.WebGLRenderer({alpha:true, antialias:true});
+renderer.setClearColor(0,0);
+const front = new THREE.OrthographicCamera(-1,1,1,-1,.1,3000);
+const scope = new THREE.PerspectiveCamera(32,1,1,3000);
+const V = (x,y,z) => new THREE.Vector3(x,y,z);
+const bell = x => Math.exp(-x*x);
+const {sin,cos,PI} = Math;
+function mesh(parent,geometry,material,order=0) {
+  const m = new THREE.Mesh(geometry,material);
+  m.renderOrder=order;
+  parent.add(m);
+  return m;
+}
+
+// Loft over a continuous circumference, or leave the two cut edges separate.
+function surface(cols,rows,point,wrap=false) {
+  const xyz=[], triangles=[], stride=wrap?cols:cols+1;
+  for(let j=0;j<=rows;j++) for(let i=0;i<stride;i++) {
+    xyz.push(...point(i/cols,j/rows));
+    if(j===rows || i===cols) continue;
+    const a=j*stride+i, b=j*stride+(i+1)%stride;
+    triangles.push(a,b,a+stride, b,b+stride,a+stride);
+  }
+  const g=new THREE.BufferGeometry();
+  g.setAttribute("position",new THREE.Float32BufferAttribute(xyz,3));
+  g.setIndex(triangles);
+  g.computeVertexNormals();
+  return g;
+}
+
+// Display-space lighting keeps the flat colour plates and their 3D inserts
+// on the same palette. The second light makes a narrow wet edge on the discs.
+function finish(hex,gloss,detail="") {
+  return new THREE.ShaderMaterial({
+    side:THREE.DoubleSide,
+    uniforms:{base:{value:new THREE.Color(hex).convertLinearToSRGB()},shine:{value:gloss}},
+    vertexShader:`
+      varying vec3 P,N,E;
+      void main() {
+        vec4 mv=modelViewMatrix*vec4(position,1.);
+        P=position;
+        N=normalMatrix*normal;
+        E=-mv.xyz;
+        gl_Position=projectionMatrix*mv;
+      }`,
+    fragmentShader:`
+      varying vec3 P,N,E;
+      uniform vec3 base;
+      uniform float shine;
+      float hash(vec2 a){
+        vec3 q=fract(a.xyx*vec3(.1031,.1030,.0973));
+        q+=dot(q,q.yzx+33.33);
+        return fract((q.x+q.y)*q.z);
+      }
+      float grain(vec2 p) {
+        vec2 a=floor(p),f=fract(p);
+        f=f*f*(3.-2.*f);
+        return mix(mix(hash(a),hash(a+vec2(1.,0.)),f.x),
+                   mix(hash(a+vec2(0.,1.)),hash(a+1.),f.x),f.y);
+      }
+      void main() {
+        vec3 n=normalize(N), eye=isOrthographic?vec3(0.,0.,1.):normalize(E);
+        if(dot(n,eye)<0.) n=-n;
+        vec3 key=normalize(vec3(-.57,.71,.82));
+        float k=dot(n,key);
+        float edge=pow(1.-clamp(dot(n,eye),0.,1.),2.);
+        float spec=max(0.,dot(n,normalize(key+eye)));
+        float rim=max(0.,dot(n,normalize(vec3(.94,-.23,.33))));
+        vec3 c=base*(vec3(.32,.21,.26)+vec3(.75,.85,.82)*smoothstep(-.46,.95,k));
+        c+=shine*(.40*pow(spec,16.)+.67*pow(spec,72.)+.37*pow(rim,19.))*vec3(1.,.91,.88);
+        c+=edge*vec3(.115,.073,.089);
+        float alpha=1.;
+        ${detail}
+        gl_FragColor=vec4(c,alpha);
+      }`
+  });
+}
+function ortho(w,h,x,y,scale,tilt=0) {
+  const dx=w/(2*scale),dy=h/(2*scale);
+  Object.assign(front,{left:-dx,right:dx,top:dy,bottom:-dy});
+  front.position.set(x,y+900*sin(tilt),900*cos(tilt));
+  front.lookAt(x,y,0);
+  front.updateProjectionMatrix();
+}
+function plate(st,scene,camera=front,x=0,y=0,w=st.W,h=st.H) {
+  const canvas=renderer.domElement;
+  if(canvas.width!==w || canvas.height!==h) renderer.setSize(w,h,false);
+  renderer.render(scene,camera);
+  st.ctx.drawImage(canvas,x,y,w,h);
+  return point=>{
+    const v=point.clone().project(camera);
+    return [x+w*(1+v.x)/2,y+h*(1-v.y)/2];
+  };
+}
+function gradient(ctx,h,stops) {
+  const g=ctx.createLinearGradient(0,0,0,h);
+  stops.forEach(([p,c])=>g.addColorStop(p,c));
+  return g;
+}
+function blue(st) {
+  st.ctx.fillStyle=gradient(st.ctx,st.H,[[0,"#101012"],[.15,"#10162D"],[.37,"#101E50"],
+    [.53,"#102469"],[.78,"#193293"],[1,"#213EB2"]]);
+  st.ctx.fillRect(0,0,st.W,st.H);
+}
+// The widescreen plates use broad, low lettering. Apply the type transform
+// around the alignment point so the stage also records the expanded bounds.
+function label(st,text,x,y,size,width,color,alpha=1,align="left",weight=400) {
+  const {ctx}=st, dark=color==="#101010";
+  const stretch=st.isPortrait?1:weight>=600?1.23:1.30;
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.scale(stretch,1);
+  st.drawText(text,0,0,{family:"Arial, Helvetica, sans-serif",weight,size,
+    role:"label",align,baseline:"middle",maxWidth:width/stretch,alpha,color,
+    strokeColor:weight>=600?"#170D1A":null,strokeWidth:2,
+    shadowColor:"#020312",shadowBlur:dark?0:4});
+  ctx.restore();
+}
+// Draw the white keyline before the dark shaft, including the arrowhead.
+function leader(ctx,points,alpha,arrow=false) {
+  if(alpha<=0) return;
+  const [x,y]=points.at(-1),[a,b]=points.at(-2);
+  const angle=Math.atan2(y-b,x-a);
+  ctx.save();
+  ctx.globalAlpha=alpha;
+  ctx.lineCap=ctx.lineJoin="round";
+  for(const outline of [true,false]) {
+    ctx.fillStyle=ctx.strokeStyle=(outline===arrow)?"#FFFFFF":"#101010";
+    ctx.lineWidth=outline?9:4;
+    ctx.beginPath();
+    points.slice(0,-1).forEach(pt=>ctx.lineTo(...pt));
+    const d=arrow?16:0;
+    ctx.lineTo(x-d*cos(angle),y-d*sin(angle));
+    ctx.stroke();
+    if(arrow) {
+      ctx.save();
+      ctx.translate(x,y);
+      ctx.rotate(angle);
+      ctx.beginPath();
+      ctx.moveTo(0,0);
+      ctx.lineTo(-26,-12);
+      ctx.lineTo(-21,0);
+      ctx.lineTo(-26,12);
+      ctx.closePath();
+      if(outline) ctx.stroke();
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+  ctx.restore();
+}
+
+// 1 • Transverse section looking back down the lumen.
+const blood=new THREE.Scene();
+// Light from the right catches both the rolled edge and the inner depression.
+const redSurface=`
+  float r=length(P.xy);
+  float well=1.-smoothstep(.39,.63,r);
+  float ridge=exp(-pow(abs(r-.57)*9.,2.));
+  float soft=max(dot(n,normalize(vec3(-.71,.17,.73))),0.);
+  float glint=pow(soft,16.)+.61*pow(spec,52.);
+  c=base*(.41+.48*smoothstep(-.42,.93,k)+.015*well-.20*ridge);
+  c+=vec3(1.,.77,.70)*shine*(.61*glint+.24*pow(rim,9.));
+  c*=1.-.29*smoothstep(.88,1.,r);
+`;
+const erythrocyte=finish("#EC080C",.9,redSurface+`
+  float depth=smoothstep(296.,916.,E.z);
+  c+=.48*vec3(1.,.81,.76)*pow(max(0.,dot(n,eye)),12.);
+  c=mix(c,vec3(.19,.005,.014),.09+.76*depth);
+`);
+const specimen=finish("#EB0405",.74,redSurface+`
+  float reflected=pow(max(0.,dot(n,normalize(eye+vec3(-.76,.06,.55)))),26.);
+  c*=1.-.21*smoothstep(.12,.86,-P.y);
+  c*=1.-.19*ridge;
+  c+=vec3(.35,.28,.25)*reflected;
+  c+=vec3(.16,.08,.075)*max(P.x+.16,0.)*well;
+`);
+// Revolve a symmetric dimpled profile around Z, with a rounded peripheral roll.
+function cellGeometry(n) {
+  return surface(n,n/2,(u,v)=>{
+    const a=TAU*u, b=PI*(v-.5), r=cos(b);
+    return [r*cos(a),r*sin(a),sin(b)*(.125+.68*r*r)];
+  },true);
+}
+const disc=cellGeometry(80), smallDisc=cellGeometry(28);
+const lip=finish("#984044",.1,`
+  float r=length(P.xy);
+  float theta=atan(P.y,P.x);
+  vec2 uv=vec2(theta*31.,r+grain(P.xy*.14)*3.);
+  float fibre=grain(uv*vec2(.7,1.6));
+  float mottling=grain(P.xy*.43)+.58*grain(P.xy*1.85);
+  float lower=1.-smoothstep(-118.,15.,P.y);
+  float layers=sin(.95*r+1.5*grain(P.xy*.08));
+  c=base*(.54+.18*fibre+.23*mottling+.13*k+.067*layers);
+  c*=.85+.15*smoothstep(0.,9.,r-100.);
+  c+=vec3(.27,.005,.012)*lower*smoothstep(-108.,75.,P.x);
+  c*=1.-.22*smoothstep(132.,138.,r);
+`);
+const tunnel=finish("#650508",.06,`
+  float a=atan(P.y,P.x);
+  float noise=grain(vec2(55.*a,.081*P.z));
+  float wash=smoothstep(-.1,.84,-sin(a)+.31*cos(a));
+  c=mix(vec3(.121,.009,.014),vec3(.45,.015,.029),wash);
+  c*=(.9+.20*noise)*(.52+.48*exp(P.z*.0029));
+`);
+function vesselEdge(a) {
+  return 97+1.6*sin(11*a)+1.34*cos(17*a)+1.16*sin(33*a)+.97*cos(57*a);
+}
+mesh(blood,surface(400,46,(u,v)=>{
+  const a=u*TAU,r=lerp(vesselEdge(a),137+sin(7*a),v);
+  return [r*cos(a),r*sin(a),3*sin(v*PI)+.42*sin(24*v+sin(8*a))];
+},true),lip);
+mesh(blood,surface(400,84,(u,v)=>{
+  const a=u*TAU,r=(vesselEdge(a)+2*sin(v*54))*(1-smoothstep(.87,1,v));
+  return [r*cos(a),r*sin(a),-1500*v];
+},true),tunnel);
+
+const seed=createRng(77100);
+const leukocyte=finish("#665095",.14,`c*=.63+.31*grain(P.xy*9.+P.z);`);
+const stream=Array.from({length:114},(_,i)=>{
+  const white=i%29===8;
+  const m=mesh(blood,white?new THREE.SphereGeometry(1,20,16):smallDisc,white?leukocyte:erythrocyte);
+  const r=(white?5.1:2.9)+seed()*3.5;
+  m.scale.setScalar(r);
+  const a=TAU*(i*.618034+seed()*.094);
+  return {m,r,a,radius:Math.sqrt(seed())*90,spin:seed()*TAU,phase:(i+seed())/114};
+});
+const mainCell=mesh(blood,disc,specimen);
+const nearCells=[[-116,-91,11],[101,91,10],[65,-89,18],[-43,-106,5],[10,-107,6],[35,96,5]]
+ .map(([x,y,r],i)=>{
+  const m=mesh(blood,disc,erythrocyte);
+  m.scale.setScalar(r);
+  return {m,x,y,i};
+});
+function bloodShot(st,t) {
+  const {ctx,W,H,safe,isPortrait:p}=st;
+  ctx.fillStyle="#FFFFFF";
+  ctx.fillRect(0,0,W,H);
+  const [x,y,w,h]=p?[20,214,1040,850]:[32,24,1176,792];
+  ctx.fillStyle="#0D0306";
+  ctx.fillRect(x,y,w,h);
+  const spill=ctx.createRadialGradient(x+w*.84,y+h,0,x+w*.84,y+h,w*.79);
+  spill.addColorStop(0,"#6D0104");spill.addColorStop(1,"#5E030500");
+  ctx.fillStyle=spill;
+  ctx.fillRect(x,y,w,h);
+  const push=smoothstep(0,2.35,t);
+  scope.aspect=w/h;
+  scope.position.set(-43+17*push,13-6*push,368-23*push);
+  scope.lookAt(0,0,0);
+  // The source uses a wide, slightly foreshortened circular cut face.
+  blood.scale.y=p ? .84 : .711;
+  for(const {m,r,a,radius,spin,phase} of stream) {
+    const u=(phase+t*.107+.003*sin(t*TAU))%1;
+    const b=a+.27*u+.04*sin(spin+t);
+    m.position.set(radius*cos(b),radius*sin(b),lerp(-532,62,u));
+    m.rotation.set(spin+.55*t,.76*cos(spin+.84*t),a+t*.35);
+    m.scale.setScalar(r*smoothstep(0,.15,u)*(1-smoothstep(.91,1,u)));
+  }
+  for(const {m,x,y,i} of nearCells) {
+    m.position.set(x+2*sin(t+i),y+1.6*cos(t*.84+i),12+4*t+2*i);
+    m.rotation.set(i===2 ? .92+.12*sin(t) : .34*cos(i+t),1.04*sin(i+.46*t),.71*i);
+  }
+  mainCell.position.set(83+3*push,-16+1.3*cos(t),39+19*push);
+  mainCell.scale.set(26,44,24);
+  mainCell.rotation.set(.09*sin(t),-.51+.27*sin(t*.84),-.15+.11*push);
+  // Keep the horizontal field constant in both inserts.
+  scope.fov=2*Math.atan(149/scope.aspect/345)*180/PI;
+  scope.updateProjectionMatrix();
+  const project=plate(st,blood,scope,x,y,w,h);
+  const [tx,ty]=project(mainCell.localToWorld(V(p ? .12 : .61,p ? -.68 : .23,.31)));
+  const ink="#101010";
+  const lx=p?safe.left+48:1378,ly=p?1198:ty;
+  const max=safe.right-lx-6;
+  leader(ctx,p?[[lx+453,ly],[tx,ly],[tx,ty]]:[[lx-28,ly],[tx,ty]],1,true);
+  label(st,"Red blood cell",lx,ly,p?64:46,max,ink);
+  const lines=p?["Carries oxygen from the lungs","to the body’s tissues."]:
+    ["Transports oxygen","from the lungs","to body tissues."];
+  const top=p?ly+120:ly+106, bodyX=p?lx:1294;
+  const show=smoothstep(1.26,1.72,t);
+  label(st,"•",bodyX-30,top,p?52:42,28,ink,show);
+  lines.forEach((s,i)=>label(st,s,bodyX,top+i*(p?70:57),p?53:44,safe.right-bodyX-6,ink,show));
+}
+
+// 2 • Glass and the three fractions of a separated sample.
+const glass=new THREE.Scene();
+const fluidShader=`
+  float x=P.x/36.;
+  float v=smoothstep(.24,1.,abs(x));
+  c=base*(1.-.33*v+.023*sin(8.*x));
+  c+=vec3(.065,.113,.166)*smoothstep(.5,.97,n.y);
+  c+=.12*pow(1.-abs(n.z),3.);
+`;
+const packed=finish("#BE2443",0,fluidShader);
+const coat=finish("#7299CA",0,fluidShader);
+const plasma=finish("#D9B078",0,fluidShader);
+// Enlarge the buffy coat enough to survive downsampling.
+const levels=[-39,-13,-9,18];
+[packed,coat,plasma].forEach((mat,i)=>{
+  const h=levels[i+1]-levels[i];
+  const m=mesh(glass,new THREE.CylinderGeometry(36,36,h,112),mat);
+  m.position.y=levels[i]+h/2;
+});
+// A pair of long softboxes reflected in the front wall, with a dark return
+// between them. The empty portion of the beaker remains transparent.
+const clear=finish("#E1E3F2",0,`
+  float x=P.x/40.;
+  float beam=.48*exp(-pow(abs(x-shine)*6.3,2.))+.21*exp(-pow(abs(x+.64)*9.,2.));
+  float side=smoothstep(.85,.93,abs(x));
+  float bounce=.22*smoothstep(.14,.59,abs(x))+.11*smoothstep(16.,30.,P.y);
+  c=vec3(.90,.91,.97)+vec3(.10,.08,.01)*beam;
+  alpha=clamp(.048+beam+bounce+.68*side+.037*cos(x*14.),0.,.97);
+`);
+clear.transparent=true;
+clear.depthWrite=false;
+clear.side=THREE.FrontSide;
+mesh(glass,new THREE.CylinderGeometry(40,40,80,128,1,true),clear,4);
+const rim=finish("#EBEFFD",.15,`c=vec3(.69,.71,.78)+.25*abs(n.y)+.07*cos(P.x*.23);`);
+for(const [y,r,tube] of [[40,42,2],[-40,37.8,2.18]]) {
+  const ring=mesh(glass,new THREE.TorusGeometry(r,tube,16,128),rim);
+  ring.rotation.x=PI/2;
+  ring.position.y=y;
+}
+function contents(st,t) {
+  const {ctx,W,H,safe,isPortrait:p}=st;
+  blue(st);
+  const cx=p?W/2:W*.49, cy=p?836:546;
+  const settle=smoothstep(0,1.46,t);
+  const s=(p?6.85:4.14)*lerp(.975,1,settle);
+  ortho(W,H,(W/2-cx)/s,(cy-H/2)/s,s,lerp(.145,.115,settle));
+  // Rack the softbox across the glass while the diagram and type hold.
+  clear.uniforms.shine.value=lerp(-.15,.34,smoothstep(0,6,t));
+  const project=plate(st,glass);
+  label(st,"Contents of Blood",W/2,safe.top+(p?72:21),p?65:47,safe.w-50,"#C1F3F3",1,"center");
+  const plasmaY=p?421:250;
+  label(st,"55% Plasma",cx,plasmaY,p?56:47,safe.w*.7,"#FFE0A6",1,"center");
+  leader(ctx,[[cx,plasmaY+(p?56:47)],project(V(0,18,2))],1,true);
+  const red=project(V(-34,-26,11)), white=project(V(34,-11,11));
+  if(p) {
+    const left=safe.left+12, right=safe.right-12;
+    leader(ctx,[[left+152,1238],[left+152,red[1]],red],1);
+    label(st,"45% Red Blood Cells",left,1304,48,safe.w*.56,"#FF8992");
+    leader(ctx,[[right-56,1421],[right-56,white[1]],white],1);
+    label(st,"<1% White Blood Cells",right,1486,48,safe.w-70,"#FFFFFF",1,"right");
+    label(st,"and Platelets",right,1549,48,safe.w-70,"#FFFFFF",1,"right");
+  } else {
+    const lx=697,rx=1201;
+    label(st,"45% Red Blood Cells",lx,red[1]-6,48,lx-safe.left-12,"#FA4255",1,"right");
+    label(st,"<1% White Blood Cells",rx,white[1]-32,45,safe.right-rx-8,"#FFFFFF");
+    label(st,"and Platelets",rx,white[1]+19,45,safe.right-rx-8,"#FFFFFF");
+  }
+}
+
+// 3 • Medial view of the far calf, with the near foot planted.
+// Cross sections specify height, fore/aft centre, sagittal and lateral radii.
+const legs=new THREE.Scene();
+const skin=finish("#FEAA9C",.117,`
+  float fill=smoothstep(-.55,.69,k);
+  c=mix(vec3(.23,.097,.108),base,fill);
+  c+=vec3(.104,.111,.12)*pow(spec,7.);
+  c+=vec3(.22,.123,.122)*pow(rim,4.);
+  c*=.75+.25*smoothstep(-.3,10.,P.y);
+  float crease=exp(-abs(P.y-184.+.12*P.x)*.36);
+  c*=1.-.24*crease*smoothstep(-.08,.9,n.x);
+  c-=vec3(.11,.079,.05)*exp(-abs(P.y-39.)*.17)*smoothstep(.2,1.,n.x);
+  c-=vec3(.07,.063,.05)*exp(-abs(P.y-18.-.14*P.x)*.63)*smoothstep(.3,1.,n.z);
+  c+=.017*(grain(P.xy*1.7)-.5);
+`);
+const route=finish("#182878",.21,`
+  c+=vec3(.008,.014,.11)+.13*pow(max(0.,n.z),3.);
+  c*=1.-.52*edge;
+`);
+// Cubic Hermite interpolation preserves continuous tangents through the ankle.
+function sections(rows) {
+  return y=>{
+    let i=0;
+    while(i<rows.length-2 && y>rows[i+1][0]) i++;
+    const a=rows[Math.max(0,i-1)], b=rows[i], c=rows[i+1], d=rows[Math.min(i+2,rows.length-1)];
+    const h=c[0]-b[0],u=clamp((y-b[0])/h);
+    return b.slice(1).map((v,k)=>{
+      const j=k+1, m=h*(c[j]-a[j])/(c[0]-a[0]), n=h*(d[j]-b[j])/(d[0]-b[0]);
+      return lerp(v,c[j],u*u*(3-2*u))+u*(1-u)*((1-u)*m-u*n);
+    });
+  };
+}
+function leg(near) {
+  const model=new THREE.Group();
+  legs.add(model);
+  model.position.set(...(near?[340,5.5,62]:[142,56,-61]));
+  model.rotation.y=near ? .53 : -.137;
+  model.rotation.x=near ? .17 : .032;
+  model.scale.setScalar(near?1.13:1);
+  const at=sections([
+    [31,near?-2:-2,near?21:18,15.5],[38,near?-3:-2,near?20:17,15],
+    [50,near?-3:0,near?19:16.5,15.5],
+    [78,near?-6:7,near?22:19,18],[108,near?-10:14.8,near?26:24.8,21.5],
+    [132,near?-17:17.9,near?30:29,24],[159,near?-30:18,near?29:26.6,22],
+    [178,near?-40:15,near?26:23,20],[190,near?-43:13,near?27:21.3,23],
+    [202,near?-45:22,near?28:30,25],
+    [223,near?-48:44,36,27],[251,near?-55:70,36,29],[315,near?-70:103,39,34]
+  ]);
+  // Turn the same ring from the toes around the heel into the ankle. Each
+  // row traces the dorsum, the sole and the width across the metatarsals.
+  const foot=sections([
+    [0,-97,6,-97,6,18],[2,-96,9,-96,3,18],[6,-92,10,-92,2,18],
+    [15,-82,11,-82,1,18],[24,-73,13,-73,0,20],[36,-60,16,-59,.6,19],
+    [47,-46,20,-42,near?2.6:5,17],[56,-36,23,-22,1.7,15.5],
+    [63,-30,25,-6,.2,15.5],[69,-26,27,near?13:10,1.1,16.5],
+    [74,-24,28.5,near?21:17,7,17],[79,near?-23.5:-21,30,near?22:18,17,16.5],
+    [85,near?-23:-20,33,near?19:18,33,15.5]
+  ]);
+  function sole(s,a) {
+    const [tx,ty,bx,by,w]=foot(s), f=.5+.5*sin(a);
+    const z=w*cos(a), lateral=near?z:-z;
+    let x=lerp(tx,bx,f), y=lerp(ty,by,f);
+    // Separate the digits with grooves which disappear into the ball.
+    const pad=1-smoothstep(2,21,s);
+    const groove=[-8.6,-.6,6.7,13].reduce((sum,g)=>sum+bell((lateral-g)/1.5),0);
+    x+=pad*(.006*(lateral+11)**2+3.8*groove+2.1*(z/18)**6);
+    y-=pad*(by-ty)*(.31*groove+.003*lateral)*sin(a);
+    if(near) {
+      y+=Math.max(0,-x*.052)*(1-smoothstep(35,72,s));
+    } else {
+      y+=6.2*(1-smoothstep(-69,-23,x))+4*bell((x+36)/22)*(1-f)-4.1*bell(x/19)*f;
+    }
+    const heel=[x,y,z+3.6*cos(a)*bell((y-35)/6)*bell((sin(a)-.09)/.31)];
+    if(s<=80)return heel;
+    const joint=section(33+(s-85)*.96,a);
+    return heel.map((v,i)=>lerp(v,joint[i],smoothstep(80,85,s)));
+  }
+  function section(y,a) {
+    const [x,w,d]=at(y);
+    const anterior=-sin(a),side=cos(a);
+    const tibia=bell((anterior-.68)/.16)*bell((y-106)/62);
+    const calf=bell((y-133)/31)*bell((anterior+.44)/.45);
+    const ankle=bell((y-35)/6)*bell((anterior+.09)/.31);
+    const patella=bell((y-189)/9)*Math.max(0,anterior);
+    return [x+w*sin(a)-3*patella,y,side*(d+1.6*tibia+3.3*calf+3.6*ankle+1.9*patella)];
+  }
+  mesh(model,surface(144,320,(u,v)=>{
+    const row=320*v;
+    return row<100?sole(row*.85,TAU*u):section(lerp(33,315,(row-100)/220),TAU*u);
+  },true),skin);
+  return {model,section};
+}
+const medial=leg(false);
+leg(true);
+const path=new THREE.CatmullRomCurve3(Array.from({length:90},(_,i)=>{
+  const u=i/89;
+  const a=-.04-.08*sin(PI*u)-.095*bell((u-.59)/.14)-.24*smoothstep(.58,.8,u)+.18*bell((u-.91)/.084);
+  const [x,y,z]=medial.section(36+167*u,a);
+  return V(x,y,z+1.45);
+}));
+const segments=180, sides=16;
+const vein=mesh(medial.model,new THREE.TubeGeometry(path,segments,2.28,sides,false),route);
+const tip=mesh(medial.model,new THREE.SphereGeometry(2.28,24,16),route);
+const ankleEnd=mesh(medial.model,tip.geometry,route);
+// Lift the marked segment out of the leg as the label fades, then cut to
+// its enlarged section. Translate whole rings to preserve the lumen width.
+const isolated=new THREE.LineCurve3(V(-2,29,28),V(52,194,34));
+const rings=vein.geometry.attributes.position;
+const resting=rings.clone();
+const offsets=path.getSpacedPoints(segments).map((point,i)=>isolated.getPoint(i/segments).sub(point));
+vein.frustumCulled=false;
+function highlight(u,lift) {
+  return path.getPointAt(u).lerp(isolated.getPoint(u),lift);
+}
+function traceVein(u,lift) {
+  for(let i=0;i<=segments;i++) {
+    const offset=offsets[i];
+    for(let j=i*(sides+1);j<(i+1)*(sides+1);j++) {
+      rings.setXYZ(j,resting.getX(j)+lift*offset.x,resting.getY(j)+lift*offset.y,resting.getZ(j)+lift*offset.z);
+    }
+  }
+  rings.needsUpdate=true;
+  vein.geometry.computeVertexNormals();
+  vein.geometry.setDrawRange(0,Math.round(u*segments)*sides*6);
+  tip.position.copy(highlight(u,lift));
+  ankleEnd.position.copy(highlight(0,lift));
+}
+
+function studio(st,project) {
+  const {ctx,W,H}=st;
+  const [,horizon]=project(V(0,st.isPortrait?88:72,0));
+  ctx.fillStyle=gradient(ctx,horizon,[[0,"#010F3E"],[.52,"#020C28"],[.84,"#010105"],[1,"#000100"]]);
+  ctx.fillRect(0,0,W,H);
+  const edge=ctx.createLinearGradient(W*.42,0,W,0);
+  edge.addColorStop(0,"#001B1500");edge.addColorStop(1,"#031716D9");
+  ctx.fillStyle=edge;ctx.fillRect(0,0,W,horizon);
+  ctx.save();
+  ctx.shadowColor="#8D53AC";
+  ctx.shadowBlur=14;
+  ctx.strokeStyle="#783B91";
+  ctx.lineWidth=11;
+  ctx.globalAlpha=.79;
+  for(let x=-252;x<675;x+=86) {
+    const [a]=project(V(x,0,0));
+    ctx.beginPath();ctx.moveTo(a,0);ctx.lineTo(a,horizon);ctx.stroke();
+  }
+  for(let y=68;y<420;y+=64) {
+    const [,b]=project(V(0,y,0));
+    ctx.beginPath();ctx.moveTo(0,b);ctx.lineTo(W,b);ctx.stroke();
+  }
+  ctx.restore();
+  ctx.fillStyle=gradient(ctx,horizon,[[0,"#00000000"],[.66,"#00000028"],[.9,"#000000"],[1,"#000000"]]);
+  ctx.fillRect(0,0,W,horizon);
+  ctx.save();
+  ctx.translate(0,horizon);
+  ctx.fillStyle=gradient(ctx,H-horizon,[[0,"#000000"],[.16,"#030607"],[.57,"#37575D"],[1,"#4D767A"]]);
+  ctx.fillRect(0,0,W,H-horizon);
+  for(let i=-6;i<=6;i++) {
+    ctx.fillStyle=i%2?"#9FD6E038":"#0B1D2944";
+    const x=W*.52+i*295;
+    ctx.beginPath();
+    ctx.moveTo(x,0);ctx.lineTo(x+60,0);
+    ctx.lineTo(x+115+i*226,H-horizon);ctx.lineTo(x+i*226,H-horizon);ctx.fill();
+  }
+  ctx.restore();
+  for(const [x,y,w,h,skew] of [[156,54,130,.098,-.11],[107,49,79,.09,-.05],
+                               [370,44,120,.145,-.43],[309,8,91,.074,-.015]]) {
+    const [sx,sy]=project(V(x,y,0));
+    const [end]=project(V(x+w,y,0));
+    ctx.save();
+    ctx.translate(sx,sy);
+    ctx.rotate(skew);
+    ctx.scale(end-sx,(end-sx)*h);
+    const g=ctx.createRadialGradient(0,0,0,0,0,1);
+    g.addColorStop(0,"#000000E6");g.addColorStop(.54,"#00000091");g.addColorStop(1,"#00000000");
+    ctx.fillStyle=g;ctx.fillRect(-1,-1,2,2);
+    ctx.restore();
+  }
+}
+function legShot(st,t) {
+  const {W,H,ctx,safe,isPortrait:p}=st;
+  const pan=smoothstep(0,3.18,t),push=smoothstep(4.1,6,t);
+  const scale=(p?5.24:3.88)*(1+.044*pan+(p ? .088 : .018)*push);
+  const x=p?121-5*pan:246-6*pan-5*push, y=p?148+8*pan:131+1.9*pan-1.9*push;
+  ortho(W,H,x,y,scale);
+  studio(st,v=>[W/2+(v.x-x)*scale,H/2-(v.y-y)*scale]);
+  const u=.18+.74*smoothstep(.12,2.51,t)+.08*smoothstep(3.03,5.86,t);
+  const lift=smoothstep(4.64,5.57,t);
+  traceVein(u,lift);
+  const project=plate(st,legs);
+  const [tx,ty]=project(medial.model.localToWorld(highlight(.237,lift)));
+  const a=smoothstep(.75,1.22,t)*(1-smoothstep(4.66,5.92,t));
+  const lx=p?safe.left+12:tx+326;
+  leader(ctx,[[p?tx-120:lx-81,ty],[tx,ty]],a);
+  ctx.save();
+  ctx.shadowOffsetX=3;ctx.shadowOffsetY=4;
+  label(st,"Saphenous vein",lx,ty,p?59:70,p?tx-lx-149:safe.right-lx-10,"#FFFFFF",a,"left",600);
+  ctx.restore();
+}
+
+// 4 • Open longitudinal section. Both cusps fold from the same sinus profile
+// as the vein wall. Their free edges meet only after the last disc has passed.
+const valve=new THREE.Scene();
+const sinus=y=>48+8*bell((y-17)/35);
+const inside=finish("#75101C",.08,`
+  c=vec3(.12,.009,.026)+base*pow(abs(n.x),1.8);
+  c*=.91+.15*grain(P.xy*vec2(.64,.043)+grain(P.xy*.1));
+  c+=vec3(.09,.012,.016)*(1.-smoothstep(0.,74.,abs(P.y)));
+`);
+const outer=finish("#445698",.27);
+const media=finish("#BD6661",.13,`
+  vec2 tissue=P.xy+grain(P.xy*.37);
+  c*=.74+.32*grain(tissue*vec2(2.7,.39))+.17*grain(tissue*2.9);
+`);
+const lining=finish("#F3AA96",.18);
+const cusp=finish("#E3D3ED",.22,`
+  float light=abs(dot(n,normalize(vec3(.4,.7,.58))));
+  float depth=smoothstep(-52.,0.,P.z);
+  c=mix(vec3(.39,.17,.24),base,.15+.46*depth+.27*abs(n.z));
+  c+=.14*pow(light,5.)+.036*(grain(P.zy*vec2(1.7,.15))-.5);
+  c+=vec3(.27,.24,.23)*smoothstep(-4.,1.8,P.z);
+`);
+const pearl=finish("#FFF2F2",.28);
+const extent=306;
+mesh(valve,surface(96,160,(u,v)=>{
+  const y=lerp(-extent,extent,v),a=PI*(u-.5),r=sinus(y);
+  return [r*sin(a),y,-r*cos(a)];
+}),inside);
+const leaves=[];
+function leaflet(side,u,v,open) {
+  const a=u*1.21;
+  const y=lerp(-35+(56+11*open)*v,27+2*open,u*u)+3.6*v*sin(PI*u);
+  const base=sinus(y)+.35;
+  const reach=1-(1-u*u)*Math.pow(v,1.86)*(1-.62*open)-.09*sin(PI*v)*(1-u);
+  const x=side*base*cos(a)*reach;
+  const z=-base*sin(a)+1.8*cos(a);
+  return [x,y,z];
+}
+for(const side of [-1,1]) {
+  for(const [r0,r1,depth,mat] of [[-.25,2.6,1.9,lining],[2.6,11,1.8,media],[11,17,3.4,outer]]) {
+    mesh(valve,surface(14,192,(u,v)=>{
+      const y=lerp(-extent,extent,v);
+      return [side*(sinus(y)+lerp(r0,r1,u)),y,depth*sin(u*PI)];
+    }),mat);
+  }
+  const patch=mesh(valve,surface(32,38,(u,v)=>leaflet(side,u,v,0)),cusp);
+  const edge=mesh(valve,surface(12,32,(u,v)=>{
+    const [x,y,z]=leaflet(side,0,v,0);
+    return [x+1.09*cos(TAU*u),y,z+1.09*sin(TAU*u)];
+  },true),pearl);
+  for(const obj of [patch,edge]) obj.frustumCulled=false;
+  leaves.push({side,patch,edge});
+}
+function flex(open) {
+  for(const {side,patch,edge} of leaves) {
+    const sheet=patch.geometry.attributes.position, border=edge.geometry.attributes.position;
+    for(let j=0;j<=38;j++) for(let i=0;i<=32;i++)
+      sheet.setXYZ(j*33+i,...leaflet(side,i/32,j/38,open));
+    for(let j=0;j<=32;j++) {
+      const [x,y,z]=leaflet(side,0,j/32,open);
+      for(let i=0;i<12;i++) border.setXYZ(j*12+i,x+1.09*cos(TAU*i/12),y,z+1.09*sin(TAU*i/12));
+    }
+    sheet.needsUpdate=border.needsUpdate=true;
+    patch.geometry.computeVertexNormals();
+    edge.geometry.computeVertexNormals();
+  }
+}
+const venousRed=finish("#DF0710",.72,redSurface);
+const flow=[];
+for(let row=-8;row<=22;row++) {
+  const count=row%3===0?1:2;
+  for(let i=0;i<count;i++) {
+    const m=mesh(valve,disc,venousRed);
+    const r=8.7+seed()*3.55;
+    m.scale.setScalar(r);
+    flow.push({m,passed:row<9,phase:TAU*seed(),x:count===1?0:(i?1:-1)*15,
+      z:-4-15*seed(),y:row<0?53-29*row:-62-29*row-(row>=9?110:0)+i*7});
+  }
+}
+function valveShot(st,t) {
+  const {W,H,ctx,safe,isPortrait:p}=st;
+  blue(st);
+  const zoom=smoothstep(0,1.62,t);
+  const s=(p?3.97:5.46)*(.9+.1*zoom);
+  const cx=p?306:696;
+  ortho(W,H,(W/2-cx)/s,lerp(-10,5,zoom),s);
+  const close=smoothstep(3.78,4.68,t);
+  const open=smoothstep(.05,1.06,t)*(1-close);
+  flex(open);
+  // Integrate a trapezoidal speed profile analytically for arbitrary seeks.
+  const ramp=clamp((t-.44)/.72), brake=clamp((t-3.43)/.72);
+  const distance=122*(.36*ramp*ramp+clamp(t-1.16,0,2.27)+.72*(brake-.5*brake*brake));
+  // A small pressure reversal seats the cusps. Only the leading packet
+  // settles back against the closed valve. The trailing cells slow below it.
+  const recoil=smoothstep(4.15,5.34,t), settle=smoothstep(5.34,6,t);
+  for(const {m,x,y,z,phase,passed} of flow) {
+    const shift=passed?-17*recoil+3*settle:10*smoothstep(4.15,6,t);
+    const h=y+distance+shift;
+    const width=.76+.6*smoothstep(29,91,Math.abs(h));
+    m.position.set(width*(x+3.2*sin(phase+h*.047)),h,z+4*cos(phase+h*.035));
+    const roll=distance+1.6*shift;
+    m.rotation.set(.69*sin(phase+.021*roll),.78*cos(.032*roll+phase),phase+.008*roll);
+  }
+  const project=plate(st,valve);
+  const end=project(V(...leaflet(1,.078,.76,open)));
+  const lx=p?614:1198,ly=H*.43;
+  const a=smoothstep(.22,.64,t);
+  leader(ctx,[[lx-22,ly],[lx-(p?58:121),ly],end],a,true);
+  const width=safe.right-lx-5;
+  label(st,"Venous valve",lx,ly,p?56:63,width,"#FFFFFF",a,"left",600);
+  const shut=t>=4.22;
+  const lines=shut?["Closes to prevent","backflow."]:
+    (p?["Opens for blood","flowing toward","the heart."]:["Opens as blood flows","toward the heart."]);
+  const show=shut?smoothstep(4.22,4.55,t):smoothstep(.6,1.02,t)*(1-smoothstep(3.72,4.12,t));
+  lines.forEach((line,i)=>label(st,line,lx,ly+101+i*59,46,width,"#DCF3FF",show));
+}
+
+const shots=[bloodShot,contents,legShot,valveShot];
+stage.start((t,st)=>{
+  const i=Math.min(shots.length-1,Math.floor(t/6));
+  shots[i](st,t-6*i);
+});
+</script>
+</body>
+</html>
