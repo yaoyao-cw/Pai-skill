@@ -1,0 +1,802 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The Missing Fox • Kento Bento Paper-Cut Heist Storyboard</title>
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import { ExplainerStage } from "/core/runtime/stage.js";
+import { createRng, noise2D, clamp, lerp, smoothstep as ramp, spring } from "/core/runtime/motion.js";
+
+const chapters = [
+  {start:0, end:4.5, title:'The broken cord'},
+  {start:4.5, end:9, title:'The company'},
+  {start:9, end:13.7, title:'Across the theatre'},
+  {start:13.7, end:18.5, title:'Three minutes'},
+  {start:18.5, end:24, title:'Behind the fox'}
+];
+const st = new ExplainerStage({
+  id:'kento-bento-blueprint', title:'The Missing Fox', duration:24, fps:30,
+  bg:'#18171F', chapters,
+  events:[
+    {t:0.8,sfx:'chime',gain:0.38}, {t:1.8,sfx:'sub_drop',gain:0.68},
+    {t:4.5,sfx:'whoosh',gain:0.46}, {t:6.5,sfx:'click',gain:0.4},
+    {t:9,sfx:'paper_flip',gain:0.66}, {t:9.6,sfx:'marker',gain:0.59},
+    {t:12.6,sfx:'pop',gain:0.45}, {t:13.7,sfx:'shutter',gain:0.65},
+    {t:14.55,sfx:'paper_flip',gain:0.8}, {t:16.05,sfx:'marker',gain:0.74},
+    {t:17.63,sfx:'shutter',gain:0.36}, {t:18.5,sfx:'sub_drop',gain:0.57}, {t:20.2,sfx:'whoosh',gain:0.6},
+    {t:21.5,sfx:'chime',gain:0.5}
+  ]
+});
+const c = st.ctx, ink = '#100C15', ivory = '#FAF3ED', red = '#B53031';
+const tau = Math.PI*2;
+function place(x,y,s,angle,draw) {
+  c.save();
+  c.translate(x,y);
+  c.rotate(angle);
+  c.scale(s,s);
+  draw();
+  c.restore();
+}
+function opacity(a,draw) {
+  if (a <= 0) return;
+  c.save();
+  c.globalAlpha *= clamp(a);
+  draw();
+  c.restore();
+}
+function mirror(draw) {
+  for (const side of [-1,1]) {
+    c.save();
+    c.scale(side,1);
+    draw(side);
+    c.restore();
+  }
+}
+function shade(color,blur,y,draw) {
+  c.save();
+  c.shadowColor = color;
+  c.shadowBlur = blur;
+  c.shadowOffsetY = y;
+  draw();
+  c.restore();
+}
+function paint(path,fill,line,width) {
+  if (fill) { c.fillStyle=fill; c.fill(path); }
+  if (line) { c.lineWidth=width; c.strokeStyle=line; c.stroke(path); }
+}
+function shape(d,fill=ink,line=null,w=3) { paint(new Path2D(d),fill,line,w); }
+function pen(d,w=2,color=ink) { shape(d,null,color,w); }
+function oval(x,y,rx,ry,fill,line=null,w=3) {
+  const p = new Path2D();
+  p.ellipse(x,y,rx,ry,0,0,tau);
+  paint(p,fill,line,w);
+}
+function box(x,y,w,h,color) { c.fillStyle=color; c.fillRect(x,y,w,h); }
+function gradient(x,y,u,v,...colors) {
+  const g = c.createLinearGradient(x,y,u,v);
+  colors.forEach((color,i)=>g.addColorStop(i/(colors.length-1),color));
+  return g;
+}
+function pool(x,y,r,light,dark) {
+  const g = c.createRadialGradient(x,y,0,x,y,r);
+  g.addColorStop(0,light);
+  g.addColorStop(1,dark);
+  return g;
+}
+
+// A fixed, full-gate wash. Keep the ink edges sharp and let the paint underneath mottle.
+function makeStock() {
+  const paper=document.createElement('canvas');
+  paper.width=paper.height=1024;
+  const g=paper.getContext('2d'), im=g.createImageData(1024,1024), rng=createRng(301);
+  for (let y=0;y<1024;y++) for (let x=0;x<1024;x++) {
+    const i=(y*1024+x)*4;
+    const n=4*noise2D(x/115,y/135,81)+2*noise2D(x/17,y/19,9)+9*(rng()-.5);
+    im.data[i]=im.data[i+1]=im.data[i+2]=n>0?255:0;
+    im.data[i+3]=Math.abs(n);
+  }
+  g.putImageData(im,0,0);
+  return paper;
+}
+const stock=makeStock();
+// The blotchy blue paint is on the set. The much finer paper grain covers the cels too.
+function makeWash() {
+  const paper=document.createElement('canvas');
+  paper.width=384;
+  paper.height=288;
+  const g=paper.getContext('2d'), im=g.createImageData(384,288);
+  for (let y=0;y<288;y++) for (let x=0;x<384;x++) {
+    const n=34*noise2D(x/70,y/80,42)+21*noise2D(x/29,y/36,84)+10*noise2D(x/11,y/15,7);
+    im.data.set(n>0?[159,218,246,n]:[12,16,51,-n],(384*y+x)*4);
+  }
+  g.putImageData(im,0,0);
+  return paper;
+}
+const wash=makeWash();
+function finish(w,h) {
+  c.drawImage(stock,0,0,w,h);
+  place(w/2,h/2,1,0,()=>{
+    c.scale(w/2,h/2);
+    const falloff=c.createRadialGradient(0,-.08,.56,0,0,1.47);
+    falloff.addColorStop(0,'#110B2000');
+    falloff.addColorStop(.68,'#0D081613');
+    falloff.addColorStop(1,'#0904125C');
+    box(-1,-1,2,2,falloff);
+  });
+}
+
+// Head coordinates are relative to the eyeline. The lids move independently of
+// the pupils so that closing an eye never scales a pupil into a horizontal dash.
+function eyes({open=1,look=0,frown=0,guard=false,soft=false,calm=false}) {
+  mirror(side=>{
+    const tilt=calm?-.02:-.084-.205*frown;
+    const width=guard ? 1 : soft ? .77 : calm ? .70 : .88;
+    place(guard?74:68,side*(calm?-2:1),width,tilt,()=>{
+      // Two ink arcs meet at the outer corner. On closed lids the line bows the other way.
+      const h=(guard?22:soft?11:calm?13:14)*open;
+      const lid=`M-48 3 Q-15 ${7-h*1.6} 48 -1 Q19 ${1.67*h+8} -48 3Z`;
+      if(open>.08) {
+        shape(lid,guard?'#EEEAF0':'#FFFEFB');
+        c.save();
+        c.clip(new Path2D(lid));
+        shape(`M-51 6 Q-8 ${-2*h} 52 -2 Q14 ${-.6*h} -52 9`,guard?'#69426354':'#6C536736');
+        const px=(guard?-9:-6)+look*side*18;
+        const r=guard?4.1:soft?7:calm?9.4:8.7;
+        oval(px,guard?-3:calm?0:-1,r,r*.85,ink);
+        if(!guard) oval(px-2,-4,1.1,1,'#E3D5D6');
+        c.restore();
+        if(!calm) pen(`M-36 ${5+h*.27} Q10 ${h*1.46+8} 44 2`,1.25,'#694651');
+      }
+      const y=7-h*1.6;
+      shape(`M-49 4 Q-16 ${y-7} 53 -2 L45 1 Q8 ${y-1} -49 4`);
+      if(!calm) {
+        pen(`M-47 7 l7 3 M31 ${h*.44+7} q11 -2 17 -9`,1.15,'#75535D');
+        pen(`M-33 ${-h*.45-2} Q-2 ${-h-6} 27 ${-h*.5-3}`,1.25,guard?'#9B5A43':'#A67A83');
+      }
+      if(soft) shape('M29 -2 Q48 -5 58 -12 L51 -4 L62 -8 L46 1Z');
+    });
+    place(guard?74:67,(calm?-31:-26)-side*2-frown*4,.98,calm ? .04 : -.08-frown*.29,()=>{
+      if (soft) c.scale(.82,.48);
+      if (calm) shape('M-46 -4 Q-10 -8 46 -2 Q34 2 -46 4Z');
+      else {
+        shape('M-59 4 C-41 8 7 -11 45 -8 L59 -4 C27 -7 -18 11 -40 11 Q-54 12 -59 4');
+        shape('M-52 4 Q-21 -4 31 -9 Q2 -5 -47 8');
+      }
+    });
+    if(frown>.5) pen('M11 -13 l-3 7 M17 -10 q-2 6 -7 8',1.35,'#915442');
+  });
+}
+function ears(skin,half,offset) {
+  mirror(()=>{
+    place(offset,11,1,0,()=>{
+      shape('M-9 -9 C4 -55 38 -51 39 -15 C41 11 16 48 -10 37Z',skin,ink,3.7);
+      shape('M3 15 Q10 -35 24 -26 Q34 -21 27 1 Q25 -23 17 -12 L11 1 Q22 15 11 22Z',half);
+      pen('M4 7 Q15 -41 25 -20 L28 -8 M12 -9 Q21 9 12 15',2.1);
+    });
+  });
+}
+function mouth(y,smile,shout) {
+  place(0,y,1,0,()=>{
+    if(shout>.04) {
+      c.scale(1,shout);
+      shape('M-65 -2 L-34 -15 Q-5 -12 43 -23 L66 -11 Q46 27 7 33 Q-38 38 -65 -2Z','#260916',ink,4);
+      shape('M-42 16 Q-14 1 46 -4 Q24 44 -15 30 Q-32 26 -42 16','#8C1526');
+      shape('M-60 -1 L-47 -6 Q-45 9 -27 20 L-39 16Z M41 -17 L59 -9 Q48 12 27 20 Q40 7 43 -10 L-35 -11Z','#FFFAEC');
+      pen('M-52 10 Q-23 46 17 31 Q42 25 59 -7',2.3);
+    } else {
+      // Give the smile one continuous tapered corner, even at its widest.
+      const a=3-smile*4, b=4-smile*16, mid=-11+smile*39;
+      shape(`M-54 ${a} Q-6 ${mid-4.2} 53 ${b} Q-9 ${mid+3.3} -54 ${a}`);
+      pen(`M48 ${b-2} l9 3`,1.5);
+    }
+    pen(`M-9 ${17+24*shout+smile*6} q8 -3 17 -2`,1.8,'#573841');
+  });
+}
+// Two different silhouettes and light keys for the guard and the theatre company.
+function guardFace(open,look,rage,cry) {
+  const skin=gradient(0,-120,0,164,'#E8A663','#F3B978','#EAAF6D');
+  ears('#E6AE6D','#925442',173);
+  shape('M-177 -75 Q-204 101 -53 163 Q-4 189 54 162 Q194 96 176 -72 L129 -153 L-125 -156Z',skin,ink,3.6);
+  shape('M-170 -11 L-164 -90 L-126 -122 Q-72 -78 99 -88 L63 -105 L139 -100 L169 -3 L164 -127 L-137 -161Z','#B47148');
+  shape('M-168 22 Q-135 111 -57 134 L-38 155 Q0 171 45 148 Q135 109 164 27 Q135 139 20 170 L-24 169 Q-141 121 -168 22','#AD6647');
+  shape('M-178 0 L-195 -53 L-201 -37 Q-208 -115 -162 -149 L-184 -144 Q-123 -210 -49 -201 L-72 -213 Q54 -227 135 -178 L119 -194 Q209 -165 200 -66 L187 -76 L173 -10 L165 -73 L139 -111 Q107 -99 54 -111 L91 -96 Q6 -98 -86 -128 L-47 -106 Q-105 -116 -132 -136 L-162 -76 L-166 3Z','#141211','#0D0805',4);
+  shape('M-184 -104 Q-130 -209 -12 -187 L-60 -180 Q33 -192 148 -145 Q56 -168 -3 -152 L34 -145 Q-78 -145 -129 -155Z','#1B1815');
+  pen('M-178 -87 l18 -35 M125 -142 q45 8 51 41 M-65 -136 Q-21 -117 24 -117',1.45,'#080507');
+  shape('M-169 21 L-171 -36 L-142 -96 L-145 -49Z M161 -87 L171 -24 L169 7Z','#C77D49');
+  eyes({guard:true,open,look,frown:rage});
+  shape('M-21 56 Q-3 62 20 52 L14 70 L-9 70Z','#603638');
+  pen('M-15 56 Q1 61 18 53 M-4 67 l10 -1',2.5);
+  mouth(101,-.3,cry);
+  opacity(1-cry,()=>{
+    mirror(()=>pen('M106 37 l11 -6 M110 42 l14 -9 M83 105 l4 -8',1.15,'#8E533C'));
+  });
+  opacity(rage*(1-cry),()=>{
+    place(138,7+32*rage,1,.15,()=>{
+      shape('M0 -14 Q-14 8 -7 14 Q-1 21 5 14 Q11 9 0 -14','#FFDFB4','#915540',1.5);
+      pen('M-3 5 l0 5',2,'white');
+    });
+  });
+}
+
+function jacket(color,dark,skin,guard=false) {
+  shape('M-405 740 L-382 281 Q-376 195 -307 177 L-125 132 L-85 92 L88 87 L130 135 L304 177 Q374 194 382 281 L417 740Z',color,ink,5);
+  shape('M-370 260 Q-350 201 -302 190 L-127 148 L-192 189 L-165 182 L-279 209Z','#FFF4D523');
+  shape('M-98 75 L-87 168 L0 282 L93 162 L88 62Z',skin,ink,5);
+  shape('M-93 124 L-39 198 L55 192 L92 125Z','#230E247F');
+  mirror(()=>{
+    shape('M91 121 L106 99 L193 210 L117 197 L129 224 L6 344 L51 213Z',dark,ink,4);
+    shape('M98 104 L140 120 L192 211 L115 172 L15 282 L64 178Z',color,ink,4);
+    shape('M144 133 L180 201 L167 190Z M259 262 L319 334 L286 269 L302 271 L248 208 L271 262Z',dark);
+    pen('M144 153 L164 188 M282 236 Q343 320 314 391 M213 414 l-34 3',2);
+    if(guard) {
+      shape('M134 147 L304 177 L323 192 L294 201 L159 175Z',dark,ink,3);
+      oval(177,164,8,6,'#C19B5B',ink,2);
+    }
+  });
+  shape('M-7 307 L6 287 L9 740 L-5 740Z',dark);
+  for (let y=334;y<740;y+=88) {
+    oval(25,y,9,9,guard?'#A78D50':dark,ink,2);
+    pen(`M20 ${y-3} l5 -2`,1.5,'#F7DCA8');
+  }
+  if (guard) {
+    shape('M127 279 L196 272 L187 317 L161 336 L133 317Z','#B79854',ink,3);
+    pen('M136 287 L186 282 L179 311 L161 325 L141 312Z',3,'#624424');
+    shape('M160 288 L165 296 L177 295 L169 303 L171 314 L161 308 L152 315 L153 304 L144 299 L155 297Z','#65491D');
+  }
+}
+
+const lead={skin:'#FFF7F0', shadow:'#EACFCB', hair:'#343E51', shine:'#424D60', coat:'#8A3632', dark:'#521E28', tied:true};
+const cool={skin:'#D2D1DF', shadow:'#ACA6C0', hair:'#19193D', shine:'#242048', coat:'#542D50', dark:'#2C172E'};
+const still={...cool,skin:'#FAF1F4',shadow:'#E1C5D0',hair:'#38204A',shine:'#472459',coat:'#C10C34',dark:'#700B29'};
+const girl={...cool, hair:'#11122C', coat:'#404B70',dark:'#20233D', bob:true};
+const boy={...cool, hair:'#32273D',shine:'#41364F',coat:'#445467',dark:'#1D2738',specs:true};
+function companyFace(p,open,look,smile,frown) {
+  const {skin,shadow,hair,shine}=p;
+  ears(skin,shadow,159);
+  shape('M-158 -100 Q-183 -11 -146 75 Q-131 112 -48 148 Q-13 164 3 164 Q23 164 66 141 Q145 104 151 67 Q177 -13 152 -122 L19 -161Z',skin,ink,3.35);
+  shape('M-159 -9 Q-151 77 -110 100 Q-35 142 9 157 L-9 161 Q-139 118 -150 65Z',shadow);
+  if(!p.tied) shape('M-161 -8 L-119 -37 L-90 -34 L-22 -70 L-51 -37 L31 -61 L47 -45 L105 -82 L155 -14 L154 -113 L-107 -135Z',shadow);
+  eyes({open,look,frown,soft:p.bob,calm:p.tied});
+  if (p.specs) {
+    mirror(()=>{
+      oval(72,4,59,39,'#E0F1FF10',ink,3.2);
+      pen('M128 -6 L165 -16 M0 2 L14 2',3.5);
+      pen('M30 0 l19 -19 M39 1 l14 -13',2,'#FFFEF65E');
+    });
+  }
+
+  if (p.bob) {
+    shape('M-169 11 Q-216 -104 -143 -165 C-54 -239 111 -195 149 -128 Q207 -67 166 22 L133 -40 L121 -103 L84 -54 L85 -69 Q46 -35 -5 -38 L13 -59 Q-46 -25 -129 -40 L-157 46Z',hair,ink,4);
+    shape('M-179 -61 Q-134 -190 0 -175 Q-85 -150 -91 -119 L-61 -134 L-91 -99Z',shine);
+    pen('M-157 -73 l40 -40 M-143 -68 l32 -31',7,'#BD8192');
+  } else if (p.specs) {
+    shape('M-165 12 L-184 -89 L-209 -78 Q-174 -176 -81 -177 L-114 -198 Q-56 -201 10 -171 Q103 -188 206 -164 L174 -140 L240 -144 Q210 -95 167 -87 L184 -44 L153 -58 L155 11 L121 -70 L36 -100 L65 -56 L-72 -101 L-63 -48 L-130 -89Z',hair,ink,4);
+    shape('M-120 -149 Q8 -172 158 -156 L97 -137 L143 -136 L32 -121 L-18 -146Z',shine);
+  } else if(p.tied) {
+    shape('M-157 -50 L-97 -115 L-76 -129 L11 -56 L74 -128 L118 -102 L160 -34 L147 -136 L-100 -158Z',shadow);
+    shape('M-162 0 Q-214 -102 -132 -166 Q-93 -199 -25 -200 Q34 -213 95 -183 Q197 -132 161 -5 L149 19 L143 -72 Q131 -111 70 -142 L9 -65 Q-26 -93 -76 -139 Q-117 -123 -137 -92 L-151 18Z',hair,ink,3.2);
+    shape('M-163 -84 Q-144 -172 -41 -190 Q-111 -161 -129 -123 L-115 -131Z',shine);
+    pen('M-146 -106 Q-133 -133 -106 -148 M101 -150 Q136 -128 144 -103',1.3,'#1F2739');
+  } else {
+    shape('M-160 19 L-176 -23 L-174 -13 C-184 -149 -78 -219 23 -209 Q110 -201 151 -157 L143 -174 Q194 -128 164 -38 L172 -55 L153 17 L144 -54 Q146 -81 119 -118 Q105 -77 45 -51 Q65 -86 63 -126 Q28 -60 -55 -39 L-15 -97 Q-78 -47 -134 -42Z',hair,ink,3.25);
+    shape('M-163 -70 Q-122 -186 -10 -199 Q-69 -179 -105 -133 L-77 -150Z',shine);
+    shape('M-149 -47 Q-75 -64 -12 -113 Q-84 -52 -149 -47 M56 -72 Q71 -91 70 -132 Q75 -88 56 -72Z');
+    pen('M-163 -42 Q-133 -99 -94 -124 M-69 -38 Q-35 -59 4 -95 M114 -126 l21 31',1.45);
+  }
+  if(p.bob||p.tied) {
+    shape('M9 16 L15 54 L-9 59 L7 52Z',shadow);
+    pen('M9 15 L11 53 Q4 58 -13 56',1.7);
+  } else {
+    shape('M-16 51 Q-1 56 17 49 L1 58Z');
+    pen('M-5 61 l8 -1',1.2,'#9C7281');
+  }
+  if (p.specs) {
+    shape('M-62 80 Q-5 110 61 71 Q6 140 -62 80Z','#FFFBF7',ink,2.6);
+    pen('M-12 116 q16 3 25 -4',1.8);
+  } else {
+    // The tight-lipped still has only a short brush mark under the nose.
+    if(p===still) {
+      shape('M-22 86 Q-6 78 19 85 Q-2 83 -22 86Z');
+      pen('M-4 96 l7 -1',1.8,'#6D404C');
+    } else {
+      place(0,p.tied?78:86,p.bob ? .76 : p.tied ? 1 : 1.12,0,()=>mouth(0,smile,0));
+    }
+  }
+  // The same cheek mark identifies him in the doorway, in the photo and out of costume.
+  if(!p.bob&&!p.specs) oval(-94,37,2.45,2.25,'#49323C');
+  if(!p.tied) pen('M-113 26 l7 -6 M-106 29 l7 -6 M108 26 l6 -5 M0 133 l-3 4 M7 129 l-3 4',1.25,'#58354A88');
+}
+function actor(p,open,look,smile,angle) {
+  if (p.bob) shape('M-162 -106 Q-186 -40 -224 138 L-172 115 L-189 173 L195 165 L184 141 L222 154 Q192 27 155 -118Z',p.hair,ink,4);
+  if(p===still) {
+    mirror(()=>{
+      shape('M0 85 L119 100 L166 171 Q327 208 350 270 L385 650 H0Z',p.coat,ink,3.5);
+      shape('M0 337 L128 151 L198 179 L122 224 L135 251Z',p.dark,ink,3.3);
+      shape('M0 274 L104 77 L173 184 L99 166Z',p.coat,ink,4);
+      shape('M124 132 L154 172 L108 161Z M269 249 L298 341 L245 277Z',p.dark);
+      pen('M172 202 Q232 201 268 226 M219 241 l42 69',2,p.dark);
+    });
+    shape('M-85 112 L4 240 L77 110Z',p.skin,ink,3);
+    shape('M-75 121 L-25 192 L53 157 L75 112Z',p.shadow);
+    pen('M0 255 V630',3,p.dark);
+  } else if(!p.tied) jacket(p.coat,p.dark,p.skin);
+  if(p.specs) {
+    shape('M214 159 L269 172 L188 740 H129Z','#753F56',ink,4);
+    pen('M197 300 l57 9 l9 -50 l-59 -9Z M225 268 l4 21',6,'#AD93A4');
+  }
+  if(p.tied) {
+    // Stand collar and a muted green overcoat in the dressing room.
+    shape('M-51 111 L-19 232 L0 248 L23 223 L58 100Z',p.skin,ink,3);
+    shape('M-64 119 Q0 165 72 105 L53 165 L-20 183Z','#38242B');
+    shape('M-48 222 H48 V810 H-48Z',p.coat,ink,3);
+    for(let y=292;y<771;y+=103) {
+      oval(0,y,7.4,7.4,'#C9A167',ink,2);
+      pen(`M-3 ${y-2} l4 -2`,1.8,'#FDE8A5');
+    }
+    mirror(()=>{
+      shape('M110 118 Q286 202 303 243 Q350 299 378 810 H14 L18 239Z','#737957',ink,4);
+      shape('M23 238 L140 139 L213 175 L112 302 L124 260 L31 411Z','#464E3D',ink,3);
+      shape('M9 266 L21 153 L115 85 L170 188 L112 233 L67 180Z',p.coat,ink,4);
+      pen('M113 99 L142 161 M210 208 l-84 120',2,p.dark);
+    });
+  }
+  place(0,0,p.bob ? .96 : 1,angle,()=>{
+    if (p.bob) c.scale(.9,1.04);
+    if (p.specs) c.scale(1.02,.9);
+    companyFace(p,open,look,smile,p.tied?0:p.bob?-.32:p.specs?-.15:.23);
+  });
+}
+
+// The snapped braid is pinched between the index finger and the thumb.
+function cordHand(t) {
+  shape('M-129 335 L-103 169 Q-155 99 -127 26 L-76 -39 Q-57 -54 -26 -35 L9 -16 Q28 -3 8 17 L-44 7 L-59 44 L-12 66 L7 125 Q-1 176 -39 199 L-31 346Z','#D89258',ink,4);
+  shape('M-119 33 L-78 -27 Q-64 -44 -39 -38 L7 -13 L-51 -23 L-90 18Z','#F9C67F');
+  shape('M-131 98 Q-98 168 -65 132 L-24 97 L-35 187 L-89 203 L-102 167Z','#A5533E');
+  place(6,0,1,.11+.27*Math.sin(t*5)*Math.exp(-.6*t),()=>{
+    pen('M-8 -3 Q16 -32 25 23 Q36 69 21 130',9,ink);
+    pen('M-8 -3 Q16 -32 25 23 Q36 69 21 130',5,'#C62233');
+    pen('M20 130 l-8 21 M22 129 l5 14 M21 129 l-1 19',2.4,'#DB3630');
+    oval(25,106,16,17,'#EFB44C',ink,3);
+    pen('M10 105 L39 109 M26 109 l-3 12',2.6);
+    oval(19,99,4,3,'#FFF4B8');
+  });
+  shape('M-91 88 Q-72 54 -53 20 L-22 -1 Q11 -22 18 4 Q24 22 -15 46 L-32 95','#EEB474',ink,4);
+  shape('M-21 13 Q6 -13 14 2 Q12 15 -7 22Z','#FAC988','#9C563E',1.6);
+  for (let i=0;i<3;i++) place(-14-i*13,78+i*32,1,.16,()=>{
+    shape('M-63 -13 Q-39 -28 -1 -19 Q17 -8 5 8 L-33 20 L-58 14','#D99560',ink,3);
+    pen('M-16 -13 L-12 8 M-57 -6 l8 13',1.5,'#A45B3B');
+  });
+  shape('M-180 640 Q-184 420 -128 183 L-21 204 Q-12 270 -5 321 L-14 315 L24 640Z','#38452B',ink,4);
+  pen('M-125 202 L-24 222',4,'#171A19');
+  shape('M-140 266 L-104 322 L-128 271 L-111 288 L-132 235Z M-11 313 L-53 391 L-18 356 L-3 417Z','#20271E');
+}
+function alarm(t) {
+  const {W:w,H:h,isPortrait:v}=st;
+  const rise=ramp(.07,1.06,t), shock=ramp(1.71,1.91,t), push=ramp(.16,1.67,t);
+  const release=ramp(2.3,4.52,t), dark=1-ramp(.49,.81,t);
+  const cx=w*(v ? .517 : .559), cy=h*(v ? .352 : .522);
+  box(0,0,w,h,pool(cx,cy,Math.max(w,h)*.56,'#302B35','#17171F'));
+  opacity(.37,()=>c.drawImage(wash,0,0,w,h));
+  // Brief double exposure of the fox as the guard remembers the exhibit.
+  st.useCamera({
+    zoom:1+.05*push+.068*shock-.021*release,
+    x:v?8*shock:62*shock, y:v?-27*shock:0,
+    shake:5*shock*(1-ramp(1.92,2.18,t)),t
+  },()=>{
+    place(cx,cy,v?1.99:2.16,0,()=>{
+      c.scale(v?1:1.1,1);
+      place(0,-23*shock,1,0,()=>{
+        c.scale(1+.085*shock,1);
+        jacket('#3C492C','#242D21','#B9734E',true);
+      });
+      place(-6*rise+6*shock,6*rise-8*shock+5*release,1,-.056*rise+.06*shock,()=>{
+        guardFace(ramp(.67,.8,t),-.99*rise+.85*shock-.18*release,.12+.88*rise,
+          ramp(1.72,1.88,t)*(1-.36*ramp(2.83,3.29,t)+.14*ramp(3.36,3.56,t)));
+      });
+    });
+    opacity(.68*dark,()=>box(-400,-400,w+800,h+800,'#201529'));
+    opacity(.54*dark,()=>{
+      place(cx,cy+63-90*t,1.18,-.11,()=>{
+        c.globalCompositeOperation='screen';
+        fox();
+        oval(0,164,174,8,'#E6C1A2');
+      });
+    });
+    place(v?379:391+43*shock,(v?1095:457)+(1-rise)*(v?388:302)+release*68,
+      v?2.19:1.7,-.11+.07*shock,()=>cordHand(t));
+  });
+}
+function propCase() {
+  // Worn curved case slung over the shoulder. Double seam and a pair of brass catches.
+  const edge='M-65 404 Q-118 385 -92 298 L-62 74 Q-56 28 -103 -37 C-186 -169 -119 -290 -9 -292 C114 -303 180 -145 103 -55 Q56 7 61 53 L103 327 Q101 391 54 409Z';
+  shape(edge,'#663652',ink,4.5);
+  place(9,3,.95,0,()=>shape(edge,'#854D71','#BF8193',3));
+  shape('M-53 -261 Q-147 -210 -113 -122 Q-116 -217 -53 -261Z','#C28290');
+  pen('M-125 -162 Q-117 -143 -57 -143 L107 -143 M-67 66 L57 66',3,'#542640');
+  shape('M-44 -249 Q-11 -260 36 -248 V-211 H-44Z','#C7B2AC','#592F4C',3);
+  pen('M-37 -239 h37 M-37 -231 h56 M-37 -222 h16',2,'#794C63');
+  for(const x of [-75,41]) {
+    shape(`M${x} -166 h32 v50 h-32Z`,'#C6A598',ink,3);
+    pen(`M${x+7} -158 v22 h18 v-22`,3,'#735773');
+  }
+}
+function company(t) {
+  const {W:w,H:h,isPortrait:v}=st;
+  const step=ramp(.08,1.73,t), tilt=ramp(1.58,2.58,t), push=ramp(.25,4.54,t);
+  const blink=1-ramp(1.49,1.56,t)+ramp(1.62,1.73,t);
+  const center=w*.51, side=v?229:626;
+  const lift=v?640:591, spread=(1-step)*(v?48:98);
+  box(0,0,w,h,gradient(0,0,0,h,'#416491','#5E8AB5','#192643'));
+  st.useCamera({zoom:1.02+.05*push,x:33*push},()=>{
+    // Look slightly up into a raked, unlit stage door.
+    place(w*.56,h*.095,1,-.047,()=>{
+      const a=w*(v ? .38 : .247);
+      shape(`M${-a-32} ${h} L${-a-44} -21 L${a+26} -35 L${a+55} ${h}Z`,'#1F3354');
+      shade('#11162ADB',32,7,()=>box(-a-19,-12,a*2+38,h,'#1B2745'));
+      box(-a,0,a*2,h,gradient(0,0,0,h,'#020112','#03010A','#12152E'));
+      mirror(()=>{
+        pen(`M${a+40} -29 l17 ${h+40}`,9,'#82A7C54A');
+        for(let y=27;y<h;y+=v?355:285) {
+          const d=`M${a+110} ${y} l870 -45 v150 l-870 30Z`;
+          shape(d,'#39598570','#112B5164',18);
+          pen(`M${a+115} ${y+154} l863 -24`,8,'#8DB7DE66');
+        }
+        pen(`M${a} -17 l890 -113`,19,'#283E61');
+      });
+    });
+    c.drawImage(wash,-70,-60,w+140,h+110);
+    box(0,0,w,h,pool(.49*w,.48*h,w*.6,'#15102500','#0D0B2B34'));
+  });
+  st.useCamera({zoom:1+.054*push,y:push*(v?61:18)},()=>{
+    const bob=7*Math.sin(2.9*t);
+    place(center-side+spread,lift-36*step+bob,v?1.14:1.04,-.14,()=>{
+      const lid=1-ramp(2.62,2.7,t)+ramp(2.74,2.86,t);
+      place(-31,-87,1.03,1.01,propCase);
+      actor(girl,lid,-.84+.42*tilt,.93,-.09+.082*tilt);
+    });
+    place(center+side-spread,lift+(v?67:83)-34*step-bob,v?1:.91,.12,()=>{
+      actor(boy,1-ramp(.85,1.13,t)+.74*ramp(3.25,3.53,t),-.7,.79,-.094);
+    });
+    box(-50,-50,w+100,h+150,'#223F722F');
+    // The lead leans toward the lens. His shoulders come up before the chin drops.
+    place(center,lift+(v?442:-9)+75*(1-step)-4*push,(v?1.69:1.1)+.18*step,0,()=>{
+      c.scale(v?1:1.06,1);
+      place(0,-47*step,1,0,()=>{
+        c.scale(1.12,1);
+        jacket(cool.coat,cool.dark,cool.skin);
+        shape('M-90 107 Q-46 215 -2 227 Q56 211 81 119Z','#100E1F');
+        mirror(()=>{
+          shape('M217 172 Q259 213 298 337 L264 296 L281 349 L236 304 Q253 247 217 172','#381F3B');
+          pen('M157 166 Q190 186 200 219 M235 232 l12 22',1.9);
+        });
+      });
+      place(-9*tilt,11*step-5*tilt,1,-.043*tilt,()=>{
+        companyFace(cool,blink,.67-1.32*tilt,.24+.91*ramp(.89,1.99,t),.27);
+      });
+    });
+  });
+}
+
+// One prop drawing is shared by the display, floor plan, second print and reveal.
+function fox(cast=false) {
+  const outline='M0 -129 Q52 -133 89 -118 Q121 -183 180 -214 Q205 -140 169 -26 Q182 84 44 145 Q0 176 -44 145 Q-182 84 -169 -26 Q-205 -140 -180 -214 Q-121 -183 -89 -118 Q-52 -133 0 -129Z';
+  if (cast) shade('#230B1CAA',20,14,()=>shape(outline,ink));
+  shape(outline,gradient(0,-123,0,155,'#FFFBE7','#FAF3ED','#E7C7BA'),ink,3.7);
+  mirror(()=>{
+    shape('M101 -114 Q125 -166 174 -199 Q186 -143 165 -72 L148 -98 L158 -159Z',red);
+    shape('M44 -96 Q96 -81 133 -102 Q115 -66 73 -58 L96 -74Z',red);
+    shape('M20 21 C52 -34 94 -15 141 -50 Q121 17 51 18 L34 36Z','#BC3032');
+    shape('M32 11 Q65 -12 125 -31 Q98 11 32 11Z','#231222',ink,3);
+    shape('M55 58 Q115 43 152 5 Q144 39 104 53 L131 50 Q106 74 57 73 L88 63Z',red);
+    shape('M27 75 Q30 104 113 82 Q62 119 28 102 L0 98 L0 91Z','#B92F32');
+    oval(54,-45,7,7,'#C49444');
+    pen('M28 130 Q63 121 81 104',2,'#8B5547');
+  });
+  shape('M0 -94 L19 -60 L0 -10 L-19 -60Z',red);
+  shape('M-23 66 Q-2 57 23 66 Q0 96 -23 66Z');
+  pen('M0 76 v17 M-21 111 Q0 119 21 111',3);
+  oval(0,-105,9,9,'#D69A3D');
+}
+function ribbon(t) {
+  const bend=25*Math.sin(3.8*t-.3), tip=23*Math.sin(3.8*t-1.46);
+  // The knot stays pinned. The wave reaches the free end a few frames later.
+  if(st.isPortrait) {
+    shape(`M68 -137 C199 -166 251 ${-138+bend} 270 ${-56+bend}
+      Q${304+tip} 69 ${204+tip} 153 Q${247+tip} 89 231 66 L${210+tip} 111
+      Q${263+tip} -63 144 -60Z`,red,'#310D19',2.4);
+    shape(`M174 -103 Q268 ${-124+bend} ${256+tip} 29 Q244 -77 174 -103`,'#CC3C34');
+  } else {
+    shape(`M64 -175 C180 -51 223 ${-120+bend} 306 ${-144+bend}
+      C400 ${-170+bend} 435 ${-70+tip} 383 ${6+tip} Q385 ${-32+tip} 365 ${-50+tip}
+      Q369 ${3+tip} 321 ${28+tip} C386 ${-61+tip} 329 ${-102+bend} 276 ${-69+bend}
+      Q206 ${-19+bend} 126 -23Z`,red,'#300A12',2);
+    shape(`M171 -78 C266 ${-87+bend} 359 ${-208+bend} 392 ${-64+tip}
+      C348 ${-176+bend} 272 ${-60+bend} 171 -64Z`,'#CC3935');
+  }
+  shape('M-74 -189 Q-34 -215 49 -201 L68 -189Z',red,ink,2);
+}
+function fingers(lift) {
+  // Right hand grips the lower edge of the mask, then carries it to the temple.
+  shape('M212 290 L162 222 Q108 172 110 114 L126 33 L178 9 Q203 35 202 73 L213 134 Q216 169 200 201 L257 271Z','#E1B9AC',ink,4);
+  shape('M170 172 Q204 110 195 63 L210 131 Q218 164 195 203 L254 270 L231 280Z','#AD7A73');
+  shape('M151 156 Q108 135 91 103 L75 66 Q75 52 88 59 L112 80 L149 99',ivory,ink,3.8);
+  for(let i=0;i<3;i++) place(150+14*i,18+i*33,1,.22,()=>{
+    shape('M27 32 Q19 3 -1 -8 L-39 -12 Q-54 -10 -49 5 L-16 17 L-6 37','#F7E3DA',ink,3.5);
+    pen('M-33 -3 L-41 -4 M-10 4 l4 -5',1.5,'#A7706B');
+  });
+  place(176,210,1,-.43*lift,()=>{
+    shape('M-41 0 L47 -32 Q118 73 130 177 L124 167 Q149 314 163 396 L190 1150 L-47 1150 L-25 282 L-31 285 L-21 172Z','#747654',ink,4);
+    shape('M49 -23 Q125 97 119 157 L88 102 L98 143 L51 41 L-24 32 L52 12Z M-21 170 L42 126 L0 173 L30 164 L-24 234Z','#494D38');
+    shape('M-41 0 L47 -32 L69 3 L-37 36Z',lead.coat,ink,3);
+    pen('M-36 23 L57 -10 M-11 286 L44 212',3);
+  });
+}
+function mirrorLight(w,h,r) {
+  for(const x of [0,w]) {
+    const g=gradient(x,0,x+(x?-r:r),0,'#DAD1CD7A','#8F83922B','#220C1700');
+    box(x-2*r,-130,4*r,h+260,g);
+  }
+}
+function reveal(t) {
+  const {W:w,H:h,isPortrait:v}=st;
+  const lift=ramp(1.46,2.48,t), grin=ramp(2.74,3.77,t), end=ramp(3.76,5.49,t);
+  const lower=v?ramp(2.13,3.32,t):ramp(2.56,3.89,t);
+  const cx=w*(v ? .451 : .473),cy=h*(v ? .393 : .523);
+  box(0,0,w,h,pool(cx,cy,w*.59,'#251017','#10070A'));
+  opacity(.18,()=>c.drawImage(wash,0,0,w,h));
+  st.useCamera({zoom:1+.022*ramp(0,1.41,t)+.054*end,x:(cx-w/2)*lower,y:-12*lift},()=>{
+    const scale=v?1.86-.13*lift:2.13-.44*lift;
+    // Diffuse spill from the wings. Keep the middle of the stage nearly black.
+    mirrorLight(w,h,w*(v ? .065 : .094)*(1-.27*lift));
+    place(cx,cy,scale,0,()=>{
+      ribbon(t);
+      actor(lead,ramp(2.14,2.43,t),.68-.77*ramp(2.55,2.82,t),1.14*grin,-.029*grin);
+      // Lift at the wrist, then carry the mask away from the eyes. In portrait it rests below the chin.
+      const x=v?105*lift-98*lower:227*lift+21*lower;
+      const y=-59*lift-17*Math.sin(Math.PI*lift)+(v?447:651)*lower;
+      const turn=(v ? .29 : .4)*lift-.21*lower;
+      if(!v&&lower===1) return;
+      place(x,y,1.02-.23*lift+.08*lower,turn,()=>{
+        fox(true);
+        fingers(lift-.5*lower);
+      });
+    });
+  });
+}
+function wood(w,h) {
+  const rng=createRng(13);
+  for (let y=-280;y<h+300;y+=187) {
+    box(-300,y,w+600,187,gradient(0,y,0,y+187,'#59342A','#72432E','#4C2A24'));
+    box(-300,y,w+600,7,'#1E1117');
+    box(-300,y+8,w+600,3,'#E29C6039');
+    for(let j=0;j<34;j++){
+      const x=rng()*(w+650)-480;
+      pen(`M${x} ${y+10+rng()*170} q${rng()*300} ${rng()*21-10} ${rng()*800} 0`,rng()*4+.7,'#170B102E');
+    }
+  }
+  box(-300,-300,w+600,h+600,pool(w*.42,h*.48,Math.max(w,h)*.65,'#FFBD621D','#180E19D9'));
+}
+
+function theatre() {
+  shade('#140C18AC',23,21,()=>box(-70,-65,1560,890,'#AF9E82'));
+  box(-56,-51,1532,862,gradient(0,0,1180,720,'#4B7A9D','#33577B','#213858'));
+  c.drawImage(wash,-56,-51,1532,862);
+  for(let x=-40;x<1470;x+=32) box(x,-50,1,860,'#CCE7EE24');
+  for(let y=-32;y<810;y+=32) box(-56,y,1532,1,'#CCE7EE24');
+  pen('M-28 -24 H1448 V784 H-28Z M-22 -18 H1442 V778 H-22Z',2,'#C4DBDF96');
+  // Wall returns, jambs, swing arcs, a proscenium with stepped seating and a stair.
+  const walls='M1146 89 H97 V670 H1323 V89 H1250 M443 90 V327 M443 464 V670 M98 470 H213 M335 470 H443 M444 315 H565 M665 315 H843 V90 M843 315 V490 M843 600 V670 M1050 670 V405 H1323 M1050 405 V330 M1050 210 V89';
+  const line='#A5C6DA';
+  // Velour seats face the footlights. Leave an aisle to the door in the lower wall.
+  box(449,100,387,205,'#07193870');
+  shape('M453 96 L833 96 V144 Q739 171 451 144Z','#192C46',ink,3);
+  for(let i=0;i<10;i++){
+    const x=457+i*37;
+    const edge=141+11*Math.sin(Math.PI*i/9);
+    shape(`M${x} 90 h37 V${edge} q-18 6 -37 -2Z`,gradient(x,0,x+37,0,'#572C42','#9A4457','#48223B'));
+    oval(x+18,edge+5,3,3,'#F1CA86');
+  }
+  for(let row=0;row<3;row++) for(let col=0;col<8;col++) {
+    if(col===3) continue;
+    place(494+col*42,186+row*41,1,(col-3.5)*.024,()=>{
+      shape('M-14 -10 Q0 -14 14 -10 V11 H-14Z','#5E7390','#16283F',2);
+      shape('M-17 -5 L-12 0 V8 Q0 5 12 8 V0 L17 -5 V13 H-17Z','#A8BEC9','#112A40',2);
+    });
+  }
+  // The display is picked out by a warm pool of light.
+  box(114,103,314,234,pool(268,225,146,'#FFD48663','#E8C48300'));
+  place(273,225,1,st.isPortrait?Math.PI/2:0,()=>{
+    oval(0,55,91,21,'#14243F78');
+    shape('M-70 17 H69 L88 53 H-84Z','#263853',ink,3);
+    pen('M-83 49 H83',3,'#DCAC70');
+  });
+  box(1072,435,233,192,'#0C21377A');
+  for(let i=0;i<12;i++) box(1079+i*20,450,3,163,line);
+  pen('M1079 450 H1299 M1079 612 H1299 M1097 533 H1280 l-18 -9 M1280 533 l-18 9',3,line);
+  pen('M443 327 H327 A116 116 0 0 0 443 443 M213 470 V583 A113 113 0 0 0 326 470 M843 490 H747 A96 96 0 0 0 843 586 M1050 210 H1153 A103 103 0 0 1 1050 313 M1146 89 V-4 A93 93 0 0 1 1239 89',3,line);
+  pen('M565 315 V410 A95 95 0 0 0 660 315',2,'#93B6C5A3');
+  for(const [x,y,w,h] of [[140,527,50,102],[355,525,52,106],[478,453,64,172],[684,360,96,65],[143,137,38,135]]) {
+    box(x+6,y+9,w,h,'#0B213B94');
+    box(x,y,w,h,'#2D4966');
+    pen(`M${x} ${y} h${w} v${h} h${-w}Z`,3,line);
+    pen(`M${x+6} ${y+6} h${w-12} v${h-12} h${-w+12}Z`,1,'#89ADBE');
+    for(let i=17;i<h-6;i+=24) box(x+6,y+i,w-12,2,'#84AFC382');
+  }
+  place(0,18,1,0,()=>pen(walls,25,'#0E2038'));
+  pen(walls,29,'#142338');
+  pen(walls,19,'#DFDECE');
+  pen(walls,1.5,'#819BAD');
+  for(const [x,y,n] of [[100,89,87],[98,670,101],[456,315,9],[676,315,14],[1061,405,21]]) {
+    for(let j=0;j<n;j++) pen(`M${x+j*12} ${y+7} l7 -14`,1.5,'#6F8C9975');
+  }
+  pen('M95 33 H979 M96 22 V45 M443 22 V45 M843 22 V45 M38 89 V671 M24 90 H51 M24 670 H51',2,line);
+  pushpin(12,13);
+  pushpin(1408,746);
+}
+function pushpin(x,y) {
+  shade('#0E09169C',7,8,()=>oval(x,y,14,14,'#A02725','#47151C',2));
+  oval(x-4,y-4,5,4,'#E87A54');
+}
+function trail(t) {
+  const waypoints=[[273,234],[271,373],[281,393],[308,397],[580,393],[608,400],[617,424],
+    [615,529],[623,547],[650,552],[901,548],[929,540],[938,509],[940,299],
+    [949,276],[975,269],[1168,270],[1191,261],[1198,238],[1198,53]];
+  const lengths=waypoints.slice(1).map(([x,y],i)=>Math.hypot(x-waypoints[i][0],y-waypoints[i][1]));
+  const progress=ramp(.43,3.64,t);
+  let left=progress*lengths.reduce((sum,l)=>sum+l,0);
+  let [x,y]=waypoints[0], path='M273 234';
+  for (const [i,len] of lengths.entries()) {
+    const f=Math.min(1,left/len);
+    x=lerp(x,waypoints[i+1][0],f);
+    y=lerp(y,waypoints[i+1][1],f);
+    path+=` L${x} ${y}`;
+    if(left<=len) break;
+    left-=len;
+  }
+  pen(path,20,'#28132678');
+  pen(path,13,'#F5483D');
+  pen(path,2.3,'#FFB061');
+  const upright=st.isPortrait?Math.PI/2:0;
+  const arrival=ramp(3.54,3.72,t);
+  opacity(1-arrival,()=>{
+    oval(x,y,22,22,'#601E293F');
+    oval(x,y,15,15,'#D8322D','#FFF1D3',4);
+  });
+  place(273,225,.39,upright,fox);
+  if(arrival>0) {
+    place(1198,53,.331*spring(t-3.53),upright,fox);
+    const ring=ramp(3.82,4.57,t);
+    c.beginPath();
+    c.ellipse(1198,48,91,85,-.21,-1.75,-1.75+6.67*ring);
+    c.strokeStyle='#F44736';
+    c.lineWidth=6;
+    c.stroke();
+  }
+}
+function plan(t) {
+  const {W:w,H:h,isPortrait:v,safe}=st;
+  wood(w,h);
+  const follow=ramp(.37,3.77,t)-.5;
+  const s=(v?safe.h:safe.w)/1535;
+  const arrive=ramp(3.51,4.69,t), turn=1-ramp(-.02,.52,t);
+  st.useCamera({
+    zoom:1+.025*Math.sin(Math.PI*t/4.7)+.018*arrive-.094*turn,
+    x:v?-17*arrive:follow*66, y:v?-follow*106:-18*arrive
+  },()=>{
+    place(w/2,h/2,s,-.022-.049*turn+(v?-Math.PI/2:0)+.02*ramp(0,4.5,t),()=>{
+      c.translate(-710,-380);
+      theatre();
+      trail(t);
+    });
+  });
+}
+
+function display() {
+  box(-300,-315,600,530,gradient(0,-315,0,200,'#28111A','#A33B30','#3D1B22'));
+  for(let x=-320;x<310;x+=99) {
+    box(x,-315,58,535,gradient(x,0,x+58,0,'#250D1600','#250D1659','#250D1600'));
+  }
+  shape('M-74 -315 H74 L283 213 H-283Z','#FFD77D26');
+  box(-300,117,600,100,'#361C20');
+  oval(0,132,202,27,'#1F1018');
+  box(-11,11,22,124,'#180E14');
+  shape('M-157 155 L-137 116 H137 L157 155 V180 H-157Z','#271418',ink,4);
+  pen('M-155 154 H155 M-151 163 H151',3,'#B58253');
+  pen('M123 -110 Q201 -9 178 73',7,red);
+  oval(178,70,16,16,'#F3BB54',ink,3);
+  pen('M163 71 H192 M178 72 V85',2);
+  place(0,-62,.96,0,fox);
+}
+function blueBackdrop(x,y,w,h) {
+  box(x,y,w,h,pool(x+w*.54,y+h*.37,Math.max(w,h)*.64,'#79BADD','#3C75A2'));
+  c.drawImage(wash,x,y,w,h);
+}
+function snapshot() {
+  blueBackdrop(-300,-315,600,540);
+  place(-57,-64,1.05,-.068,()=>{
+    actor(still,1,.25,.09,.055);
+    place(177,-81,.45,.36,fox);
+  });
+}
+function recognition(t) {
+  // Cut in on the portrait with the same light as the second print.
+  const {W:w,H:h,isPortrait:v}=st;
+  const push=ramp(-.08,1.02,t);
+  blueBackdrop(0,0,w,h);
+  st.useCamera({zoom:1+.095*push},()=>{
+    place(w*.486,h*(v ? .422 : .515),v?2.15:1.88,0,()=>{
+      actor(still,1,.47-.62*ramp(.09,.25,t),0,-.036+.044*push);
+    });
+  });
+  opacity(.45*(1-ramp(0,.11,t)),()=>box(0,0,w,h,'#FFF3E5'));
+}
+
+function print(second,t) {
+  shade('#1A0C14C4',30,21,()=>box(-320,-340,640,680,'#E6DCC7'));
+  box(-320,-340,640,673,gradient(-320,-340,321,340,'#FEF6E3','#EBDDC2'));
+  box(-294,-314,588,524,'#45292A');
+  c.save();
+  c.beginPath();
+  c.rect(-290,-310,580,516);
+  c.clip();
+  if(second) snapshot(); else display();
+  shape('M-280 -327 L-108 -327 L-258 212 H-430Z','#FFFEF615');
+  c.restore();
+  // Impression on the uncoated margin, kept in the same transform as the print.
+  st.drawText(second?'21:09':'21:06',0,275,{
+    size:66,weight:700,family:'"Courier New",monospace',letterSpacing:2.5,role:'photo time',
+    baseline:'middle',align:'center',color:'#38212A',maxWidth:350
+  });
+  if(second) {
+    const p=ramp(2.28,3.16,t);
+    if(p>0) {
+      c.beginPath();
+      for(let i=0;i<=90;i++) {
+        const a=-1.9+7.14*i*p/90;
+        c.lineTo(118+119*Math.cos(a)+i*.12,-164+123*Math.sin(a)+i*.14);
+      }
+      c.strokeStyle='#C62925';
+      c.lineWidth=10;
+      c.stroke();
+    }
+  }
+}
+function evidence(t) {
+  const {W:w,H:h,isPortrait:v,safe}=st;
+  if(t>=3.93) return recognition(t-3.93);
+  const move=ramp(-.03,.99,t), drop=.81;
+  const land=ramp(drop,1.22,t), settle=ramp(1.21,1.47,t);
+  const s=v?safe.h/1610:safe.w/1585;
+  wood(w,h);
+  const cx=w/2, cy=safe.top+safe.h/2;
+  // Drop a solid print. Fading individual paint layers would show the frame through the face.
+  st.useCamera({
+    zoom:lerp(1.182,1,move)+.036*ramp(1.15,3.96,t),
+    x:v?0:lerp(-396,0,move),y:v?lerp(-386,0,move):0
+  },()=>{
+    place(cx-(v?0:399),cy-(v?374:14),s,-.081,()=>print(false,t));
+    if(t>=drop) {
+      const size=s*(1+.044*(1-land)-.012*(land-settle));
+      const x=cx+(v?0:401)+(v?58:40)*(1-land);
+      const y=cy+(v?379:15)-(v?4:49)*(1-land);
+      place(x,y,size,.07+.062*(1-land)-.023*(land-settle),()=>print(true,t));
+    }
+  });
+}
+const shots=[alarm,company,plan,evidence,reveal];
+st.start(t=>{
+  const i=chapters.findLastIndex(ch=>t>=ch.start);
+  c.save();
+  c.lineCap='round';
+  c.lineJoin='round';
+  shots[i](t-chapters[i].start);
+  finish(st.W,st.H);
+  c.restore();
+});
+</script>
+</body>
+</html>

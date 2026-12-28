@@ -1,0 +1,51 @@
+{
+  "id": "mindset-minimal-ink",
+  "station": "07-courses-books",
+  "stationTitleEn": "Mindset, Psychology & Books",
+  "stationTitleZh": "认知心理、自律觉醒与拆书",
+  "order": 121,
+  "titleEn": "Minimal Ink Mindset Essays",
+  "titleZh": "极简思维哲理动画",
+  "taglineEn": "A reader loses their place. A little red bell shows how to get it back.",
+  "taglineZh": "一声提示音，忘了读到哪一行。跟着一只红铃铛，找回专注。",
+  "palette": [
+    "#30302F",
+    "#FAF7EF",
+    "#FF6461",
+    "#B6B5AD",
+    "#454542"
+  ],
+  "bgm": "minimal_pad",
+  "demoTitleEn": "The Noise Subtraction Principle",
+  "demoTitleZh": "噪音减法原理",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Canvas 2D ink contours and hand lettering",
+    "Three.js spatial thought orbits",
+    "Damped balance and pendulum motion",
+    "Seeded maze generation and route tracing"
+  ],
+  "bestForEn": [
+    "Attention and habit explainers",
+    "Everyday psychology stories",
+    "Illustrated book lessons"
+  ],
+  "bestForZh": [
+    "专注力与习惯养成",
+    "日常心理故事",
+    "图解读书笔记"
+  ],
+  "benchmarkChannel": {
+    "name": "A Better Mind",
+    "handle": "@abettermind",
+    "url": "https://www.youtube.com/@abettermind",
+    "subscribers": 250000,
+    "subscribersDisplay": "250K",
+    "referenceVideo": "https://www.youtube.com/@abettermind",
+    "referenceTitle": "Minimalist Psychology & Mindset Visuals"
+  }
+}

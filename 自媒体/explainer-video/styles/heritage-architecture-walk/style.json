@@ -1,0 +1,53 @@
+{
+  "id": "heritage-architecture-walk",
+  "station": "06-science-3d",
+  "stationTitleEn": "How Things Work & 3D Cutaways",
+  "stationTitleZh": "万物原理与三维视觉奇观",
+  "order": 93,
+  "titleEn": "Heritage Architecture Walk",
+  "titleZh": "古迹建筑三维漫游",
+  "taglineEn": "Descend from tiled rooftops to a Roman forum, walk beneath its marble arches and watch the roof rise one truss at a time.",
+  "taglineZh": "从陶瓦屋顶俯瞰古罗马广场，沿石柱走进大理石拱廊，看木屋架逐榀升起。",
+  "palette": [
+    "#F0E3CB",
+    "#CBB494",
+    "#AA5032",
+    "#762F2B",
+    "#C99C51",
+    "#394638",
+    "#342924"
+  ],
+  "bgm": "docu_drone",
+  "demoTitleEn": "Forum & Colonnade: Rebuilding Stone by Stone",
+  "demoTitleZh": "广场与柱廊：一石一柱重建古罗马",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js instanced masonry and fluted shafts",
+    "Procedural marble, timber and terracotta",
+    "Perspective dimension lines",
+    "Sequenced roof cutaway"
+  ],
+  "bestForEn": [
+    "Virtual heritage tours",
+    "Architectural reconstruction",
+    "Structural history explainers"
+  ],
+  "bestForZh": [
+    "古迹三维漫游",
+    "历史建筑复原",
+    "建筑结构与营造史科普"
+  ],
+  "benchmarkChannel": {
+    "name": "History in 3D",
+    "handle": "@historyin3d",
+    "url": "https://www.youtube.com/@historyin3d",
+    "subscribers": 110000,
+    "subscribersDisplay": "110K",
+    "referenceVideo": "https://www.youtube.com/watch?v=AVLwGCu5Ma0",
+    "referenceTitle": "Ancient Rome in 3D - Virtual walking from Porta Appia to St. Peter's basilica"
+  }
+}

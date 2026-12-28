@@ -1,0 +1,81 @@
+{
+  "id": "wealth-scale-skyscraper",
+  "station": "06-science-3d",
+  "stationTitleEn": "How Things Work & 3D Cutaways",
+  "stationTitleZh": "万物原理与三维视觉奇观",
+  "order": 89,
+  "titleEn": "3D City-Scale Size Comparison",
+  "titleZh": "三维城市尺度对比",
+  "taglineEn": "Stand beside a million-dollar cube, then watch a thousand of them rise above the city.",
+  "taglineZh": "从一块代表百万美元的金色立方体出发，看一千块如何叠成高楼。",
+  "palette": [
+    "#040710",
+    "#1467D3",
+    "#FFEA19",
+    "#FF2010",
+    "#FAFCFF",
+    "#E8A62C"
+  ],
+  "bgm": "editorial_pulse",
+  "bestForEn": [
+    "Million-to-billion comparisons",
+    "Orders of magnitude",
+    "Volume and floor counts"
+  ],
+  "bestForZh": [
+    "百万与十亿量级对比",
+    "数量级科普",
+    "体积与楼层换算"
+  ],
+  "demoTitleEn": "How Many Million-Dollar Cubes Make a Billion?",
+  "demoTitleZh": "十亿美元能叠出多少块百万美元立方体？",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js instanced beveled cubes",
+    "Procedural Earth and atmospheric scattering",
+    "Perspective camera cuts and projected rulers",
+    "ACES filmic lighting and directional shadows"
+  ],
+  "featured": true,
+  "featuredRank": 1,
+  "fps": 30,
+  "benchmarkChannel": {
+    "name": "MetaBallStudios",
+    "handle": "@MetaBallStudios",
+    "url": "https://www.youtube.com/@MetaBallStudios",
+    "subscribers": 1980000,
+    "subscribersDisplay": "1.98M",
+    "referenceVideo": "https://www.youtube.com/watch?v=OzuKknkJt-I",
+    "referenceTitle": "The INCREDIBLE DEPTH of the EARTH — Earth Layers"
+  },
+  "darkHorses": [
+    {
+      "name": "Big Data Factor",
+      "handle": "@BigDataFactor",
+      "subscribers": 104000,
+      "subscriber_source": "yt-dlp channel/videos or ytsearch metadata",
+      "recent_hit_title": "This is Wealth Inequality in Real Scale | Big Data Factor",
+      "recent_hit_url": "https://www.youtube.com/watch?v=c7sr46hxVM4",
+      "views": 377423,
+      "why_code_can_replicate": "Faceless real-scale wealth/space/game comparisons—instanced meshes + camera paths are pure Three.js",
+      "faceless": true,
+      "checked_at": "2026-12-12T14:30:00+08:00"
+    },
+    {
+      "name": "politizane",
+      "handle": "@politizane1",
+      "subscribers": 41400,
+      "subscriber_source": "yt-dlp channel/videos or ytsearch metadata",
+      "recent_hit_title": "Wealth Inequality in America",
+      "recent_hit_url": "https://www.youtube.com/watch?v=QPKKQnijnsM",
+      "views": 26728321,
+      "why_code_can_replicate": "Classic stacked-bar / wealth-block motion graphics; SVG/Canvas bars and camera moves recreate the viral grammar",
+      "faceless": true,
+      "checked_at": "2026-12-12T14:30:00+08:00"
+    }
+  ]
+}

@@ -1,0 +1,68 @@
+{
+  "id": "3d-globe-network",
+  "station": "05-finance-maps",
+  "stationTitleEn": "Business, Money & Global Maps",
+  "stationTitleZh": "商业拆解、财富逻辑与全球地图",
+  "order": 54,
+  "titleEn": "3D Subsea & Orbital Network",
+  "titleZh": "三维全球网络与光缆",
+  "taglineEn": "Trace a signal across the Atlantic, inside an armored fiber cable and through low Earth orbit.",
+  "taglineZh": "跟随信号跨越大西洋，剖开铠装海缆，再升至近地轨道。",
+  "palette": [
+    "#142235",
+    "#344A61",
+    "#ECF2F6",
+    "#1761AB",
+    "#65CEDD",
+    "#FFAD52"
+  ],
+  "bgm": "docu_drone",
+  "bestForEn": [
+    "Global cloud & CDN infrastructure films",
+    "Telecom, subsea cable & satellite explainers",
+    "Geopolitical & cross-border payment stories"
+  ],
+  "bestForZh": [
+    "全球云计算与 CDN 骨干网宣传片",
+    "海底光缆、低轨星链与通信科普",
+    "跨境金融清算与全球化基础设施叙事"
+  ],
+  "demoTitleEn": "How a Message Crosses the Atlantic",
+  "demoTitleZh": "一条消息如何跨越大西洋",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js",
+    "Natural Earth coastlines",
+    "GLSL ocean and atmospheric scattering",
+    "Helical cable cutaway",
+    "Orbital relay and projected labels"
+  ],
+  "fps": 30,
+  "benchmarkChannel": {
+    "name": "neo",
+    "handle": "@neoexplains",
+    "url": "https://www.youtube.com/@neoexplains",
+    "subscribers": 3050000,
+    "subscribersDisplay": "3.05M",
+    "referenceVideo": "https://www.youtube.com/watch?v=krSePO1QsDI",
+    "referenceTitle": "How the U.S. Doomsday Plane Works"
+  },
+  "darkHorses": [
+    {
+      "name": "VISION",
+      "handle": "@adin",
+      "subscribers": 840000,
+      "subscriber_source": "yt-dlp channel_follower_count",
+      "recent_hit_title": "How The Internet Travels Across Oceans",
+      "recent_hit_url": "https://www.youtube.com/watch?v=yd1JhZzoS6A",
+      "views": 11892944,
+      "why_code_can_replicate": "Subsea-cable globe storytelling in 3D; cable paths + ocean globe are classic Three.js scene graphs. Sub count is above ~50万 soft cap—kept because it is the clearest verified faceless globe/cable peer.",
+      "faceless": true,
+      "checked_at": "2026-12-12T13:20:00+08:00"
+    }
+  ]
+}

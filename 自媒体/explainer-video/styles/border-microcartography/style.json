@@ -1,0 +1,52 @@
+{
+  "id": "border-microcartography",
+  "station": "05-finance-maps",
+  "stationTitleEn": "Business, Money & Global Maps",
+  "stationTitleZh": "商业拆解、财富逻辑与全球地图",
+  "order": 71,
+  "titleEn": "Border Microcartography",
+  "titleZh": "边界微地理图解",
+  "taglineEn": "Follow a pin from a shaded world map into the twists of a single border.",
+  "taglineZh": "从世界地形图上的一个点，放大看清一条国界的曲折走向。",
+  "palette": [
+    "#0D304E",
+    "#768445",
+    "#DFCB96",
+    "#D00D30",
+    "#050507",
+    "#FFFFFF"
+  ],
+  "bgm": "docu_drone",
+  "demoTitleEn": "3 Countries Hidden Inside Other Countries",
+  "demoTitleZh": "藏在别国境内的三个国家",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js orthographic projection",
+    "Canvas vector boundaries and seeded hillshading",
+    "Geographic callouts and magnified border traces",
+    "Area-normalized silhouette comparison"
+  ],
+  "bestForEn": [
+    "Enclaves and exclaves",
+    "Political geography",
+    "Country size comparisons"
+  ],
+  "bestForZh": [
+    "飞地与内飞地",
+    "政治地理",
+    "国土面积对比"
+  ],
+  "benchmarkChannel": {
+    "name": "WonderWhy",
+    "handle": "@WonderWhy",
+    "url": "https://www.youtube.com/@WonderWhy",
+    "subscribers": 849000,
+    "subscribersDisplay": "849K",
+    "referenceVideo": "https://www.youtube.com/watch?v=ZPZnTAAGKvs",
+    "referenceTitle": "Fun Fact About Every Country in the World - Part 1"
+  }
+}
