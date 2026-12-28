@@ -1,0 +1,53 @@
+{
+  "id": "speculative-ship-systems",
+  "station": "06-science-3d",
+  "stationTitleEn": "How Things Work & 3D Cutaways",
+  "stationTitleZh": "万物原理与三维视觉奇观",
+  "order": 114,
+  "titleEn": "Speculative Ship Systems",
+  "titleZh": "科幻舰体系统剖视",
+  "taglineEn": "Orbit a starship, peel back its armor and follow a pulse from the core to the exhaust.",
+  "taglineZh": "环绕星舰，揭开装甲，追踪一道能量脉冲从核心穿过线圈、点亮尾焰的全过程。",
+  "palette": [
+    "#FFCC00",
+    "#0A0B0D",
+    "#F9E3C7",
+    "#DA2139",
+    "#71E8FF",
+    "#F4F6F8"
+  ],
+  "bgm": "editorial_pulse",
+  "demoTitleEn": "Can the Kestrel’s Q-Drive Double Its Thrust?",
+  "demoTitleZh": "红隼号的 Q 驱动器如何让推力翻倍？",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js hard-surface modeling",
+    "Sectioned hull meshes",
+    "Projected callouts",
+    "Procedural nebula",
+    "Canvas vector lettering"
+  ],
+  "bestForEn": [
+    "Fictional spacecraft tours",
+    "Propulsion system cutaways",
+    "Vehicle performance comparisons"
+  ],
+  "bestForZh": [
+    "科幻舰船导览",
+    "推进系统内部剖视",
+    "载具性能对比"
+  ],
+  "benchmarkChannel": {
+    "name": "Spacedock",
+    "handle": "@Spacedock",
+    "url": "https://www.youtube.com/@Spacedock",
+    "subscribers": 480000,
+    "subscribersDisplay": "480K",
+    "referenceVideo": "https://www.youtube.com/watch?v=xBce-xXLDxM",
+    "referenceTitle": "What Actually IS the \"q-drive\" ?"
+  }
+}

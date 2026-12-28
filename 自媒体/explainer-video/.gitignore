@@ -1,0 +1,12 @@
+node_modules
+node_modules/
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+out
+out/
+renders/
+tmp/
+*.tmp.*
+.env
