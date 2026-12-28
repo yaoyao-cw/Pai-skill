@@ -1,0 +1,15 @@
+{
+  "duration_sec": 6.4,
+  "seed": 42,
+  "actions": [
+    { "action": "click", "at_sec": 0.32, "label": "点开搜索框" },
+    { "action": "typing", "at_sec": 0.85, "text": "守拙音效", "key_times_sec": [0.85, 1.0, 1.17, 1.36] },
+    { "action": "backspace", "at_sec": 1.61, "label": "轻删一字" },
+    { "action": "whoosh", "at_sec": 1.92, "duration_sec": 0.48, "easing": "expo-out", "direction": "ltr", "label": "结果面板滑入" },
+    { "action": "soft_click", "at_sec": 2.26, "pan": -0.25, "label": "卡片 #1 落位" },
+    { "action": "soft_click", "at_sec": 2.48, "pan": 0.25, "label": "卡片 #2 落位" },
+    { "action": "select", "peak_at_sec": 2.92, "label": "主卡片焦点定格（高频提亮中和）" },
+    { "action": "drag_select", "at_sec": 3.38, "duration_sec": 0.68, "easing": "ease-in-out", "direction": "ltr", "profile": { "drag_lock": 0 }, "label": "连续框选区域" },
+    { "action": "match_cut", "at_sec": 4.95, "duration_sec": 0.62, "direction": "rtl", "label": "切镜转场" }
+  ]
+}

@@ -49,6 +49,7 @@ PAI 的 agent skill 仓库。按领域分目录存放可被 Grok / Claude / 其�
   cy-carousel/                    AI 科技类小红书图文轮播（封面＋10 页，真实素材 + 手排；chengyi-ai）
   openzine/                       PDF 或图片文件夹转 3D 翻页电子书（独立 HTML，离线可用；JosssphZhou）
   handraw-style/                  手绘风格编号画廊与双语提示词 Skill（329 风格 + 165 排版 + 36 单色；yang0）
+  shouzhuo-sfx-skill/             守拙 SFX：读取动画代码，为自媒体和口播视频的动效自动合成配音效（Shouzhuo03，MIT，v0.1.0 @ ef093457）
   xiaoer-wx-svg/                  公众号纯 SVG 动效长图 skill（Jane-xiaoer / 小耳，MIT + NOTICE 附加条款，@ 443b48d5；能力为上游自称，未运行验证）
   maitian-publish/                成片→多平台发布素材/工程（CzzzzzzJ/mdldm-maitian，仅 skill 包）
   live-panel-skill/               一份 JSON 生成动态架构图：终端风常驻动画/浅色信息图，导出 mp4 或实时网页（ythx-101）
@@ -95,6 +96,7 @@ cp -R 自媒体/yichen-jianying-edit ~/.grok/skills/yichen-jianying-edit
 cp -R 自媒体/cy-carousel ~/.grok/skills/cy-carousel
 cp -R 自媒体/openzine ~/.grok/skills/openzine
 cp -R 自媒体/handraw-style ~/.grok/skills/handraw-style
+cp -R 自媒体/shouzhuo-sfx-skill/shouzhuo-sfx ~/.grok/skills/shouzhuo-sfx
 cp -R 自媒体/xiaoer-wx-svg ~/.grok/skills/xiaoer-wx-svg
 cp -R 自媒体/maitian-publish ~/.grok/skills/maitian-publish
 cp -R 自媒体/live-panel-skill ~/.grok/skills/live-panel-skill
