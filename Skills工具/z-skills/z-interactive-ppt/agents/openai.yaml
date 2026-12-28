@@ -1,0 +1,4 @@
+interface:
+  display_name: "互动式 PPT"
+  short_description: "为题材设计会讲故事的画面，让观众亲手改变过程和结局，离线也能演示"
+  default_prompt: "用 $z-interactive-ppt 把我的材料做成能离线放映的互动演示。先试做关键一幕，比较两种操作产生的不同后果，看过实际画面后再完成全篇。"

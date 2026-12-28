@@ -1,0 +1,54 @@
+{
+  "id": "battle-map-tactics",
+  "station": "05-finance-maps",
+  "stationTitleEn": "Business, Money & Global Maps",
+  "stationTitleZh": "商业拆解、财富逻辑与全球地图",
+  "order": 62,
+  "titleEn": "Tactical Battle Maps",
+  "titleZh": "立体战役推演地图",
+  "taglineEn": "Rank by rank, an army disappears inside a closing crescent on a sculpted parchment map.",
+  "taglineZh": "羊皮纸浮雕地图上，弧形战线逐渐收拢，将整支军队围在中央。",
+  "palette": [
+    "#E5CB99",
+    "#9F192C",
+    "#184C98",
+    "#F5C765",
+    "#FFF4D7",
+    "#488F91",
+    "#312016"
+  ],
+  "bgm": "docu_drone",
+  "demoTitleEn": "Cannae 216 BC: Anatomy of a Perfect Double Envelopment",
+  "demoTitleZh": "公元前216年坎尼会战：剖析一场完美的双翼包围战",
+  "duration": 24,
+  "fps": 30,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js PhysicalWorld with instanced miniature ranks",
+    "Procedural parchment relief, engraved contours and riverbanks",
+    "Perspective camera tracking and projected tactical arrows",
+    "Deterministic formation choreography and impact rings"
+  ],
+  "bestForEn": [
+    "Ancient history documentaries",
+    "Battlefield reconstructions",
+    "Animated campaign maps"
+  ],
+  "bestForZh": [
+    "古代史纪录片",
+    "战役复盘",
+    "动态战史地图"
+  ],
+  "benchmarkChannel": {
+    "name": "Kings and Generals",
+    "handle": "@KingsandGenerals",
+    "url": "https://www.youtube.com/@KingsandGenerals",
+    "subscribers": 3400000,
+    "subscribersDisplay": "3.4M",
+    "referenceVideo": "https://www.youtube.com/@KingsandGenerals",
+    "referenceTitle": "Kings and Generals Tactical Battle Maps"
+  }
+}

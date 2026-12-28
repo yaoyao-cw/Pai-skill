@@ -1,0 +1,533 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Two Carriers Sunk in a Day</title>
+<script type="importmap">{"imports":{"three":"../../vendor/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from "three";
+import { ExplainerStage } from "../../runtime/stage.js";
+import { TAU, clamp, lerp, smoothstep, noise2D, createRng } from "../../runtime/motion.js";
+
+const cues = [
+  [0,    "TWO CARRIERS", "SUNK IN A DAY", "The first carrier hit was the last to sink."],
+  [3,    "TWO U.S. SUBS", "ONE MORNING", "Albacore and Cavalla were both at sea."],
+  [5.5,  "TAIHO", "HIT FIRST", "Taiho stayed afloat after a single hit."],
+  [8.3,  "THREE HOURS", "LATER", "Cavalla found a second carrier."],
+  [10.8, "SHOKAKU", "HIT SECOND", "Four hits set Shokaku on fire."],
+  [14.3, "SHOKAKU", "SANK FIRST", "Shokaku sank while Taiho was still afloat."],
+  [16.5, "BACK TO", "TAIHO", "An explosion tore through Taiho."],
+  [20,   "HIT FIRST", "SANK LAST", "Taiho sank over eight hours after the first hit."],
+  [22,   "TWO CARRIERS", "SUNK IN A DAY", "Japan lost both carriers in one day."]
+];
+const captions = cues.map(([start,,,text],i) => ({start, end:cues[i+1]?.[0] ?? 24, text}));
+const st = new ExplainerStage({
+  id:"flotilla-track-diagram", title:"Two Carriers Sunk in a Day", duration:24.0, fps:30,
+  bg:"#041524", captions,
+  chapters:cues.map(([start,a,b],i) => ({start, end:captions[i].end, title:a+" "+b})),
+  events:[
+    {t:0.04,sfx:"sub_drop",gain:0.52}, {t:2.52,sfx:"whoosh",gain:0.36},
+    {t:3.55,sfx:"radar_ping",gain:0.3}, {t:5.5,sfx:"sub_drop",gain:0.65},
+    {t:8.3,sfx:"radar_ping",gain:0.32}, {t:10.8,sfx:"sub_drop",gain:0.7},
+    {t:14.3,sfx:"stamp",gain:0.42}, {t:16.5,sfx:"sub_drop",gain:0.78},
+    {t:20,sfx:"stamp",gain:0.48}, {t:21.75,sfx:"whoosh",gain:0.26}
+  ]
+});
+st.meta.bgm = "docu_drone";
+st.meta.narration = captions.map(c => c.text).join(" ");
+
+const g=st.ctx;
+const gold="#FFD21B", white="#FAFBEE", cyan="#33CFFA", ink="#020910";
+const noCaptions = new URLSearchParams(location.search).get("nocap")==="1";
+const bold = '"Arial Black", "Helvetica Neue", Arial, sans-serif';
+const {cos,sin,PI} = Math;
+function drawingTools(g) {
+  function rect(x,y,w,h,fill) {
+    g.fillStyle=fill;
+    g.fillRect(x,y,w,h);
+  }
+  function path(points,fill,edge,width=1) {
+    g.beginPath();
+    for(const [x,y] of points) g.lineTo(x,y);
+    if(fill) { g.closePath(); g.fillStyle=fill; g.fill(); }
+    if(edge) { g.lineWidth=width; g.strokeStyle=edge; g.stroke(); }
+  }
+  function circle(x,y,r,fill,edge,width=1) {
+    g.beginPath(); g.arc(x,y,r,0,TAU);
+    if(fill) {g.fillStyle=fill; g.fill();}
+    if(edge) {g.strokeStyle=edge; g.lineWidth=width; g.stroke();}
+  }
+  function relief(outline,h,top,side,rimColor="#fff8bc") {
+    const foot=outline.map(([x,y])=>project(x,y));
+    const rim=outline.map(([x,y])=>project(x,y,h));
+    for(let i=0;i<rim.length;i++) {
+      const j=(i+1)%rim.length;
+      path([foot[i],foot[j],rim[j],rim[i]],side,side,1);
+    }
+    path(rim,top,rimColor,1.6);
+  }
+  return {rect,path,circle,relief};
+}
+const {rect,path,circle}=drawingTools(g);
+function fade(value,fn) {
+  if(value<=0) return;
+  g.save(); g.globalAlpha*=value; fn(); g.restore();
+}
+function type(str,x,y,size,maxWidth,opts={}) {
+  st.drawText(str,x,y,{baseline:"middle",family:bold,size,maxWidth,weight:900,
+    color:white,strokeColor:ink,strokeWidth:5,...opts});
+}
+
+// A cached, multi-scale sea texture. Fine, directional ridges break up the larger swells.
+let water;
+function ocean(t,detail) {
+  const {W,H}=st;
+  if(!water || water.width!==W+96) {
+    water=document.createElement("canvas");
+    water.width=W+96; water.height=H+96;
+    const c=water.getContext("2d"), im=c.createImageData(water.width,water.height);
+    const rng=createRng(417);
+    for(let y=0,i=0;y<water.height;y++) for(let x=0;x<water.width;x++,i+=4) {
+      const u=x+.46*y, v=y-.23*x;
+      const swell=noise2D(u*.006,v*.008,3);
+      const wave=noise2D(u*.023,v*.045+swell*3,12);
+      const crest=noise2D(u*.084,v*.31+wave*2,5);
+      const shine=Math.pow(Math.max(0,.45*crest+.36*wave+.27*swell),3);
+      const n=4*swell+2.8*wave+1.5*crest+5*(rng()-.5)+39*shine;
+      im.data[i]=4+n*.56; im.data[i+1]=24+n; im.data[i+2]=41+n*1.32; im.data[i+3]=255;
+    }
+    c.putImageData(im,0,0);
+  }
+  g.drawImage(water,-68+1.5*t,-28-1.3*t);
+  const veil=g.createRadialGradient(W*.48,H*.45,90,W*.48,H*.45,Math.max(W,H)*.63);
+  veil.addColorStop(0,"#00295012"); veil.addColorStop(1,"#00040ed9");
+  rect(-48,-48,W+96,H+96,veil);
+  g.save();
+  g.globalAlpha*=.52*detail;
+  g.translate(18+t*1.5,38-t*1.2);
+  for(let x=0;x<W;x+=144) for(let y=0;y<H+144;y+=144) {
+    rect(x-5,y,11,1,"#9ad9ec36"); rect(x,y-5,1,11,"#9ad9ec36");
+    rect(x+5,y,134,1,"#83c8df0e"); rect(x,y+5,1,134,"#83c8df0e");
+  }
+  g.restore();
+}
+
+// Project relief once per silhouette. Compositing a single image for each hull
+// keeps the deck opaque against its sides, even when the whole unit fades out.
+const camera=new THREE.OrthographicCamera(-365,365,98,-98,1,4000);
+camera.position.set(0,-640,2000);
+camera.lookAt(0,0,0);
+camera.updateMatrixWorld();
+const vertex=new THREE.Vector3();
+function project(x,y,z=0) {
+  vertex.set(x,-y,z).project(camera);
+  return [vertex.x*camera.right,-vertex.y*camera.top];
+}
+function artwork(w,h,paint,scale=2) {
+  const layer=document.createElement("canvas");
+  layer.width=scale*w; layer.height=scale*h;
+  const ctx=layer.getContext("2d");
+  ctx.setTransform(scale,0,0,scale,layer.width/2,layer.height/2);
+  ctx.lineJoin="round";
+  paint(ctx,drawingTools(ctx));
+  return ()=>g.drawImage(layer,-w/2,-h/2,w,h);
+}
+
+const carrierHull=[[-311,-21],[-292,-35],[-222,-41],[154,-44],[236,-36],[287,-22],
+    [313,-6],[313,6],[287,22],[236,36],[154,44],[-222,41],[-292,35],[-311,21]];
+const carrier=artwork(730,196,(g,{rect,path,circle,relief})=>{
+  const hull=carrierHull;
+  // A dark waterline inside a broad pale foam rim.
+  g.save();
+  g.shadowColor="#e4f5ff"; g.shadowBlur=38;
+  path(hull,"#e0eeec","#cee5e8",7);
+  g.shadowBlur=14; g.shadowColor="#00131e"; g.shadowOffsetY=13;
+  path(hull,"#424f54",ink,3);
+  g.restore();
+  relief(hull,9,"#858e8a","#27313a","#fffce5");
+  for(const side of [-1,1]) {
+    for(let i=0;i<29;i++) {
+      const x=i*17-246, y=side*(41-Math.max(0,Math.abs(x)-174)*.103)-2;
+      rect(x,y-3,10,6,"#323736"); rect(x,y-3,8,2,"#ebefe4");
+      if(i%4===1) {
+        circle(x,y,5.6,"#737979",ink,1.5); circle(x-1,y-1,3,"#efe8cc");
+      }
+    }
+  }
+  const deck=[[-301,-26],[-281,-35],[225,-35],[277,-30],[298,-21],
+    [298,21],[277,30],[225,35],[-281,35],[-301,26]];
+  const enamel=g.createLinearGradient(0,-40,0,30);
+  enamel.addColorStop(0,"#fff789"); enamel.addColorStop(.13,"#ffe128");
+  enamel.addColorStop(.65,"#ffcb06"); enamel.addColorStop(.94,"#f7b309");
+  enamel.addColorStop(1,"#e99503");
+  relief(deck,24,enamel,"#775016");
+  g.save();
+  g.translate(0,project(0,0,24)[1]);
+  for(let x=-270;x<278;x+=6) rect(x,-26,1,52,"#aa650016");
+  for(const y of [-26,24]) rect(-271,y,520,2,"#fffbb3");
+  for(let x=-265;x<205;x+=25) rect(x,-1,14,2,"#fffce7");
+  for(const x of [-163,24,151]) {
+    g.strokeStyle="#98540d70"; g.lineWidth=2;
+    g.strokeRect(x-18,-18,36,36);
+    rect(x-16,-16,32,32,"#ffca0e");
+    rect(x-16,-16,32,2,"#fff076");
+  }
+  for(let y=-24;y<26;y+=8) rect(-294,y,20,4,"#b83614");
+  circle(231,0,16,"#d14412","#fff8c5",2);
+  for(let x=-253;x<-196;x+=10) rect(x,-24,2,48,"#fff5ba");
+  path([[50,22],[148,24],[132,42],[55,42]],"#50280499");
+  relief([[51,18],[109,15],[136,24],[126,38],[55,38]],23,"#d4d1b5","#383c39");
+  rect(62,15,55,9,"#70746a");
+  for(const x of [71,89,109]) circle(x,19,6,"#263037","#f1efd2",2);
+  rect(120,13,7,13,"#f4e5b5");
+  g.restore();
+});
+const submarine=artwork(300,80,(g,{rect,path,circle,relief})=>{
+  const hull=[[-124,0],[-85,-8],[-50,-12],[54,-12],[95,-7],[122,-2],
+    [125,0],[122,2],[95,7],[54,12],[-50,12],[-85,8]];
+  g.save();
+  g.shadowColor="#0b1b2c"; g.shadowBlur=10; g.shadowOffsetY=8;
+  path(hull,ink,ink,3);
+  g.restore();
+  path([[-109,-15],[-94,-11],[-94,11],[-109,15]],"#00a9df",ink,2);
+  path([[65,-17],[76,-16],[76,16],[65,17]],"#29cff4",ink,2);
+  const metal=g.createLinearGradient(0,-14,0,10);
+  metal.addColorStop(0,"#c3faff"); metal.addColorStop(.33,cyan);
+  metal.addColorStop(.68,"#10bced"); metal.addColorStop(1,"#007cad");
+  relief(hull,10,metal,"#003c5a","#c2f9ff");
+  rect(-71,-6,149,3,"#65eaff");
+  for(const x of [-65,-52,-39,38,51,64]) circle(x,-2,2.8,"#0b608a");
+  relief([[-20,-5],[9,-6],[20,-1],[9,5],[-20,5]],14,"#1675a1","#0b334a","#aff4ff");
+  circle(6,-5,3,"#bcffff");
+});
+
+// Local chart marks, illustrated at a common scale in both orientations.
+const flags=[false,true].map(us=>artwork(96,56,(g,{rect,path,circle})=>{
+  g.translate(-48,-28);
+  rect(0,0,96,56,"#fffdf6");
+  if(us) {
+    for(let i=0;i<13;i+=2) rect(0,i*56/13,96,56/13,"#bf1639");
+    rect(0,0,42,56*7/13,"#143668");
+    for(let row=0;row<6;row++) for(let col=0;col<8;col++) {
+      const star=[];
+      for(let k=0;k<10;k++) {
+        const a=PI*k/5-PI/2, r=k%2 ? .67 : 1.55;
+        star.push([3+5.1*col+r*cos(a),2.8+row*4.9+r*sin(a)]);
+      }
+      path(star,white);
+    }
+  } else {
+    g.beginPath(); g.rect(0,0,96,56); g.clip();
+    const red="#c0002c";
+    for(let i=0;i<16;i++) {
+      const a=i*TAU/16, b=PI/32;
+      path([[37,28],[37+100*cos(a-b),28+100*sin(a-b)],
+        [37+100*cos(a+b),28+100*sin(a+b)]],red);
+    }
+    circle(37,28,15,red);
+  }
+},4));
+function ensign(us,x,y,w) {
+  g.save(); g.translate(x+w/2,y); g.scale(w/96,w/96);
+  g.shadowColor="#000c"; g.shadowBlur=9; g.shadowOffsetY=5;
+  flags[Number(us)]();
+  g.restore();
+}
+function wake(t,length,beam) {
+  const rng=createRng(340);
+  for(const s of [-1,1]) {
+    const points=[];
+    for(let i=0;i<=54;i++) {
+      const u=i/54;
+      const x=length*(.48-1.63*u);
+      const y=s*(beam*(.18+Math.min(u*6,1)+u*u*.7)+sin(x*.09+t*6)*2);
+      points.push([x,y]);
+      for(let j=0;j<4;j++) {
+        const r=(rng()+t*.34)%1;
+        rect(x-r*18,y+s*rng()*r*beam*.9,rng()*6+1,1.7,
+          "rgba(180,234,247,"+((1-u)*(.55-r*.35))+")");
+      }
+    }
+    const foam=g.createLinearGradient(-length,0,length*.5,0);
+    foam.addColorStop(0,"#9becff00"); foam.addColorStop(.66,"#abedff69"); foam.addColorStop(1,"#eeffffcc");
+    path(points,null,foam,2.6);
+  }
+}
+function rings(x,y,t) {
+  g.save(); g.translate(x,y);
+  for(let i=1;i<=3;i++) {
+    const r=i*110;
+    circle(0,0,r,null,"#91d6ee42",1.7);
+    for(let a=0;a<60;a++) {
+      g.rotate(TAU/60);
+      rect(r-3,0,a%5===0?14:5,1.5,"#b3ecff55");
+    }
+  }
+  const p=(t*.48)%1;
+  fade(1-p,()=>circle(0,0,330*p,null,"#98f6ff99",3));
+  g.restore();
+}
+function burst(x,y,r,t,age) {
+  if(age<0) return;
+  const flash=1-smoothstep(0,.58,age);
+  const heat=1-smoothstep(.24,1.34,age);
+  g.save(); g.translate(x,y);
+  const k=r*(1+.24*heat+.02*sin(t*8+x));
+  g.scale(k,k);
+  const glow=g.createRadialGradient(0,0,.4,0,0,1.85);
+  glow.addColorStop(0,"#fff7aa"); glow.addColorStop(.4,"#ffbf007e"); glow.addColorStop(1,"#ff850000");
+  circle(0,0,1.85,glow);
+  const fire=g.createRadialGradient(-.24,-.34,0,.02,0,.89);
+  fire.addColorStop(0,"#ff9c16"); fire.addColorStop(.64,"#fa7102"); fire.addColorStop(1,"#d54903");
+  const edge=[];
+  for(let i=0;i<84;i++) {
+    const a=i*TAU/84;
+    const d=1+.054*sin(a*7+t*2+x)+.044*sin(a*11-t*3)+.022*cos(a*23+t+x);
+    edge.push([d*cos(a),d*sin(a)]);
+  }
+  path(edge,"#ffce00","#fff88c",.075);
+  g.save(); g.scale(.765,.765);
+  path(edge,fire,"#ea8400",.075);
+  g.restore();
+  const rng=createRng(154);
+  for(let i=0;i<20;i++) {
+    const a=rng()*TAU, f=(rng()+t*.63)%1, d=.96+f*(.4+heat);
+    circle(d*cos(a),d*sin(a),(.022+.05*heat)*(1-f),"#ffe670");
+  }
+  fade(flash,()=> {
+    circle(0,0,.78,"#fffdde");
+    circle(0,0,1+1.3*(1-flash),null,"#fff9bf",.04);
+  });
+  g.restore();
+}
+
+const hits=[5.5,10.8], losses=[20,14.3];
+function position(x,y,angle,d) { return [x+cos(angle)*d,y+sin(angle)*d]; }
+function lossMark(x,y,age,replay) {
+  const stamp=smoothstep(.13,.3,age)*smoothstep(.43,.68,replay);
+  fade(stamp,()=>{
+    g.translate(x,y);
+    const scale=1+.32*(1-smoothstep(.13,.37,age));
+    g.scale(scale,scale);
+    circle(0,0,51,"#030f1dfc","#f6f3dd",4);
+    for(const s of [-1,1]) path([[-26,-s*26],[26,s*26]],null,"#ff6136",14);
+  });
+}
+
+function encounter(i,t,replay,focus,other) {
+  const p=st.isPortrait;
+  const [cx,cy,sx,sy,angle,heading] = p
+    ? (i ? [631,1196,258,1325,.55,-.4] : [552,684,248,872,.38,-.7])
+    : (i ? [1432,555,865,709,.56,-.42] : [581,347,273,608,.415,-.75]);
+  const age=t-hits[i], after=t-losses[i];
+  const lost=smoothstep(0,.87,after)*smoothstep(.08,.68,replay);
+  const light=1-.59*other;
+  const drift=clamp(age,-5,2.6)*9*replay;
+  const [x,y]=position(cx,cy,angle,drift);
+  const [u,v]=position(sx,sy,heading,clamp(age,-4,0)*11*replay);
+  const [ax,ay]=position(u,v,heading,132);
+  const tracks=(i ? [-218,-79,60,199] : [-15]).map(d=>position(x,y,angle,d));
+
+  // Recess the entire secondary illustration about its midpoint. Everything
+  // on a given layer, from the wake to the marks, shares the same transform.
+  const midX=(cx+sx)/2, midY=(cy+sy)/2;
+  const z=1+(p ? .04 : .065)*focus-(p ? .085 : .13)*other;
+  g.save();
+  g.translate(midX,midY); g.scale(z,z); g.translate(-midX,-midY);
+  fade(focus*(1-lost),()=>{
+    const pool=g.createRadialGradient(x,y,30,x,y,465);
+    pool.addColorStop(0,"#1777995e"); pool.addColorStop(1,"#0d598100");
+    circle(x,y,465,pool);
+    rings(x,y,t+i*.6);
+  });
+  for(const [j,[tx,ty]] of tracks.entries()) {
+    const progress=lerp(1,clamp((age+2.05-j*.09)/(2.05-j*.09)),replay);
+    if(progress<=0) continue;
+    const line=[[ax,ay],[lerp(ax,tx,progress),lerp(ay,ty,progress)]];
+    fade(light*(1-.86*lost),()=>{
+      g.setLineDash([20,13]); g.lineDashOffset=-t*20;
+      path(line,null,ink,9); path(line,null,white,5.4);
+      if(progress<1) circle(...line[1],6,white);
+    });
+  }
+  g.save(); g.translate(u,v); g.rotate(heading);
+  fade(light*(.26+.74*replay),()=>wake(t,250,12));
+  fade(light,submarine);
+  g.restore();
+
+  g.save(); g.translate(x,y); g.rotate(angle);
+  fade(light*(1-lost)*(.34+.55*replay),()=>wake(t,616,43));
+  // Keep a faint outline on the chart after the deck slips below the water.
+  fade(lost,()=>path(carrierHull,"#20547635","#9aced84d",1.8));
+  g.scale(1-.065*lost,1-.54*lost);
+  fade(light*(1-lost),carrier);
+  g.restore();
+  if(after>=0 && after<1.8) {
+    const f=after/1.8;
+    fade((1-f)*replay,()=>{
+      g.translate(x,y); g.rotate(angle);
+      const rng=createRng(136);
+      for(let j=0;j<3;j++) {
+        const foam=[];
+        for(let k=0;k<=156;k++) {
+          const a=k*TAU/156;
+          const wave=4*sin(13*a-7*f+j)+2*sin(27*a+6*f);
+          const fx=(300+f*82-j*14+wave)*cos(a);
+          const fy=(45+f*110-j*13+wave)*sin(a);
+          foam.push([fx,fy]);
+          const size=1+rng()*2;
+          rect(fx+rng()*14,fy+rng()*10,size*2,size,"#cbecff75");
+        }
+        path(foam,null,"#aaefff80",3-j*.62);
+      }
+    });
+  }
+  // Fade the original flash before stamping the loss. On the way back to
+  // the overview, remove the stamp before restoring the full illustration.
+  const history=age<0 ? 1-replay : 1;
+  const ember=1-smoothstep(0,.13,after)*smoothstep(.06,.42,replay);
+  fade(light*light*history*ember,()=>{
+    const secondFlash=i===0 ? smoothstep(16.5,16.92,t)*replay : 0;
+    for(const [j,[tx,ty]] of tracks.entries()) {
+      const radius=(i ? 44 : 63)*(1-.42*secondFlash);
+      burst(tx,ty,radius,t+j,age<0?2:age);
+    }
+    if(i===0 && t>=16.5) {
+      fade(replay,()=>burst(...position(x,y,angle,104),74,t,t-16.5));
+    }
+  });
+  lossMark(x,y,after,replay);
+  g.restore();
+}
+
+// The summary uses three large ensigns like the cover. The two US labels
+// separate as the clock rewinds, leaving the centres clear for the tracks.
+function unitNames(replay,first,second) {
+  const p=st.isPortrait;
+  const fold=smoothstep(.05,.7,replay);
+  const labels=smoothstep(.7,1,replay);
+  const places=p ? [
+    ["TAIHO",    616,552,376, 694,570,176],
+    ["SHOKAKU",  567,977,429, 738,997,175],
+    ["ALBACORE",  83,703,303,  98,1117,204],
+    ["CAVALLA",  184,1458,347]
+  ] : [
+    ["TAIHO",    629,180,367, 674,209,198],
+    ["SHOKAKU", 1446,375,371,1504,410,204],
+    ["ALBACORE", 141,804,390, 287,781,280],
+    ["CAVALLA",  641,843,357]
+  ];
+  for(const [j,[name,x,y,w,coverX=x,coverY=y,coverW=100]] of places.entries()) {
+    const us=j>=2, flag=us?96:124;
+    const alpha=1-.32*(j%2===0?second:first);
+    if(p && j===2) fade(1-replay,()=>ensign(us,coverX,coverY,coverW));
+    const move=p && us ? 1 : fold;
+    fade(alpha*(j===3 || (p && us) ? labels : 1),()=>{
+      ensign(us,lerp(coverX,x,move),lerp(coverY,y,move),lerp(coverW,flag,move));
+    });
+    fade(alpha*labels,()=>type(name,x+flag+14,y,us?34:40,w-flag-14,{role:"unit",strokeWidth:7}));
+  }
+}
+
+// The playhead runs in chart minutes, with short holds at the reports.
+const keys=[[0,988],[2.3,988],[3.15,420],[5.5,490],[6.5,490],[10.8,680],
+  [11.85,680],[14.3,841],[15.15,841],[16.5,872],[17.45,872],[20,988],[24,988]];
+function chartTime(t) {
+  const n=keys.findIndex(k=>k[0]>t);
+  if(n<0) return 988;
+  const [a,m]=keys[n-1],[b,q]=keys[n];
+  return Math.floor(lerp(m,q,smoothstep(a,b,t)));
+}
+function logbook(t,index) {
+  const {left,right,bottom,w}=st.safe, p=st.isPortrait, rail=bottom-12;
+  const min=chartTime(t), score=Number(min>=841)+Number(min>=988);
+  const clock=[Math.floor(min/60),min%60].map(n=>String(n).padStart(2,"0")).join(":");
+  const y=rail-(p?127:49);
+  const shade=g.createLinearGradient(0,y-56,0,y+20);
+  shade.addColorStop(0,"#020b1400"); shade.addColorStop(1,"#020b14eb");
+  rect(0,y-56,st.W,st.H-y+56,shade);
+  type(clock,left,y,p?65:54,200,{color:gold,family:'"Menlo", monospace',role:"time"});
+  type(score+" / 2 SUNK",right,y,p?45:36,310,{align:"right",role:"counter"});
+  if(!noCaptions) type(captions[index].text,st.W/2,p?rail-54:y,p?40:38,p?w:w-650,
+    {family:'Arial, sans-serif', weight:700,align:"center",role:"caption"});
+  const mark=m=>left+w*(m-420)/568;
+  rect(left,rail-2,w,4,"#5c747e");
+  rect(left,rail-3,mark(min)-left,6,gold);
+  for(let m=420;m<988;m+=15) {
+    const h=m%60===0?11:5;
+    rect(mark(m)-1,rail-h,2,h*2,m>min?"#97aeba":white);
+  }
+  for(const m of [490,680,841,872,988]) {
+    const x=mark(m);
+    path([[x-9,rail],[x,rail-9],[x+9,rail],[x,rail+9]],m<=min?"#ff7814":"#9fb7c1",ink,2);
+  }
+  circle(mark(min),rail,10,white,ink,3);
+}
+function masthead(t,index) {
+  const {left,top,right,w}=st.safe,p=st.isPortrait;
+  const y=top+38;
+  g.save(); g.translate(left+38,y);
+  circle(0,0,36,"#258328",white,3);
+  g.rotate(.52);
+  for(let i=0;i<4;i++) {
+    g.rotate(PI/2);
+    path([[0,-32],[-7,0],[0,5],[7,0]],i%2?white:gold);
+    path([[0,-32],[0,0],[7,0]],"#00000054");
+  }
+  circle(0,0,5,ink);
+  g.restore();
+  type("19 JUNE 1944",left+100,y,p?41:35,350,{role:"date"});
+  type("PHILIPPINE SEA",p?right:left+469,y,p?40:34,p?446:423,
+    {align:p?"right":"left",role:"location",color:"#b2d9e9"});
+  const [start,a,b]=cues[index];
+  const punch=(index===0 ? 0 : 1-smoothstep(start,start+.32,t));
+  const x=p?st.W/2:right-7;
+  const cap=p ? w-16 : 872;
+  const y1=top+(p?151:62);
+  // Fit each line to the open water above the second encounter.
+  for(const [j,line] of [a,b].entries()) {
+    g.save();
+    g.shadowColor="#000"; g.shadowOffsetY=7; g.shadowBlur=10;
+    type(line,x,y1+j*(p?109:104)+punch*9,p?116:104,cap,
+      {family:bold,letterSpacing:.6,align:p?"center":"right",color:gold,
+       role:"headline",strokeWidth:10});
+    g.restore();
+  }
+}
+// Pan into each report, pull back between encounters and resolve to the
+// opening scale. The chart travels with the lens, the water a little less.
+st.start((t,st)=>{
+  const {W,H,isPortrait:p}=st;
+  const index=cues.findLastIndex(c=>t>=c[0]);
+  const beat=(inAt,fullAt,outAt,end)=>smoothstep(inAt,fullAt,t)-smoothstep(outAt,end,t);
+  const replay=beat(2.35,3.12,21.56,22.33);
+  const first=beat(2.62,4.1,7.54,8.94)+beat(15.41,16.61,20.42,21.85);
+  const second=beat(7.7,9.22,15.33,16.57);
+  const push=beat(3.44,5.74,6.24,8.14)+beat(8.83,11.25,11.25,12.92)
+    +beat(12.92,14.48,14.65,15.87)+beat(15.87,16.76,16.76,18.19)
+    +beat(18.19,20.18,20.18,21.92);
+  const aim=second-first;
+  const overview=beat(0,2.3,2.3,3.45)+beat(21.78,22.43,22.43,24);
+  const zoom=1+(p ? .048 : .089)*(.55*(first+second)+.45*push)
+    +.032*overview-.022*(1-smoothstep(0,2.3,t)+smoothstep(22.43,24,t));
+  const x=aim*(p?7:36), y=aim*(p?21:9);
+  const shake=Math.max(...[...hits,16.5].map(h=>t<h?0:6*(1-smoothstep(h,h+.48,t))));
+  g.save(); g.lineJoin="round";
+  st.useCamera({x:x*.56,y:y*.56,zoom:1+(zoom-1)*.63},()=>ocean(t,replay));
+  st.useCamera({x,y,zoom,t,shake},()=>{
+    encounter(0,t,replay,first,second);
+    encounter(1,t,replay,second,first);
+  });
+  unitNames(replay,first,second);
+  masthead(t,index);
+  logbook(t,index);
+  g.beginPath(); g.roundRect(10,10,W-20,H-20,32);
+  g.lineWidth=13; g.strokeStyle="#56BC2C"; g.stroke();
+  g.restore();
+});
+</script>
+</body>
+</html>

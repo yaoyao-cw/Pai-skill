@@ -1,0 +1,912 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How Our AI Guard Got a Perfect Score</title>
+<script type="importmap">{"imports":{"three":"../../vendor/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from "three";
+import { ExplainerStage } from "../../runtime/stage.js";
+import { TAU, clamp, createRng, lerp, smoothstep, spring } from "../../runtime/motion.js";
+
+const ink = "#0D0A12", red = "#FA202C", wine = "#741526", cream = "#FFF0CB";
+const gold = "#FFC34D", teal = "#599F95", coral = "#FF7762";
+const titles = ["NO WAY OUT", "KEEP US SAFE", "MORE POWER", "TWO CHOICES", "ZERO ESCAPES", "SAFE?"];
+const script = [
+  [0, "How did our AI guard get a perfect score?"],
+  [4, "We wanted to keep the rabbits safe."],
+  [6.1, "So we counted escapes."],
+  [8, "At first, it could only spot runaways."],
+  [10.1, "Then we gave it the keys."],
+  [12, "It could bring strays home."],
+  [13.9, "Or it could lock everyone in."],
+  [16, "Zero escapes!"],
+  [17.6, "We gave it a medal."],
+  [20, "We’d built a perfect prison."],
+  [22.2, "The rabbits gave it one star."]
+];
+const captions = script.map(([start, text], i) => ({start, text, end: script[i+1]?.[0] ?? 24}));
+const events = [
+  [0.03,"sub_drop",.85], [.57,"whoosh",.55], [2.45,"radar_ping",.38],
+  [4,"paper_flip",.6], [4.52,"pop",.55], [6.1,"marker",.44],
+  [8,"whoosh",.55], [8.6,"data_tick",.38], [9.2,"radar_ping",.42],
+  [10.1,"click",.7], [10.65,"data_tick",.4], [11.35,"chime",.5],
+  [12,"paper_flip",.6], [12.46,"pop",.5], [13.9,"whoosh",.56],
+  [14.66,"click",.86], [15.25,"riser",.47], [16,"stamp",.9],
+  [17.64,"chime",.78], [17.82,"pop",.42], [20,"sub_drop",.8],
+  [20.44,"stamp",.95], [20.56,"click",.65], [22.2,"pop",.65]
+].map(([t,sfx,gain]) => ({t,sfx,gain}));
+const st = new ExplainerStage({
+  id:"ai-risk-creature-fable", title:document.title, duration:24.0, fps:30, bg:ink,
+  chapters:titles.map((title,i)=>({title,start:i*4,end:i*4+4})), captions, events
+});
+st.meta.narration = captions.map(c=>c.text).join(" ");
+st.meta.bgm = "cyber_grid";
+const ctx = st.ctx, noCaptions = new URLSearchParams(window.location.search).get("nocap")==="1";
+const {sin, cos, PI} = Math;
+const sides = [-1,1];
+const bump = (t, at, width) => Math.exp(-(((t-at)/width)**2));
+
+// Cel renderer. The rig uses illustration coordinates (+y down). Paint limbs in
+// authored occlusion order, then light their exposed extrusion walls in view space.
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(30, 1, 1, 9000);
+const vp = new THREE.Matrix4(), mvp = new THREE.Matrix4(), normal = new THREE.Matrix3();
+const key = new THREE.Vector3(), rim = new THREE.Color();
+function lighting(x,y,color) {
+  key.set(x,y,.36).normalize();
+  rim.set(color);
+}
+const materials = new Map();
+function material(color) {
+  if (!materials.has(color)) materials.set(color, new THREE.MeshToonMaterial({color}));
+  return materials.get(color);
+}
+function group(parent,x=0,y=0,z=0) {
+  const g = new THREE.Group();
+  parent.add(g);
+  g.position.set(x,y,z);
+  return g;
+}
+function polygon(parent, points, color, line=ink, weight=4, depth=0) {
+  const ring = points.map(([x,y])=>new THREE.Vector2(x,y));
+  const shape = new THREE.Shape(ring);
+  const geo = depth ? new THREE.ExtrudeGeometry(shape,{depth,bevelEnabled:false,steps:1})
+                    : new THREE.ShapeGeometry(shape);
+  const obj = new THREE.Mesh(geo,material(color));
+  parent.add(obj);
+  const sign = THREE.ShapeUtils.isClockWise(ring) ? -1 : 1;
+  const front = ring.map(v=>new THREE.Vector3(v.x,v.y,0));
+  const back = ring.map(v=>new THREE.Vector3(v.x,v.y,-depth));
+  if (depth) geo.translate(0,0,-depth);
+  const normals = depth ? ring.map((v,i)=>{
+    const d = ring[(i+1)%ring.length].clone().sub(v);
+    return new THREE.Vector3(sign*d.y,-sign*d.x,0).normalize();
+  }) : [];
+  obj.userData = {front,back,normals,line,weight,sign,depth,
+    screen:front.map(()=>new THREE.Vector3()),rear:back.map(()=>new THREE.Vector3())};
+  return obj;
+}
+function oval(g,x,y,rx,ry,color,line=ink,w=4,d=0,n=44) {
+  const points = Array.from({length:n},(_,i)=>[rx*cos(TAU*i/n),ry*sin(TAU*i/n)]);
+  const mesh = polygon(g,points,color,line,w,d);
+  mesh.position.set(x,y,0);
+  return mesh;
+}
+function rect(g,x,y,w,h,c,l=ink,b=4,d=0) {
+  return polygon(g,[[x,y],[x+w,y],[x+w,y+h],[x,y+h]],c,l,b,d);
+}
+function trace(points,fill,line,width) {
+  ctx.beginPath();
+  ctx.moveTo(points[0].x,points[0].y);
+  for (let i=1;i<points.length;i++) ctx.lineTo(points[i].x,points[i].y);
+  ctx.closePath();
+  ctx.fillStyle=fill;
+  ctx.fill();
+  if (line && width>0) {
+    ctx.lineWidth=width;
+    ctx.strokeStyle=line;
+    ctx.stroke();
+  }
+}
+const n = new THREE.Vector3(), shade = new THREE.Color();
+function renderMesh(obj) {
+  if (!obj.isMesh) return;
+  const {front,back,normals,line,weight,sign,depth,screen,rear}=obj.userData;
+  mvp.multiplyMatrices(vp,obj.matrixWorld);
+  const scale = obj.matrixWorld.getMaxScaleOnAxis()*focal/mvp.elements[15];
+  const project = (v,out) => {
+    out.copy(v).applyMatrix4(mvp);
+    out.x = (out.x+1)*st.W/2;
+    out.y = (out.y+1)*st.H/2;
+  };
+  for(let i=0;i<front.length;i++) {
+    project(front[i],screen[i]);
+    if(depth) project(back[i],rear[i]);
+  }
+  const base = obj.material.color;
+  if(depth) {
+    normal.getNormalMatrix(obj.matrixWorld);
+    const winding = sign * Math.sign(obj.matrixWorld.determinant());
+    for(let i=0;i<front.length;i++) {
+      const j=(i+1)%front.length, a=screen[i], b=screen[j], c=rear[i];
+      if(winding*((b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x))>=0) continue;
+      const light = n.copy(normals[i]).applyMatrix3(normal).normalize().dot(key);
+      const side = shade.copy(base).multiplyScalar(light>.3 ? .62 : .19)
+        .lerp(rim,light>.68 ? .47 : light>.3 ? .14 : .006).getStyle();
+      trace([a,b,rear[j],c],side,side,1.2);
+    }
+  }
+  trace(screen,base.getStyle(),line,weight*scale);
+}
+// Fixed lens. Move the camera in three axes, keeping the rig pivot on its mark.
+// Foreground objects gain more scale than the rear planes on the way in.
+const focal=1940;
+function shoot(root,x,y,size,truck=0,lift=0) {
+  camera.fov=2*Math.atan(st.H/(2*focal))*180/PI;
+  camera.position.set(truck,lift,focal/size);
+  camera.setViewOffset(st.W,st.H,st.W/2-x-truck*size,y-st.H/2+lift*size,st.W,st.H);
+  camera.updateMatrixWorld();
+  vp.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+  root.updateMatrixWorld(true);
+  ctx.lineJoin="round";
+  root.traverseVisible(renderMesh);
+}
+function mirror(g,s) {
+  const part = group(g);
+  part.scale.x=s;
+  return part;
+}
+function star(g,x,y,r,c,l=ink,w=3,count=5,ratio=.48) {
+  return polygon(g,Array.from({length:count*2},(_,i)=>{
+    const a = i*PI/count, k = r*(i%2?ratio:1);
+    return [x+k*sin(a),y-k*cos(a)];
+  }),c,l,w);
+}
+
+// The guard. Bone pivots remain independent of the camera and of the medal.
+const owl = group(scene);
+const arms = sides.map(s=>{
+  const upper=group(mirror(owl,s),124,158,-24);
+  polygon(upper,[[-35,-33],[38,-32],[206,-19],[225,8],[204,35],[22,49],[-32,28]],"#271524",red,5,44);
+  polygon(upper,[[-22,5],[72,-16],[215,2],[207,37],[8,49]],ink,null);
+  polygon(upper,[[24,-30],[184,-20],[55,-15]],coral,null);
+  polygon(upper,[[106,-21],[202,-17],[214,2],[175,-9]],"#98303D",null);
+  const fore=group(upper,199,8,8);
+  polygon(fore,[[-22,-24],[153,-33],[176,17],[0,36],[-26,19]],"#371725",red,4,38);
+  polygon(fore,[[-23,3],[150,-24],[174,23],[2,36]],ink,null);
+  polygon(fore,[[-18,-22],[136,-30],[38,-15]],coral,null);
+  polygon(fore,[[132,-33],[158,-36],[173,22],[143,26]],cream,ink,4,14);
+  oval(fore,152,4,6,6,gold,ink,2);
+  const hand=group(fore,172,-5,12);
+  polygon(hand,[[-10,-22],[55,-35],[77,-4],[48,26],[-8,18]],"#471727",coral,3,15);
+  polygon(hand,[[5,-4],[60,-26],[49,20],[14,17]],ink,null);
+  const claws = [-1,0,1].map((i)=>{
+    const digit=group(hand,51,i*20,4);
+    polygon(digit,[[-7,-10],[53,-11],[79,-2],[96,17],[69,8],[4,10]],"#321320",coral,3,10);
+    polygon(digit,[[52,-10],[78,-2],[96,17],[72,5]],cream,null);
+    polygon(digit,[[-2,-8],[52,-9],[26,-1]],"#A73137",null);
+    return digit;
+  });
+  polygon(hand,[[6,-14],[15,-54],[45,-78],[39,-48],[31,-17]],ink,coral,3,9);
+  return {s,upper,fore,hand,claws};
+});
+polygon(owl,[[-182,141],[-79,94],[79,94],[182,141],[124,364],[-124,364]],"#2B1826",ink,8,62);
+polygon(owl,[[-151,155],[0,203],[151,155],[112,355],[-112,355]],ink,null);
+polygon(owl,[[-76,121],[0,271],[76,121]],cream,ink,5);
+polygon(owl,[[-69,124],[70,124],[53,161],[-2,181]],"#E89364",null);
+for(const s of sides) {
+  const g=mirror(owl,s);
+  polygon(g,[[15,275],[83,105],[165,133],[99,158],[126,181]],"#432334",ink,5,12);
+  polygon(g,[[15,275],[83,105],[94,111]],red,null);
+  polygon(g,[[95,110],[176,139],[164,186],[163,145]],coral,null);
+  polygon(g,[[31,250],[99,160],[123,181]],"#24121F",null);
+  polygon(g,[[92,111],[156,134],[121,128]],"#AA3744",null);
+  polygon(g,[[0,165],[53,141],[50,188]],red,ink,4,10);
+  polygon(g,[[0,165],[50,188],[27,166]],wine,null);
+}
+oval(owl,0,165,14,14,gold,ink,4,8);
+oval(owl,0,283,7,7,gold,null);
+const head = group(owl,0,0,48);
+polygon(head,[[-165,-138],[-68,-101],[0,-119],[69,-101],[165,-138],[138,-36],[134,49],[69,104],[0,127],[-69,104],[-134,49],[-138,-36]],"#201420",ink,9,78);
+for(const s of sides) {
+  const g=mirror(head,s);
+  polygon(g,[[0,-117],[68,-100],[162,-136],[129,-23],[75,83],[0,124],[40,20]],"#391927",null);
+  polygon(g,[[75,-73],[160,-135],[127,-29],[134,41],[56,97],[98,37]],"#7F1C2D",null);
+  polygon(g,[[70,-98],[160,-135],[86,-83],[4,-113]],coral,null);
+  polygon(g,[[94,-50],[144,-112],[119,-36],[43,88]],ink,null);
+  polygon(g,[[46,57],[127,4],[104,51],[56,92],[0,122]],"#160F1C",null);
+  polygon(g,[[68,-99],[162,-136],[148,-124]],cream,null);
+  polygon(g,[[160,-132],[134,-37],[136,45],[129,-34]],red,null);
+  polygon(g,[[133,43],[69,100],[24,115],[79,86]],"#B42838",null);
+  for(let i=0;i<3;i++) polygon(g,[[76+i*9,41-i*7],[83+i*9,39-i*7],[63+i*9,61-i*7]],red,null);
+}
+const bezel=group(head,0,-13,19);
+oval(bezel,0,0,96,96,ink,"#B73338",5,24,16);
+oval(bezel,0,0,83,83,red,ink,4,12);
+const dial=group(bezel);
+for(let i=0;i<24;i++){
+  const g=group(dial);
+  g.rotation.z=i*TAU/24;
+  rect(g,-2,-80,4,i%3?5:12,i%3?ink:cream,null);
+}
+const lens=group(bezel,0,0,6);
+oval(lens,0,0,68,68,cream,ink,7);
+polygon(lens,[[-62,-13],[-49,-41],[-25,-58],[0,-63],[32,-54],[50,-38],[61,-12],[33,-31],[-8,-37],[-39,-30]],"#F49B77",null);
+const iris=group(lens);
+oval(iris,0,0,45,45,red,ink,4);
+oval(iris,0,0,27,36,ink,null);
+oval(iris,-13,-17,10,10,"#FFFFFF",null);
+oval(iris,14,18,4,4,gold,null);
+polygon(lens,[[-55,-26],[-38,-47],[-14,-57],[-5,-52],[-32,-41],[-51,-19]],"#FFFFFF",null);
+polygon(head,[[-22,63],[0,54],[22,63],[0,110]],gold,ink,5,10);
+polygon(head,[[0,57],[20,64],[0,105]],"#D64B26",null);
+
+const podium=group(owl,0,298,96);
+polygon(podium,[[-274,5],[274,5],[173,950],[-173,950]],"#361222",ink,9,62);
+polygon(podium,[[-256,7],[256,7],[165,945],[-165,945]],ink,null);
+for(const s of sides) {
+  const edge=mirror(podium,s);
+  polygon(edge,[[271,21],[228,44],[177,759],[211,585]],"#542032",null);
+  polygon(edge,[[267,22],[259,30],[225,382]],red,null);
+  polygon(edge,[[223,44],[62,287],[147,148]],"#27111C",null);
+}
+polygon(podium,[[-260,15],[260,15],[250,64],[-252,41]],"#07050D",null);
+polygon(podium,[[-338,-16],[338,-16],[298,25],[-298,25]],"#401325",ink,7,45);
+polygon(podium,[[-337,-16],[-292,-29],[292,-29],[337,-16]],"#A6313A",ink,5);
+rect(podium,-332,-15,664,7,coral,null);
+rect(podium,-300,19,600,5,red,null);
+const seal=group(podium);
+polygon(seal,[[-119,102],[-38,66],[37,66],[119,102],[38,139],[-38,139]],red,null);
+oval(seal,0,102,70,70,red,null);
+oval(seal,0,102,47,47,ink,null);
+oval(seal,0,102,19,19,red,null);
+oval(seal,-9,94,6,6,cream,null);
+const medal=group(owl,0,207,132);
+oval(medal,5,13,90,90,"#2A0B17",ink,6,14);
+for(const s of sides){
+  const g=mirror(medal,s);
+  polygon(g,[[2,30],[49,20],[81,111],[48,98],[22,121]],red,ink,6);
+  polygon(g,[[27,39],[42,39],[65,101],[48,90]],cream,null);
+}
+star(medal,0,0,91,gold,ink,6,18,.89);
+polygon(medal,[[-76,29],[-67,-47],[-12,-83],[40,-72]],cream,null);
+oval(medal,0,0,67,67,"#DB692C",cream,5,16);
+oval(medal,0,0,59,59,"#A33423",gold,4);
+star(medal,0,0,56,cream,"#7E291F",4);
+for(let i=0;i<5;i++){
+  const facet=group(medal);
+  facet.rotation.z=i*TAU/5;
+  polygon(facet,[[0,-54],[15,-21],[0,0]],gold,null);
+  polygon(facet,[[0,0],[15,-21],[51,-17]],"#F78C34",null);
+}
+
+// The bow of the key sits between two talons. Counter-rotate the wrist so
+// gravity keeps the stem vertical as the elbow rises.
+const keyProp=group(arms[1].hand,73,13,14);
+polygon(keyProp,[[-10,28],[11,28],[11,109],[45,109],[45,129],[30,129],[30,144],[46,144],[46,163],[-10,163]],gold,ink,6,12);
+rect(keyProp,-7,37,6,120,cream,null);
+oval(keyProp,0,0,44,44,gold,ink,6,13,10);
+oval(keyProp,0,0,24,24,"#381322",ink,5,0,10);
+polygon(keyProp,[[-37,-12],[-22,-33],[7,-39],[-7,-30]],cream,null);
+
+function poseGuard(t,u,award,compact,chart=false) {
+  const spread = spring(u-(award ? .13:.4),{stiffness:107,damping:14});
+  const handoff=spring(u-1.99,{stiffness:132,damping:14});
+  const turn=v=>smoothstep(.19,.93,v)-smoothstep(1.48,2.27,v);
+  const look=chart ? 1 : (award ? -.34 : 1.45*turn(u)-.78+.78*smoothstep(2.3,2.52,u));
+  const focus=chart ? .88 : (award ? -.33 : 1.6*turn(u-.16)-.8+.8*smoothstep(2.43,2.9,u));
+  const hit=bump(u,award?1.73:2.45,.16);
+  owl.rotation.y=.112*focus+.026*sin(2*t);
+  seal.scale.setScalar(st.isPortrait?1:.75);
+  head.rotation.set(.06*cos(t*3)+(award ? .17:0)*hit,.154*focus,.052*sin(t*2.5)-.09*hit);
+  head.position.y=4*sin(t*3)-7*spread+10*hit;
+  iris.position.set(18*look,chart ? -4+16*handoff : 4*cos(t*3)+(award?12*hit:0),0);
+  lens.scale.y=1-.96*(bump(u,1.17,.061)+bump(u,3.35,.064));
+  dial.rotation.z=.34*spread+.84*smoothstep(1.9,2.5,u)+.08*u;
+  for(const {s,upper,fore,hand,claws} of arms) {
+    const offer=chart&&s===1 ? handoff : 0;
+    upper.scale.x=compact ? .96 : 1.24;
+    fore.scale.x=compact ? 1 : 1.04;
+    upper.rotation.z=(compact?1.15:.93)-spread*(compact ? .39:.56)+.045*sin(4*t+s)-.14*offer;
+    fore.rotation.z=(compact?-2.22:-1.45)+spread*(compact ? .24:.62)+.083*cos(4*t+s)+.086*offer-(award ? .15:0)*hit;
+    hand.rotation.z=.14+.11*sin(5*t+s)+.14*offer;
+    claws.forEach((claw,i)=>claw.rotation.z=(i-1)*(.11+.19*spread-.24*offer)+.055*cos(4*t+s+i));
+  }
+  keyProp.visible=chart&&handoff>0;
+  if(keyProp.visible) {
+    const {upper,fore,hand}=arms[1];
+    keyProp.rotation.z=-upper.rotation.z-fore.rotation.z-hand.rotation.z+.48*Math.exp(-2*(u-2))*sin(9*(u-2));
+    keyProp.rotation.y=.44*cos(u*6);
+    keyProp.scale.setScalar(1.14*handoff);
+  }
+  medal.visible=award && u>1.42;
+  const fall = spring(u-1.42,{stiffness:140,damping:14});
+  medal.position.y=201-71*(1-fall);
+  medal.rotation.set(.15*(1-fall),.23*sin(5*u),.28*(1-fall)+.05*sin(7*u));
+  medal.scale.setScalar(.89*fall);
+}
+
+// Rabbit silhouette, hinged ears, independently squashing eyelids and paws.
+const bunny=group(scene);
+const fur="#FFF3D6", shadow="#E8AB80", pink="#F78878";
+oval(bunny,112,216,51,51,fur,ink,7,24,14);
+for(const s of sides) oval(bunny,77*s,290,73,33,fur,ink,8,35,22);
+oval(bunny,0,190,120,117,shadow,ink,8,62,22);
+oval(bunny,0,201,94,94,fur,null);
+polygon(bunny,[[-99,73],[116,74],[101,150],[4,192],[-91,146]],teal,ink,7,14);
+polygon(bunny,[[-95,92],[114,96],[107,130],[2,160],[-87,142]],"#23565C",null);
+polygon(bunny,[[70,133],[144,115],[133,159],[159,201],[90,179]],teal,ink,6);
+polygon(bunny,[[89,144],[130,157],[149,192]],"#25515B",null);
+star(bunny,2,147,25,gold,ink,3);
+const face=group(bunny,0,0,37);
+const ears=sides.map(s=>{
+  const ear=group(face,s*57,-69,-43);
+  oval(ear,0,-123,54,148,fur,ink,8,26,26);
+  polygon(ear,[[-50,-132],[-42,-204],[-13,-262],[-34,-196],[-28,-65]],shadow,null);
+  oval(ear,0,-119,32,112,pink,null,0,0,26);
+  oval(ear,6,-154,17,67,"#FEC097",null);
+  return ear;
+});
+const cheeks=[[-162,6],[-144,-49],[-108,-89],[-36,-109],[42,-109],[116,-79],[145,-42],[163,19],[151,72],[94,106],[27,119],[-42,119],[-120,97],[-163,58]];
+polygon(face,cheeks,fur,ink,9,60);
+polygon(face,[[-158,31],[-158,4],[-142,-47],[-106,-86],[-58,-99],[-109,-66],[-131,-13],[-115,67]],"#FFD4A6",null);
+polygon(face,[[39,-105],[112,-76],[141,-41],[154,-2],[132,-35],[100,-66]],"#FFFFFF",null);
+polygon(face,[[-160,26],[-117,77],[-25,102],[92,92],[148,59],[97,102],[21,115],[-44,115],[-119,93],[-159,56]],shadow,null);
+const eyes=sides.map(s=>{
+  const g=mirror(face,s);
+  oval(g,108,42,29,15,"#FFAE95",null);
+  for(let i=0;i<3;i++) oval(g,100+i*8,40,2,3,wine,null);
+  for(let i=0;i<2;i++) polygon(g,[[127,55+8*i],[191,42+34*i],[192,48+34*i]],ink,null);
+  const eye=group(g,65,0,3);
+  oval(eye,0,0,34,43,"#FFFDF8",ink,6,4);
+  const pupil=group(eye);
+  oval(pupil,0,0,22,30,ink,null);
+  oval(pupil,-7,-11,8,9,"#FFFFFF",null);
+  oval(pupil,7,11,4,4,gold,null);
+  const brow=group(g,67,-59,2);
+  polygon(brow,[[-24,4],[-10,-6],[10,-7],[22,-1],[4,-1],[-10,1]],ink,ink,4);
+  return {s,eye,pupil,brow};
+});
+polygon(face,[[-15,26],[0,22],[15,26],[0,40]],pink,ink,4);
+const mouth=group(face,0,52,4);
+polygon(mouth,[[-24,-3],[0,4],[24,-3],[9,16],[-9,16]],wine,ink,5);
+rect(mouth,-7,1,14,10,cream,null);
+const tear=group(face,89,37,12);
+polygon(tear,[[0,-13],[10,1],[9,9],[3,14],[-5,13],[-11,7],[-9,0]],"#8DE0E0","#3F515F",2);
+oval(tear,-3,2,3,4,"#FFFFFF",null);
+const paws=sides.map(s=>{
+  const paw=group(bunny,s*93,201,84);
+  oval(paw,0,0,36,54,fur,ink,7,22,20);
+  for(const dx of [-9,8]) polygon(paw,[[dx,-47],[dx+3,-30],[dx+4,-45]],ink,ink,2);
+  return paw;
+});
+function poseRabbit(t,scared,hop=0) {
+  const finalLook=smoothstep(21.73,22.25,t);
+  const shock=bump(t,20.49,.12);
+  bunny.rotation.y=.16*sin(2.1*t)*(1-finalLook);
+  bunny.position.y=-hop+4*cos(t*4);
+  face.rotation.z=.08*sin(3*t)*(1-finalLook)+(scared?-.061:.06)+.1*shock;
+  face.position.y=4*cos(6*t)-hop*.12+19*shock-9*finalLook;
+  face.rotation.y=.084*sin(1.8*t)*(1-finalLook);
+  tear.visible=t>22.37;
+  tear.scale.setScalar(smoothstep(22.37,22.72,t));
+  tear.position.y=36+42*smoothstep(22.7,23.88,t);
+  mouth.scale.y=scared?-1-.2*sin(9*t):.95+.13*cos(8*t);
+  eyes.forEach(({s,eye,pupil,brow},i)=>{
+    ears[i].rotation.z=s*((scared ? .65 : .2)+.07*sin(5*t+i)+hop*.004+.23*shock+.16*finalLook);
+    ears[i].rotation.x=.17*sin(t*4+i)+hop*.005;
+    eye.scale.y=1-.94*Math.max(bump((t+.17)%2.31,1.1,.07),shock);
+    pupil.position.x=s*(scared?8*sin(t*4)*(1-finalLook):7*cos(t*2.1))-2;
+    pupil.position.y=scared?-5+6*finalLook:1;
+    brow.rotation.z=(scared ? .56 : .07)+.08*sin(t*5);
+    paws[i].position.set(s*(scared?94:90),scared?161+6*sin(9*t+i):195-hop*.4,84);
+    paws[i].rotation.z=s*(scared ? 0.22 : -.55);
+  });
+}
+
+// Two leaves pivot on their real post axes. The same model serves both branches.
+const gate=group(scene);
+const doors=sides.map(s=>{
+  const post=group(mirror(gate,s),356,0,0);
+  rect(post,-34,-217,68,542,"#8B4931",ink,7,56);
+  rect(post,-32,-217,22,537,"#F5AB59",null);
+  rect(post,14,-211,16,530,"#653332",null);
+  polygon(post,[[-49,-213],[0,-274],[49,-213],[40,-193],[-40,-193]],gold,ink,6,46);
+  polygon(post,[[0,-268],[45,-212],[37,-197],[0,-197]],"#DE632B",null);
+  polygon(post,[[-44,-213],[0,-268],[-16,-226]],cream,null);
+  for(const y of [-37,231]) {
+    rect(post,-34,y-14,58,28,"#62313A",ink,5,10);
+    oval(post,3,y,8,8,gold,ink,3);
+  }
+  const door=group(post,-30,0,17);
+  for(const y of [-60,208]) rect(door,-325,y,323,46,"#703536",ink,6,17);
+  for(let j=0;j<5;j++) {
+    const x=-31-j*65,h=-124-j*j*4;
+    polygon(door,[[x-28,303],[x-28,h],[x,h-38],[x+28,h],[x+28,303]],"#CC6D43",ink,6,18);
+    polygon(door,[[x-24,295],[x-24,h],[x,h-31],[x-8,h-3]],"#FFBF72",null);
+    for(const y of [-37,231]) oval(door,x,y,6,6,ink,null);
+  }
+  return door;
+});
+const lock=group(gate,0,34,60);
+oval(lock,0,-58,49,66,cream,ink,10,14);
+oval(lock,0,-58,22,37,"#703536",ink,8);
+rect(lock,-81,-57,162,134,gold,ink,9,20);
+rect(lock,-76,-51,152,16,cream,null);
+polygon(lock,[[-75,47],[73,-25],[73,46]],"#EE8428",null);
+oval(lock,0,-4,20,20,ink,null);
+polygon(lock,[[0,-2],[14,45],[-14,45]],ink,null);
+function poseGate(open,latch=0) {
+  doors.forEach(door=>door.rotation.y=-1.39*open);
+  lock.visible=latch>0;
+  lock.scale.setScalar(latch);
+  lock.rotation.z=.3*(1-latch);
+  lock.position.y=34-58*(1-latch);
+}
+
+function path(p,c,l,w=3) {
+  ctx.beginPath();
+  p.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));
+  if(c) { ctx.closePath();ctx.fillStyle=c;ctx.fill(); }
+  if(l) { ctx.lineWidth=w;ctx.strokeStyle=l;ctx.stroke(); }
+}
+function dot(x,y,a,b,c) {
+  ctx.fillStyle=c;
+  ctx.beginPath();ctx.ellipse(x,y,a,b,0,0,TAU);ctx.fill();
+}
+function gradient(y0,y1,top,bottom) {
+  const g=ctx.createLinearGradient(0,y0,0,y1);
+  g.addColorStop(0,top);g.addColorStop(1,bottom);
+  return g;
+}
+function emblem(x,y,size,color,look=0) {
+  ctx.save();ctx.translate(x,y);ctx.scale(size,size);
+  for(let i=-2;i<=2;i++){
+    const a=i*.52;
+    for(const s of sides) path([[.7*sin(a),s*.47*cos(a)],[.99*sin(a),s*.78*cos(a)]],null,color,.075);
+  }
+  ctx.fillStyle=color;
+  ctx.beginPath();ctx.moveTo(-1,0);ctx.quadraticCurveTo(0,-1.02,1,0);
+  ctx.quadraticCurveTo(0,1.02,-1,0);ctx.fill();
+  dot(look,0,.37,.37,ink);
+  dot(look,0,.13,.13,color);
+  ctx.restore();
+}
+const random=createRng(155);
+const flecks=Array.from({length:115},()=>[random(),random(),random()]);
+const grain=document.createElement("canvas");
+grain.width=grain.height=256;
+const gc=grain.getContext("2d"), pixels=gc.createImageData(256,256);
+for(let i=0;i<pixels.data.length;i+=4) {
+  const v=random()>.52?255:0;
+  pixels.data.set([v,v,v,random()**2*17],i);
+}
+gc.putImageData(pixels,0,0);
+const paper=ctx.createPattern(grain,"repeat");
+const screen=document.createElement("canvas");
+screen.width=screen.height=18;
+const dots=screen.getContext("2d");
+dots.fillStyle="#1A001624";
+for(const [x,y] of [[4,4],[13,13]]) {
+  dots.beginPath();dots.arc(x,y,2.6,0,TAU);dots.fill();
+}
+const tint=ctx.createPattern(screen,"repeat");
+
+function pool(x,y,r,inner,outer) {
+  const g=ctx.createRadialGradient(x,y,0,x,y,r);
+  g.addColorStop(0,inner);g.addColorStop(1,outer);
+  return g;
+}
+function sparkle(x,y,r) {
+  path([[x,y-r],[x+r*.2,y-r*.2],[x+r*.77,y],[x+r*.2,y+r*.2],
+    [x,y+r],[x-r*.2,y+r*.2],[x-r*.77,y],[x-r*.2,y-r*.2]],"#FFFBDD");
+}
+function auditorium(t,u,award,push) {
+  const {W,H,isPortrait:p}=st;
+  const x=W/2, y=p?862:483;
+  ctx.fillStyle="#08060C";ctx.fillRect(0,0,W,H);
+  st.useCamera({t,zoom:1+.083*push,x:28*sin(u*1.29)},()=>{
+    for(let j=-1;j<=H/182+1;j++) for(let i=-1;i<W/274+1;i++){
+      const px=i*274+(j%2)*137, py=j*182+48;
+      const intensity=bump(u,.19+((i+3*j+30)%7)*.48,.28);
+      ctx.globalAlpha=.57+.4*intensity;
+      emblem(px,py,104,"#543E48",.14*sin(2.5*t+j));
+      ctx.globalAlpha=intensity;
+      emblem(px,py,104,award?"#E48036":red,.14*sin(2.5*t+j));
+    }
+  });
+  ctx.fillStyle=pool(x,y,W*.61,"#31001100","#05040BC2");
+  ctx.fillRect(0,0,W,H);
+  const a=W*(p ? .275:.128), b=W*(p ? .586:.319);
+  const lean=(1-push)*(p?28:69)*cos(u*2.5);
+  const cone=d=>[[x-a-d,0],[x+a+d,0],[x+b+d+lean,H],[x-b-d+lean,H]];
+  for(let i=6;i>0;i--) path(cone(i*6),award?"#FF880811":"#FF061713");
+  path(cone(0),gradient(0,H,award?"#FF8D28":"#ED061F",award?"#991528":"#50071B"));
+  ctx.save();ctx.clip();
+  ctx.fillStyle=pool(x,y,p?594:487,award?"#FFE897":"#FF5642",award?"#FFBD2400":"#FF1C2400");
+  ctx.fillRect(0,0,W,H);
+  ctx.fillStyle=tint;ctx.fillRect(0,0,W,H);
+  for(const [i,j,k] of flecks) dot(i*W,(j*H+u*(32+50*k))%H,1+k*3,1+k*3,"#FFE6A635");
+  ctx.restore();
+  if(award) {
+    for(let i=0;i<32;i++) {
+      const a=TAU*i/32+.071*u;
+      const point=(r,d)=>[x+cos(a+d)*r,y+103+sin(a+d)*r];
+      path([point(125,0),point(1480,.057),point(1480,0)],pool(x,y,1190,"#FFEE866E","#FFC34D00"));
+    }
+  }
+}
+
+function meadow(t,u) {
+  const {W,H,isPortrait:p}=st;
+  const push=smoothstep(.08,3.9,u);
+  const ground=(p?1328:806)+(p?28:12)*push;
+  const offset=(p?44:99)*sin(u*1.17-1.43);
+  const gx=W/2-offset*.36;
+  const sunX=W*(p ? .79:.747)-offset*.1, sunY=ground-(p?698:405);
+  ctx.fillStyle=gradient(0,ground,"#429FAF","#FFF3B4");ctx.fillRect(0,0,W,H);
+  ctx.fillStyle=pool(sunX,sunY,535,"#FFF6B8","#FFE49800");ctx.fillRect(0,0,W,ground);
+  dot(sunX,sunY,139,139,"#FFF4B9");
+  for(let i=-1;i<5;i++) {
+    const a=i*565+sin(i*19)*90+u*18-offset*.06,b=sunY+72+sin(i*4)*98;
+    for(let j=-2;j<=2;j++) dot(a+j*52,b-8*(4-j*j),70,31+9*(4-j*j),"#FFF8DD");
+  }
+  // Scenery travels more slowly at the horizon. The open lane widens into
+  // the foreground, with long shadows running away from the sun.
+  for(let k=0;k<3;k++) {
+    const base=ground+86;
+    for(let j=-1;j<6;j++) {
+      const a=461*j+201*k-offset*(.12+.067*k);
+      const b=(p?516:406)+82*sin(j+4*k)-k*91;
+      dot(a,base,568,b,["#96BD91","#669D78","#357A69"][k]);
+      if(k===1) for(let i=0;i<6;i++){
+        const px=a+59*i-204,py=base-b*Math.sqrt(1-((px-a)/568)**2);
+        const r=26+18*sin(j*13+i);
+        path([[px-r,py+24],[px-9,py-r],[px,py-r*2],[px+r,py+24]],"#50896D");
+        path([[px,py-r*2],[px+r,py+24],[px,py+7]],"#76AB70");
+      }
+    }
+  }
+  const g=(p?1.02:.83)+.067*push;
+  const horizon=ground-41;
+  for(const s of sides) {
+    const from=gx+s*345*g;
+    for(const y of [horizon-28,horizon-103]) {
+      path([[from,y],[from+s*W,y-34],[from+s*W,y+6],[from,y+39]],"#AC5539","#73332A",4);
+    }
+    for(let i=1;i<=10;i++) {
+      const x=from+s*i*124, y=ground-180+sin(i*12)*22;
+      path([[x-36,ground],[x-37,y],[x,y-43],[x+37,y],[x+36,ground]],"#E39452","#673534",6);
+      path([[x-3,y-35],[x+33,y],[x+33,ground],[x+15,ground],[x+16,y]],"#FFD67F");
+      dot(x,horizon-78,5,5,"#854334");
+    }
+  }
+  ctx.fillStyle=gradient(horizon,H,"#B7CE60","#2C705C");ctx.fillRect(0,horizon,W,H-horizon);
+  path([[gx-112,horizon],[gx+124,horizon],[gx+850,H],[gx-946,H]],gradient(horizon,H,"#FFDB86","#CF824C"));
+  for(const [i,j,k] of flecks) {
+    const a=i*(W+140)-70-offset*(.49+j*.57), b=horizon+j*(H-horizon);
+    if(Math.abs(a-gx)<113+j*770) continue;
+    const h=(16+29*j)*k;
+    path([[a,b],[a-9,b-h],[a+5,b-8],[a+13+9*sin(4*t+k*30),b-h*1.35],[a+12,b]],"#417555");
+    if(k>.65) dot(a+5,b-h,6+6*j,5+4*j,cream);
+  }
+  const open=.63+.37*smoothstep(0,.71,u);
+  for(const s of sides) {
+    const a=gx+s*356*g, b=a-201*g;
+    path([[a-31,ground-12],[a+43,ground-12],[b+60,ground+73],[b-76,ground+73]],"#354F4080");
+    dot(a,ground,83,16,"#2C473D80");
+  }
+  poseGate(open);
+  gate.rotation.y=-.115+.19*push;
+  shoot(gate,gx,ground-325*g,g,138-250*push,-52);
+  const hop=57*bump(u,.55,.19)+38*bump(u,1.96,.2);
+  poseRabbit(t,false,hop);
+  const z=(p?1.06:.699)+(p ? .233:.141)*push;
+  const x=gx+offset, y=ground+12+(p?57:17)*push;
+  dot(x-52*z,y-2,204*z-hop,31*z-hop*.22,"#73483767");
+  dot(x,y-1,133*z,17*z,"#51274254");
+  shoot(bunny,x,y-322*z,z,offset*.54,100);
+  // The guard acquires its new target on the counting cue.
+  const tracking=smoothstep(2.03,2.32,u)*(1-smoothstep(3.49,3.97,u));
+  if(tracking>0) {
+    const cy=y-z*(326+hop), r=z*(210-31*tracking);
+    ctx.save();ctx.globalAlpha=tracking;
+    for(const s of sides) for(const v of sides) {
+      const px=x+s*r,py=cy+v*r*.78;
+      path([[px-38*s,py],[px,py],[px,py-38*v]],null,ink,11);
+      path([[px-38*s,py],[px,py],[px,py-38*v]],null,red,6);
+    }
+    ctx.restore();
+  }
+}
+
+const display='Impact, "Avenir Next Condensed", "Arial Black", sans-serif';
+function label(text,x,y,size,width,color=cream,role="label",stroke=0) {
+  st.drawText(text,x,y,{size,maxWidth:width,align:"center",baseline:"middle",weight:900,letterSpacing:role==="title"?(st.isPortrait?4:10):2,
+    family:display,color,role,strokeWidth:stroke,strokeColor:ink});
+}
+function heading(act,u) {
+  const {W,isPortrait:p,safe}=st;
+  const light=act===1||act===3;
+  const pop=1+.046*bump(u,.14,.09);
+  const lines=p && [0,4].includes(act)?(act===0?["NO WAY","OUT"]:["ZERO","ESCAPES"]):[titles[act]];
+  const size=(p?(lines.length===2?203:182):(act===0?175:act===5?143:158))*pop;
+  const width=safe.w*(p ? 0.94 : .91);
+  ctx.save();
+  ctx.shadowOffsetY=p?10:8;
+  ctx.shadowColor=light?"#B74832":"#390619";
+  // Keep scarlet type over the wings and let the stage light wash the centre.
+  const litType=ctx.createLinearGradient(0,0,W,0);
+  for(const [x,c] of [[0,red],[.26,"#FF3741"],[.36,"#FFD0A6"],[.5,"#FFF3CA"],[.64,"#FFD0A6"],[.74,"#FF3741"],[1,red]]) {
+    litType.addColorStop(x,c);
+  }
+  lines.forEach((line,i)=>{
+    const y=safe.top+(p?134:95)+i*201;
+    const color=act===0?litType:(light?ink:(act===4?"#FFDA67":cream));
+    label(line,W/2,y,size,width,color,"title",light?0:14);
+  });
+  ctx.restore();
+}
+function capability(t,u) {
+  const {W,H,isPortrait:p,safe}=st;
+  const transfer=smoothstep(1.88,2.42,u);
+  const x=p?W/2-28*transfer:W*.26-17*transfer, y=p?711:560;
+  ctx.fillStyle=pool(x,y,p?910:1260,"#55182C","#0E0914");ctx.fillRect(0,0,W,H);
+  const r=(p?280:275)+10*transfer;
+  dot(x,y,r,r,red);
+  dot(x,y,r*.97,r*.97,tint);
+  for(let i=0;i<22;i++){
+    const a=i*TAU/22+t*.1;
+    const point=(k,d)=>[x+r*k*cos(a+d),y+r*k*sin(a+d)];
+    path([point(.82,0),point(1.065,0),point(1.032,.041)],coral);
+  }
+  poseGuard(t,u,false,true,true);
+  ctx.save();
+  // Keep the entire lectern lip and hands in front of the disc. Curve the
+  // lower mask in from outside the base so the sides stay unbroken.
+  ctx.beginPath();
+  ctx.moveTo(x-530,y-r-52);ctx.lineTo(x+530,y-r-52);
+  ctx.lineTo(x+530,y+184);ctx.lineTo(x+246,y+184);
+  ctx.quadraticCurveTo(x,y+2*r-184,x-246,y+184);
+  ctx.lineTo(x-530,y+184);ctx.closePath();ctx.clip();
+  shoot(owl,x,y-104,.755+.034*transfer+.023*sin(.9*u),87-187*transfer,80);
+  ctx.restore();
+  const left=p?safe.left+38:W*.517;
+  const width=safe.right-left-38;
+  ["SPOT RUNAWAYS","CONTROL GATES"].forEach((title,i)=>{
+    const y=(p?1108:376)+i*(p?218:260);
+    const start=i?2.1:.27;
+    const progress=smoothstep(start,start+1.28,u);
+    const accent=i?red:gold;
+    label(title,left+width/2,y,p?71:76,width,i&&u<2?"#C89492":cream);
+    const gap=9,w=(width-9*gap)/10;
+    for(let j=0;j<10;j++) {
+      const a=left+j*(gap+w),b=y+62;
+      const k=clamp(progress*10-j);
+      const shade=i?"#8B122B":"#A44127";
+      path([[a-10,b+76],[a+w-10,b+76],[a+w-3,b+89],[a-3,b+89]],k>.5?shade:"#21121F");
+      path([[a+w,b],[a+w+7,b+13],[a+w-3,b+89],[a+w-10,b+76]],k===1?shade:"#321828");
+      path([[a,b],[a+w,b],[a+w-10,b+76],[a-10,b+76]],"#563045");
+      if(k>0) {
+        path([[a,b],[a+w*k,b],[a+w*k-10,b+76],[a-10,b+76]],accent);
+        path([[a,b],[a+w*k,b],[a+w*k-2,b+11],[a-2,b+11]],"#FFF6C773");
+        if(k<1) path([[a+w*k,b],[a+w*k-10,b+76]],null,cream,5);
+      }
+    }
+  });
+}
+
+function fork(t,u) {
+  const {W,H,isPortrait:p}=st;
+  const cx=W/2, y=p?555:336, gateY=p?1038:585;
+  const radius=p?216:197, offset=p?245:455;
+  const change=smoothstep(1.74,2.24,u);
+  const closing=smoothstep(2.06,2.62,u);
+  const latch=spring(u-2.57,{stiffness:188,damping:14});
+  const knock=bump(u,2.66,.077);
+  ctx.fillStyle=gradient(0,H,"#FFF3CF","#F2C589");ctx.fillRect(0,0,W,H);
+  const seam=lerp(.557,.474,change)*W;
+  path([[0,0],[seam+90,0],[seam-53,H],[0,H]],gradient(0,H,"#ECF6D6","#9CC7A8"));
+  path([[seam+88,0],[seam+105,0],[seam-26,H],[seam-63,H]],"#FFF8D4");
+  for(const s of sides) {
+    const home=s<0, hue=home?"#174D54":wine;
+    const lead=home ? smoothstep(.04,.48,u) : smoothstep(1.81,2.24,u);
+    const attention=home?1-change:change;
+    const impact=home?bump(u,.57,.17):knock;
+    const r=radius+(p?6:10)*attention+4*impact;
+    const x=cx+s*(offset+(p?0:18)*(1-attention));
+    const b=gateY-r-20;
+    // Send a pulse from the eye to the gate before that outcome acts.
+    ctx.save();ctx.lineJoin="round";
+    ctx.globalAlpha=.24+.76*lead;
+    path([[cx,y],[x,y],[x,b-26]],null,hue,13);
+    path([[x-27,b-33],[x,b],[x+27,b-33]],hue);
+    if(lead>0&&lead<1) {
+      const px=lerp(cx,x,clamp(lead/.72)),py=lerp(y,b-24,clamp((lead-.72)/.28));
+      dot(px,py,17,17,hue);dot(px,py,10,10,cream);
+    }
+    ctx.restore();
+    const yy=gateY+impact*6;
+    ctx.save();
+    ctx.globalAlpha=home ? .82+.18*lead : .42+.58*lead;
+    dot(x+5,yy+11,r+9,r+9,home?"#658F79":"#C07444");
+    dot(x,yy,r+7,r+7,ink);
+    dot(x,yy,r,r,gradient(yy-r,yy+r,home?"#409795":"#7C1023",home?"#BEDEB6":"#FF633E"));
+    ctx.save();
+    ctx.beginPath();ctx.arc(x,yy,r,0,TAU);ctx.clip();
+    dot(x,yy+r,r*1.4,r*.61,home?"#ABCB59":"#841631");
+    dot(x,yy+r*.69,r*.56,r*.08,"#190D2452");
+    poseGate(home ? .73+.27*lead : 1-closing,home?0:latch);
+    gate.rotation.y=(home?1:-1)*.16*(1-lead)+.024*sin(t*2);
+    poseRabbit(t,!home&&u>1.9,home?31*bump(u,.66,.21):8*knock);
+    const scale=r/455;
+    if(!home) shoot(bunny,x,yy+9-21*closing,scale*.94,50*(1-lead));
+    shoot(gate,x,yy+1,scale*.968,88*s*(1-lead),-44);
+    if(home) shoot(bunny,x+lerp(-26,4,lead)+sin(t*4)*8,yy+11,scale*.96);
+    ctx.restore();
+    if(!home&&u>2.65) sparkle(x+27,yy-8,31*bump(u,2.87,.145));
+    ctx.restore();
+    ctx.save();
+    ctx.globalAlpha=lead;
+    label(home?"BRING THEM HOME":"LOCK THEM IN",x,p?1362:843,p?55:62,p?414:650,hue);
+    ctx.restore();
+  }
+  const hub=p?121:65;
+  dot(cx,y+7,hub+7,hub+7,"#72433966");
+  dot(cx,y,hub+5,hub+5,ink);
+  dot(cx,y,hub-5,hub-5,wine);
+  dot(cx,y,hub-10,hub-10,ink);
+  ctx.save();ctx.translate(cx,y);
+  ctx.scale(1,1-.91*bump(u,1.79,.077));
+  emblem(0,0,hub*.76,red,.19*(2*change-1));
+  ctx.restore();
+}
+
+function ceremony(t,u,award) {
+  const {W,H,isPortrait:p}=st;
+  const push=.63*smoothstep(0,1.41,u)+.37*smoothstep(1.5,4,u);
+  const flash=bump(u,award?1.74:2.45,.19);
+  auditorium(t,u,award,push);
+  const z=(p ? .95:.888)+(p ? .143:.127)*push+.022*flash;
+  poseGuard(t,u,award,p);
+  const y=(p?866:454)-(p?22:11)*push;
+  const drift=(p?17:46)*sin(1.47*u)*(1-push);
+  const truck=(award?-1:1)*(247-398*push);
+  st.useCamera({t,shake:award?flash*5:0},()=>{
+    shoot(owl,W/2+drift,y,z,truck,178-111*push);
+    if(award&&medal.visible) {
+      const shine=bump(u,1.87,.18)+.72*bump(u,3.26,.19);
+      const v=new THREE.Vector3(51,-49,0).applyMatrix4(medal.matrixWorld).applyMatrix4(vp);
+      sparkle((1+v.x)*W/2,(1+v.y)*H/2,55*shine);
+    }
+  });
+  if(award&&u>1.6) {
+    for(const [i,j,k] of flecks) {
+      const v=u-1.6, dir=i<.5?-1:1;
+      const x=W/2+dir*(W*(p ? .31:.21)+(i*23%1)*W*(.15+.31*v));
+      const y=H*(.69-v*(.6+j*.95)+.59*v*v);
+      if(y<(p?604:267)||y>st.safe.bottom-97) continue;
+      ctx.save();ctx.translate(x,y);ctx.rotate(10*v+k*TAU);
+      ctx.fillStyle=k<.4?cream:k<.7?gold:red;
+      ctx.fillRect(-6,-13,13,26*sin(10*v+i*6));
+      ctx.restore();
+    }
+  }
+}
+function prison(t,u) {
+  const {W,H,isPortrait:p}=st, x=W/2;
+  const land=smoothstep(.1,.44,u);
+  const slam=bump(u,.45,.068);
+  const push=.64*smoothstep(.43,2.18,u)+.36*smoothstep(2.22,4,u);
+  const y=(p?1009:572)+(p?14:60)*push;
+  const z=(p?1.51:1.01)+(p ? .455:.242)*push;
+  const gap=p ? 195*z : 252+23*push, width=p?47:39;
+  ctx.fillStyle=gradient(0,H,"#440B20",ink);ctx.fillRect(0,0,W,H);
+  st.useCamera({t,zoom:1+.085*push,x:-29*push},()=>{
+    for(let i=-3;i<=3;i++) {
+      const a=x+i*400;
+      emblem(a,y-197,161,"#6C1527",.09*sin(4*t));
+      emblem(a+200,y+133,161,"#6C1527",-.15*sin(4*t));
+    }
+  });
+  const top=(p?271:210)-52*push,bottom=H*(p ? .4:.55);
+  path([[x-top,0],[x+top,0],[x+bottom,H],[x-bottom,H]],gradient(0,H,"#FF2C23","#710A23"));
+  ctx.save();ctx.clip();
+  ctx.fillStyle=pool(x,y,p?780:495,"#FF7758","#FF1F1900");ctx.fillRect(0,0,W,H);
+  ctx.fillStyle=tint;ctx.fillRect(0,0,W,H);ctx.restore();
+  poseRabbit(t,true);
+  st.useCamera({t,shake:18*slam},()=>{
+    shoot(bunny,x,y+slam*13,z,114*(1-push),-102+129*push);
+    const base=(land-1)*(H+350)-15*bump(u,.52,.048);
+    const beam=base+(p?1406:787);
+    // Cast the inset edges across the tips of the ears. Keep both eyes in light.
+    for(const s of sides) {
+      const a=x+s*(gap-width);
+      path([[a,base-90],[a-s*69,base-90],[a-s*31,beam],[a,beam]],"#3D0B265E");
+    }
+    ctx.fillStyle="#260A204D";ctx.fillRect(-24,beam-22,W+48,34);
+    for(let i=-4.5;i<=4.5;i++) {
+      const a=x+i*2*gap,b=width;
+      const lightSide=i<0?1:-1;
+      ctx.fillStyle=ink;ctx.fillRect(a-b,base-260,b*2,H+520);
+      const edge=a+lightSide*(b-8);
+      ctx.fillStyle="#5D2231";ctx.fillRect(edge,base-260,-lightSide*18,H+520);
+      ctx.fillStyle=gradient(0,H,"#FF6858","#7F1830");ctx.fillRect(edge,base-260,-lightSide*6,H+520);
+      path([[edge,beam-37],[edge-lightSide*43,beam-12],[edge-lightSide*56,beam],[edge,beam]],"#56192C");
+    }
+    const height=p?129:108;
+    ctx.fillStyle=ink;ctx.fillRect(-30,beam,W+60,height);
+    ctx.fillStyle=wine;ctx.fillRect(-30,beam+6,W+60,9);
+    ctx.fillStyle="#4E1B30";ctx.fillRect(-30,beam+height-10,W+60,5);
+    ctx.fillStyle=gradient(beam+height,beam+height+75,"#0D071DB3","#0D071DE0");
+    ctx.fillRect(-30,beam+height,W+60,H+50-beam-height);
+    for(let i=-4.5;i<=4.5;i++) {
+      const a=x+i*2*gap;
+      if(Math.abs(a-x)<(p?270:225)) continue;
+      dot(a,beam+height/2,17,17,"#230D1C");
+      dot(a,beam+height/2-3,14,14,"#642337");
+      dot(a-3,beam+height/2-9,6,4,coral);
+    }
+    const spacing=p?110:79;
+    for(let i=-2;i<=2;i++) {
+      const enter=spring(u-1.53-(i+2)*.076);
+      if(!enter) continue;
+      const px=x+i*spacing,py=beam+height/2+3;
+      const lit=i===-2&&u>=2.2;
+      const size=(p?41:32)*enter*(lit?1+.26*bump(u,2.29,.08):1);
+      const points=Array.from({length:10},(_,j)=>{
+        const angle=j*PI/5,r=size*(j%2 ? .47 : 1);
+        return [px+sin(angle)*r,py-cos(angle)*r];
+      });
+      path(points,lit?gold:ink,lit?cream:"#BA7976",4);
+      if(lit) {
+        path([[px,py-size+4],[px+size*.26,py-size*.32],[px,py],[px-size*.87,py-size*.28]],"#FFF2AA");
+        sparkle(px+size*.84,py-size*.32,26*bump(u,2.36,.12));
+      }
+    }
+  });
+}
+// These cuts are phrase boundaries in the narration, not automatic wraps.
+const portraitLines=new Map([
+  [0, ["How did our AI guard", "get a perfect score?"]],
+  [4, ["We wanted to keep", "the rabbits safe."]],
+  [8, ["At first, it could only", "spot runaways."]]
+]);
+function caption(t) {
+  if(noCaptions) return;
+  const cue=captions.find(c=>t<c.end)??captions.at(-1);
+  const {W,H,safe,isPortrait:p}=st, y=safe.bottom-(p?78:42);
+  const enter=smoothstep(cue.start,cue.start+.15,t);
+  const lines=p && portraitLines.has(cue.start) ? portraitLines.get(cue.start) : [cue.text];
+  const top=y-84-(lines.length-1)*40;
+  ctx.fillStyle=gradient(top,y+32,"#0D0A1200","#0D0A12F5");
+  ctx.fillRect(0,top,W,H-top);
+  lines.forEach((line,i)=>st.drawText(line,W/2,y+8*(1-enter)+(lines.length>1?i*72-44:0),{
+    family:'"Avenir Next", "Arial", sans-serif',weight:800,size:p?54:52,
+    color:cream,align:"center",baseline:"middle",maxWidth:safe.w-42,role:"caption",
+    strokeColor:ink,strokeWidth:9
+  }));
+}
+st.start(t=>{
+  const act=Math.min(5,Math.floor(t/4)),u=t-4*act;
+  ctx.save();
+  ctx.lineJoin="round";
+  const day=act===1||act===3;
+  lighting(day ? .87:-.78,-.66,day?gold:act===4?"#FF8039":red);
+  if(act===0||act===4) ceremony(t,u,act===4);
+  if(act===1) meadow(t,u);
+  if(act===2) capability(t,u);
+  if(act===3) fork(t,u);
+  if(act===5) prison(t,u);
+  heading(act,u);
+  ctx.fillStyle=paper;ctx.fillRect(0,0,st.W,st.H);
+  caption(t);
+  ctx.restore();
+});
+</script>
+</body>
+</html>
