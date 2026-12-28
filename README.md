@@ -18,6 +18,7 @@ PAI 的 agent skill 仓库。按领域分目录存放可被 Grok / Claude / 其�
   huashu-design/                  花叔Design：HTML 做原型/PPTX/动画/信息图 + 设计评审，先出三方向（alchaincyf，MIT）
   fantastic-posters/              31 种风格海报生成（GPT Image 2，自动选风格；robonuggets，MIT）
   brands-design-md/               品牌 DESIGN.md / tokens 参考库（ricocc，无 SKILL.md）
+  emilkowalski-skills/            设计师/工程师 UI 与动画 skill 包（emilkowalski，13 个）
   stageshow/                      帮 agent 做出更像真产品的假 UI 静图/光标动画/bento（Benji Taylor，MIT）
   gif-factory/                    GIF 工厂：表情包、光栅卡、动态海报、动态签名、电影片头（40 种字体）、动态绘本、品牌短片（WoYun520 / Levi 卧云，MIT）
 品牌IP与形象/
@@ -36,6 +37,7 @@ PAI 的 agent skill 仓库。按领域分目录存放可被 Grok / Claude / 其�
   nihaixia/                       倪海厦视角的中医经方 Skill（六经辨证；伤寒/金匮/内经/本草/针灸 + 医案；jangviktor-web；无 LICENSE 文件，README 标 MulanPSL-2.0）
 自媒体/
   Easel/                          OpenClaw 自媒体 skill 包（ZJU-REAL）
+  hypit/                          用参考视频/brief 做可改可复用的视频生产（hypit-ai）
   wedding-video-guided-wizard/    14 步婚礼真实故事视频引导式 Skill（aaronyi97）
   summer-swimsuit-candid-pov/     成年人物夏季泳装 POV 抓拍提示词（huangguoyang）
   native-subtitle-quote-image/    原生字幕拼图：真实帧做成 3:4 社交长图（chengyi-ai）
@@ -58,6 +60,8 @@ Skills工具/
 ```bash
 cp -R 设计和UI/design-md ~/.grok/skills/design-md
 cp -R 设计和UI/holo-card ~/.grok/skills/holo-card
+cp -R 设计和UI/emilkowalski-skills/snapshot-2026-09-15/skills/emil-design-eng ~/.grok/skills/emil-design-eng
+cp -R 自媒体/hypit ~/.grok/skills/hypit
 cp -R 设计和UI/answer-me-with-html ~/.grok/skills/answer-me-with-html
 cp -R 设计和UI/archify ~/.grok/skills/archify
 cp -R 设计和UI/jakubkrehel-skills ~/.grok/skills/jakubkrehel-skills
