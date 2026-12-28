@@ -1,0 +1,55 @@
+{
+  "id": "sunnyv2-rise-fall",
+  "station": "04-documentary",
+  "stationTitleEn": "Investigations, Scams & True Crime",
+  "stationTitleZh": "起底调查、塌房与真实悬案",
+  "order": 44,
+  "titleEn": "Creator Rise & Fall Documentary",
+  "titleZh": "博主兴衰与数据纪实",
+  "taglineEn": "A skater spends four years building an audience. In three minutes, 4.2 million subscribers leave.",
+  "taglineZh": "一名滑板创作者用了四年积累观众，却在三分钟内失去 420 万订阅者。",
+  "palette": [
+    "#000000",
+    "#FFFFFF",
+    "#CC0714",
+    "#F8BE58",
+    "#E9A28A"
+  ],
+  "bgm": "docu_drone",
+  "bestForEn": [
+    "Creator retrospectives",
+    "Audience analytics stories",
+    "Source-video comparisons"
+  ],
+  "bestForZh": [
+    "创作者兴衰复盘",
+    "观众数据调查",
+    "原片剪辑比对"
+  ],
+  "demoTitleEn": "Four Years in Gold",
+  "demoTitleZh": "凝成金碑的四年",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Canvas vector portrait and hand-lettered headlines",
+    "Time-synced subscriber curves",
+    "Three.js ACES filmic lighting and soft shadows",
+    "Eight interlocking brushed-gold solids with emissive fracture faces"
+  ],
+  "featured": true,
+  "featuredRank": 9,
+  "fps": 30,
+  "benchmarkChannel": {
+    "name": "SunnyV2",
+    "handle": "@SunnyV2",
+    "url": "https://www.youtube.com/@SunnyV2",
+    "subscribers": 4400000,
+    "subscribersDisplay": "4.4M",
+    "referenceVideo": "https://www.youtube.com/watch?v=uEk_pc0xVYc",
+    "referenceTitle": "How Scientology Destroyed A Popular Skateboarding Channel"
+  },
+  "darkHorses": []
+}

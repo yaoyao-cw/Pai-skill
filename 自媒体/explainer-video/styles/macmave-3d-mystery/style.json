@@ -1,0 +1,55 @@
+{
+  "id": "macmave-3d-mystery",
+  "station": "04-documentary",
+  "stationTitleEn": "Investigations, Scams & True Crime",
+  "stationTitleZh": "起底调查、塌房与真实悬案",
+  "titleEn": "Noir 3D Night Mystery Scene",
+  "titleZh": "电影级暗夜三维悬疑场景",
+  "taglineEn": "A search helicopter banks over a mountain lake. A second light holds still above the water.",
+  "taglineZh": "搜救直升机侧倾飞过山湖，另一道光却悬停在水面上方。",
+  "palette": [
+    "#021627",
+    "#1F3A53",
+    "#3C5E7D",
+    "#82A1B9",
+    "#062024",
+    "#46120C",
+    "#CC8C48",
+    "#E5CF99"
+  ],
+  "bgm": "docu_drone",
+  "bestForEn": [
+    "Night searches",
+    "Eyewitness reconstructions",
+    "Unexplained encounters"
+  ],
+  "bestForZh": [
+    "夜间搜救",
+    "目击现场还原",
+    "神秘遭遇"
+  ],
+  "demoTitleEn": "The Second Light",
+  "demoTitleZh": "第二道光",
+  "duration": 24,
+  "fps": 30,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js",
+    "Procedural terrain and aircraft",
+    "Depth-aware volumetric searchlight",
+    "Rippling lake reflections"
+  ],
+  "benchmarkChannel": {
+    "name": "Mac Mave Studios",
+    "handle": "@MacMaveStudios",
+    "url": "https://www.youtube.com/@MacMaveStudios",
+    "subscribers": 173000,
+    "subscribersDisplay": "173K",
+    "referenceVideo": "https://www.youtube.com/watch?v=0SfTiXy6QKg",
+    "referenceTitle": "The Pentyrch UFO Incident  - Full 3D CGI Animation"
+  },
+  "order": 53
+}

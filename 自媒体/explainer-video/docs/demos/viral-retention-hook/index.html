@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The three-second cliff</title>
+</head>
+<body>
+<script type="module">
+import { ExplainerStage } from "../../runtime/stage.js";
+import { THREE, createPhysicalWorld, PhysicalMaterials, drawMonumentType, drawPhysicalCaption } from "../../runtime/physical-world.js";
+import { smoothstep } from "../../runtime/motion.js";
+
+const acts = [
+  ["0:03", "The three-second cliff.", "Watch where the first viewer leaves."],
+  ["The drop", "A pause with no reason to stay.", "Each new arrival finds the same empty space."],
+  ["The hook", "Give the viewer a question.", "A question connects the opening to what comes next."],
+  ["The payoff", "Carry the promise across.", "The answer on the far side makes the crossing worthwhile."],
+];
+const captions = acts.map(([, , text], i) => ({ start: i * 5, end: (i + 1) * 5, text }));
+const st = new ExplainerStage({
+  id: "viral-retention-hook", title: "The three-second cliff", duration: 20, fps: 30, bg: "#FBF9F5", captions,
+  chapters: acts.map(([title], i) => ({ start: i * 5, end: (i + 1) * 5, title })),
+  events: [{ t: 3, sfx: "sub_drop" }, { t: 10.85, sfx: "click" }, { t: 11.5, sfx: "stamp" }],
+});
+st.meta.narration = captions.map(cue => cue.text).join(" ");
+st.meta.bgm = "cyber_grid";
+// The physical renderer reads logical width and height on each aspect change.
+Object.defineProperties(st, { width: { get: () => st.W }, height: { get: () => st.H } });
+
+function mesh(parent, geometry, material, x = 0, y = 0, z = 0) {
+  const part = new THREE.Mesh(geometry, material);
+  part.castShadow = part.receiveShadow = true;
+  part.position.set(x, y, z);
+  parent.add(part);
+  return part;
+}
+
+const world = createPhysicalWorld("gallery-daylight",{ shadowSpan: 9, floorColor: "#FBF9F5" });
+const { scene } = world;
+world.sun.position.set(-8,12,6);
+const strata = ["#192332","#334155","#202D40","#374458","#1E293B"].map(c => PhysicalMaterials.stone(c));
+const crimson = PhysicalMaterials.matteCeramic("#E11D48");
+const scarlet = PhysicalMaterials.brushedMetal("#BA1239",0.5,0.28);
+const pin = PhysicalMaterials.brushedMetal("#394E75");
+const gold = PhysicalMaterials.brushedMetal("#E5AE43",0.75,0.19);
+const deckY = 3.4, edge = 1.62;
+const layerY = [0,0.84,1.04,1.86,2.05,deckY];
+// The broken faces share geological bedding planes, including the jagged arris
+// facing the gap. The top edge has a straight machined seat for the bridge.
+function footprint(side, layer) {
+  const taper = (5-layer)*0.075;
+  return [[5.65,-1.54],[5.82,-1.18],[5.82,1.27],[5.31,1.63],[2.32,1.63],
+    [edge-taper*1.3,1.32],[edge+taper*0.78,0.67],[edge-taper*0.8,-0.67],[edge+taper,-1.43]]
+    .map(([x,z]) => [x*side,z]);
+}
+for (const side of [-1,1]) {
+  for (let i=0; i<5; i++) {
+    const base = footprint(side,i), cap = footprint(side,i+1);
+    const positions = [];
+    function tri(a,b,c) {
+      // Mirroring a bank reverses its face winding.
+      if (side > 0) positions.push(...a,...c,...b);
+      else positions.push(...a,...b,...c);
+    }
+    for (let k=0; k<base.length; k++) {
+      const n = (k+1)%base.length;
+      const vert = (p,h) => [p[0],h,p[1]];
+      const a=vert(base[k],layerY[i]), b=vert(base[n],layerY[i]);
+      const c=vert(cap[n],layerY[i+1]), d=vert(cap[k],layerY[i+1]);
+      tri(a,b,c); tri(a,c,d);
+      tri([side*3.9,layerY[i+1],0],d,c);
+    }
+    const rock = new THREE.BufferGeometry();
+    rock.setAttribute("position",new THREE.Float32BufferAttribute(positions,3));
+    rock.computeVertexNormals();
+    mesh(scene,rock,strata[i]);
+  }
+}
+const leaves = [-1,1].map(side => {
+  const leaf = new THREE.Group();
+  scene.add(leaf);
+  leaf.position.set(side*edge,deckY-0.085,0);
+  const length = edge;
+  mesh(leaf,new THREE.BoxGeometry(length,0.17,1.25),crimson,-side*length/2);
+  // Twin deep haunches taper to the magnetic seam.
+  const rib = new THREE.Shape();
+  rib.moveTo(0,0); rib.lineTo(-side*length,0);
+  rib.lineTo(-side*length,-0.13); rib.lineTo(0,-0.53); rib.closePath();
+  for (const z of [-0.55,0.46]) {
+    mesh(leaf,new THREE.ExtrudeGeometry(rib,{depth:0.09,bevelEnabled:false}),scarlet,0,-0.06,z);
+  }
+  const axle = mesh(scene,new THREE.CylinderGeometry(0.13,0.13,1.47,32),pin,side*edge,deckY-0.085);
+  axle.rotation.x = Math.PI/2;
+  return leaf;
+});
+const radius = 0.27;
+const sphere = new THREE.SphereGeometry(radius,36,24);
+const seamGeo = new THREE.TorusGeometry(radius*0.996,0.012,6,48);
+const marbles = Array.from({length:11}, () => {
+  const ball = mesh(scene,sphere,gold);
+  mesh(ball,seamGeo,pin);
+  return ball;
+});
+function animate(t) {
+  const close = smoothstep(10.1,11.42,t);
+  const ring = Math.max(0,t-11.42);
+  leaves.forEach((leaf,i) => {
+    const sign = i*2-1;
+    leaf.rotation.z = sign*(1.32*(1-close) + 0.022*Math.exp(-ring*8)*Math.sin(ring*27));
+  });
+  const speed = 1.56, interval = 0.91;
+  // Index arrivals by absolute time. A ball already over the lip keeps falling.
+  const latest = Math.floor(t/interval);
+  marbles.forEach((ball,i) => {
+    const born = (latest-i)*interval;
+    const age = t-born;
+    const lipAge = (5.55-edge)/speed;
+    const missed = born+lipAge < 11.42;
+    const flight = Math.max(0,age-lipAge);
+    const distance = age*speed;
+    const x = missed && flight>0 ? -edge + Math.min(1.8,flight*speed) : -5.55+distance;
+    const y = deckY+radius - (missed ? 3.6*flight**2 : 0);
+    ball.visible = y > 0.08 && x < 5.66;
+    ball.position.set(x,y,0);
+    const entrance = smoothstep(0,0.38,age);
+    const exit = missed ? smoothstep(0,0.30,y) : 1-smoothstep(5.12,5.66,x);
+    ball.scale.setScalar(Math.max(0.001,entrance*exit));
+    ball.rotation.set(0.32,0.26,-distance/radius);
+  });
+}
+const marks = [-5.82,5.82].flatMap(x => [[x,0,1.5],[x,3.96,0],[x,deckY,-1.5]]);
+function view(t,portrait) {
+  return { eye: [portrait ? 12.4 : 6.7, portrait ? 11.1 : 8.0, 18-0.11*t],
+    target: [0,1.85,0], marks };
+}
+
+const projected = new THREE.Vector3();
+function compose(t) {
+  const { camera } = world;
+  const portrait = st.isPortrait;
+  const { eye, target, marks } = view(t, portrait);
+  camera.position.set(...eye);
+  camera.lookAt(...target);
+  camera.clearViewOffset();
+  camera.aspect = st.W / st.H;
+  camera.zoom = 1;
+  camera.updateProjectionMatrix();
+  camera.updateMatrixWorld();
+  let left = Infinity, right = -Infinity, bottom = Infinity, top = -Infinity;
+  for (const point of marks) {
+    projected.set(...point).project(camera);
+    left = Math.min(left, projected.x);
+    right = Math.max(right, projected.x);
+    bottom = Math.min(bottom, projected.y);
+    top = Math.max(top, projected.y);
+  }
+  camera.zoom = Math.min(1.44 / (right - left), 1.18 / (top - bottom));
+  // Horizontal and vertical offsets reserve the top margin for type.
+  const x = (left + right) * camera.zoom / 4;
+  const y = -(top + bottom) * camera.zoom / 4 - (portrait ? 0.005 : 0.030);
+  camera.setViewOffset(st.W, st.H, x * st.W, y * st.H, st.W, st.H);
+}
+
+st.start(t => {
+  animate(t);
+  compose(t);
+  world.renderToStage(st, { bgTop: "#FBF9F5", bgBottom: "#FBF9F5" });
+  const [heading, subtext, captionText] = acts[Math.min(3, Math.floor(t / 5))];
+  drawMonumentType(st, {
+    text: heading, subtext, x: st.safe.left + 8, y: st.safe.top + 3,
+    size: st.isPortrait ? 90 : 78, subSize: st.isPortrait ? 35 : 29,
+    maxWidth: st.safe.w * (st.isPortrait ? 0.97 : 0.65),
+    serif: false, color: "#14161C", subColor: "#14161C", alpha: 1,
+  });
+  drawPhysicalCaption(st, captionText, world.preset);
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,55 @@
+{
+  "id": "casually-minimal-doodle",
+  "station": "02-viral-shorts",
+  "stationTitleEn": "Viral Shorts & Countdowns",
+  "stationTitleZh": "爆款短视频与盘点打榜",
+  "order": 20,
+  "titleEn": "Deadpan Minimalist Stick Doodle",
+  "titleZh": "极简涂鸦冷幽默科普",
+  "taglineEn": "A crooked marker line, an uncomfortably long stare and a chart that gives away the joke.",
+  "taglineZh": "歪歪扭扭的黑线、尴尬的对视，最后让图表说出笑点。",
+  "palette": [
+    "#FFFFFF",
+    "#000000",
+    "#79C9FF",
+    "#F40000",
+    "#F7BA61",
+    "#C5ECFD",
+    "#FAFF0C",
+    "#BB3EE0",
+    "#75FF59"
+  ],
+  "bgm": "minimal_pad",
+  "bestForEn": [
+    "Workplace satire",
+    "Social psychology explainers",
+    "Comic rankings and diagrams"
+  ],
+  "bestForZh": [
+    "职场冷幽默",
+    "社会心理学科普",
+    "趣味盘点与图解"
+  ],
+  "demoTitleEn": "A Meeting About Meetings",
+  "demoTitleZh": "开个会，讨论一下开会太多的问题",
+  "duration": 24,
+  "fps": 30,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Canvas 2D line art",
+    "Cutout reaction poses",
+    "Stepped chart reveals"
+  ],
+  "benchmarkChannel": {
+    "name": "Casually Explained",
+    "handle": "@CasuallyExplained",
+    "url": "https://www.youtube.com/@CasuallyExplained",
+    "subscribers": 4100000,
+    "subscribersDisplay": "4.1M",
+    "referenceVideo": "https://www.youtube.com/watch?v=kM9G8kLEBX0",
+    "referenceTitle": "Casually Explained: The Dunning-Kruger Effect"
+  }
+}

@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The edition flywheel</title>
+</head>
+<body>
+<script type="module">
+import { ExplainerStage } from "../../runtime/stage.js";
+import { smoothstep } from "../../runtime/motion.js";
+import { THREE, createPhysicalWorld, PhysicalMaterials, drawMonumentType, drawPhysicalCaption } from "../../runtime/physical-world.js";
+
+const acts = [
+  ["One spark", "A research idea takes shape.", "One good question starts the first edition."],
+  ["Five editions", "One idea, five ways to tell it.", "An essay can become a clip, a talk, a post and a letter."],
+  ["The return", "Reader questions feed the next draft.", "Each reply gives the next edition a starting point."],
+  ["Momentum", "The next turn starts with material in hand.", "By the fifth edition, the research has travelled further."],
+];
+const chapters = acts.map(([title], i) => ({ title, start: i * 5, end: (i + 1) * 5 }));
+const captions = chapters.map(({ start, end }, i) => ({ start, end, text: acts[i][2] }));
+const st = new ExplainerStage({
+  id: "prompt-to-profit-loop", title: "The edition flywheel", duration: 20, fps: 30,
+  bg: "#FBF9F5", chapters, captions,
+  events: [{"t": 0.6, "sfx": "ping"}, {"t": 5, "sfx": "click"}, {"t": 10, "sfx": "whoosh"}, {"t": 15, "sfx": "chime"}],
+});
+st.meta.narration = captions.map(cue => cue.text).join(" ");
+st.meta.bgm = "editorial_pulse";
+// Supply the physical renderer with the current logical size, including live aspect switches.
+Object.defineProperties(st, { width: { get: () => st.W }, height: { get: () => st.H } });
+st.minimalHud = new URLSearchParams(location.search).get("hud") !== "1";
+const world = createPhysicalWorld("gallery-daylight", { shadowSpan: 6 });
+const { scene, camera } = world;
+const TAU = 2 * Math.PI;
+
+function mesh(parent, geometry, material, x = 0, y = 0, z = 0) {
+  const part = new THREE.Mesh(geometry, material);
+  part.position.set(x, y, z);
+  part.castShadow = true;
+  part.receiveShadow = true;
+  parent.add(part);
+  return part;
+}
+
+function group(parent, x = 0, y = 0, z = 0) {
+  const assembly = new THREE.Group();
+  assembly.position.set(x, y, z);
+  parent.add(assembly);
+  return assembly;
+}
+
+// Radial section from bottom to top, in workshop units.
+function turned(parent, material, section, x = 0, y = 0, z = 0, segments = 96) {
+  const profile = section.map(([radius, height]) => new THREE.Vector2(radius, height));
+  return mesh(parent, new THREE.LatheGeometry(profile, segments), material, x, y, z);
+}
+
+function rod(parent, material, a, b, radius) {
+  const start = new THREE.Vector3(...a), end = new THREE.Vector3(...b);
+  const axis = end.clone().sub(start);
+  const part = mesh(parent, new THREE.CylinderGeometry(radius, radius, axis.length(), 20), material);
+  part.position.copy(start).lerp(end, 0.5);
+  part.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis.normalize());
+  return part;
+}
+
+function texture(width, height, paint) {
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = height;
+  paint(canvas.getContext("2d"), width, height);
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+  return map;
+}
+
+const exhibit = group(scene);
+const brass = PhysicalMaterials.brushedMetal("#BD8F36", 0.92, 0.26);
+const gilt = PhysicalMaterials.brushedMetal("#F3CF75", 0.94, 0.17);
+const cobalt = PhysicalMaterials.matteCeramic("#163FA6");
+const bronze = PhysicalMaterials.brushedMetal("#675439", 0.85, 0.36);
+const marble = PhysicalMaterials.stone("#FFFFFF");
+marble.map = texture(1024, 384, (g, w, h) => {
+  g.fillStyle = "#EFEAE2";
+  g.fillRect(0, 0, w, h);
+  for (let i = -5; i < 19; i++) {
+    for (let strand = 0; strand < 3; strand++) {
+      g.beginPath();
+      for (let y = 0; y <= h; y += 3) {
+        const x = i * 74 + 0.58 * y + 29 * Math.sin(y / 87 + i)
+          + 5 * Math.sin(y / 15 + i * 2) + strand * (3 + 4 * Math.cos(y / 41 + i));
+        if (y === 0) g.moveTo(x, y); else g.lineTo(x, y);
+      }
+      g.strokeStyle = strand === 0 ? "#C9C4B9" : "#DFD9CF";
+      g.lineWidth = strand === 0 ? 1.4 : 2.5;
+      g.stroke();
+    }
+  }
+});
+turned(exhibit, bronze, [[0,0],[1.57,0],[1.62,0.05],[1.62,0.12],[0,0.12]]);
+turned(exhibit, marble, [[0,0.1],[1.65,0.1],[1.73,0.18],[1.73,0.52],[1.64,0.6],[0,0.6]]);
+turned(exhibit, brass, [[0,0.6],[0.91,0.6],[0.91,0.67],[0.74,0.71],[0,0.71]]);
+// A stationary horseshoe terminates on the horizontal journals of the outer ring.
+const axleY = 2.88;
+const yoke = new THREE.CatmullRomCurve3([
+  [-2.20,axleY,0],[-2.20,1.98,0],[-1.79,1.13,0],[-0.92,0.78,0],
+  [0,0.74,0],[0.92,0.78,0],[1.79,1.13,0],[2.20,1.98,0],[2.20,axleY,0],
+].map(p => new THREE.Vector3(...p)));
+mesh(exhibit, new THREE.TubeGeometry(yoke, 80, 0.12, 16, false), bronze);
+
+const outer = group(exhibit, 0, axleY);
+const middle = group(outer);
+const inner = group(middle);
+function band(parent, r, width, finish) {
+  // The chamfered section catches two different highlights as the bearing turns.
+  const wheel = group(parent);
+  wheel.rotation.x = Math.PI / 2;
+  const lo = r - width, z = 0.112;
+  turned(wheel, finish, [[lo,-z+0.03],[lo+0.028,-z],[r-0.03,-z],[r,-z+0.03],
+    [r,z-0.03],[r-0.03,z],[lo+0.028,z],[lo,z-0.03],[lo,-z+0.03]]);
+  for (const h of [-0.089,0.089]) {
+    turned(wheel, gilt, [[r-0.002,h-0.011],[r+0.006,h-0.008],[r+0.006,h+0.008],[r-0.002,h+0.011]]);
+  }
+}
+band(outer, 2.01, 0.185, brass);
+band(middle, 1.68, 0.22, cobalt);
+band(inner, 1.28, 0.24, brass);
+for (const sign of [-1, 1]) {
+  rod(exhibit, gilt, [sign*1.97,axleY,0], [sign*2.35,axleY,0], 0.13);
+  rod(outer, gilt, [0,sign*1.65,0], [0,sign*1.97,0], 0.105);
+  rod(middle, bronze, [sign*1.24,0,0], [sign*1.62,0,0], 0.09);
+}
+const tick = new THREE.BoxGeometry(0.023,0.087,0.014);
+for (let i = 0; i < 60; i++) {
+  const a = TAU * i / 60;
+  const mark = mesh(outer, tick, bronze, 1.92*Math.sin(a), 1.92*Math.cos(a), 0.117);
+  mark.rotation.z = -a;
+  if (i % 12 === 0) { mark.scale.set(2.8,1.35,1); mark.material = cobalt; }
+}
+for (let i = 0; i < 5; i++) {
+  const a = i*TAU/5;
+  rod(inner, gilt, [0.28*Math.cos(a),0.28*Math.sin(a),0], [1.13*Math.cos(a),1.13*Math.sin(a),0], 0.052);
+}
+const hub = turned(inner, bronze, [[0.24,-0.085],[0.31,-0.085],[0.37,-0.045],
+  [0.37,0.045],[0.31,0.085],[0.24,0.085],[0.24,-0.085]]);
+hub.rotation.x = Math.PI / 2;
+const amber = new THREE.MeshStandardMaterial({ color: "#FFCF54", emissive: "#FFA51F", emissiveIntensity: 1.2 });
+const spark = mesh(inner, new THREE.OctahedronGeometry(0.26), amber);
+const sparkLight = new THREE.PointLight("#FFCB68", 1, 3);
+outer.add(sparkLight);
+
+function pose(t, portrait) {
+  // Integral of a velocity that starts at rest and approaches a constant.
+  const wind = Math.max(0, t-0.65);
+  const phase = 2.0 * (wind - 5 * (1 - Math.exp(-wind/5)));
+  outer.rotation.x = -0.29 + 0.74*Math.sin(0.37*phase);
+  middle.rotation.y = 0.86 + 0.65*phase;
+  inner.rotation.x = 0.83 + 1.12*phase;
+  spark.scale.setScalar(0.75 + 0.75*Math.exp(-((t-0.65)**2)/0.15) + 0.2*smoothstep(0,5,t));
+  spark.rotation.z = 0.65*t;
+  sparkLight.intensity = 0.28 + 5.5*Math.exp(-((t-0.65)**2)/0.2);
+  const yaw = 0.28 + 0.13 * Math.cos(t * Math.PI/20);
+  const distance = portrait ? 14.4 : 12.1;
+  camera.fov = portrait ? 43 : 35;
+  camera.position.set(distance*Math.sin(yaw), portrait ? 5.9 : 5.3, distance*Math.cos(yaw));
+  camera.lookAt(portrait ? 0 : -0.66, portrait ? 2.6 : 2.04, 0);
+}
+
+st.start(t => {
+  pose(t, st.isPortrait);
+  camera.updateProjectionMatrix();
+  world.renderToStage(st);
+  const [text, subtext, captionText] = acts[Math.min(3, Math.floor(t / 5))];
+  drawMonumentType(st, {
+    text, subtext, x: st.safe.left, y: st.safe.top + 6,
+    size: st.isPortrait ? 96 : 84, subSize: st.isPortrait ? 34 : 30,
+    maxWidth: st.safe.w, color: "#14161C", subColor: "#30343B", alpha: 1,
+    serif: true,
+  });
+  drawPhysicalCaption(st, captionText, world.preset);
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,54 @@
+{
+  "id": "globaldata-3d-scale",
+  "station": "06-science-3d",
+  "stationTitleEn": "How Things Work & 3D Cutaways",
+  "stationTitleZh": "万物原理与三维视觉奇观",
+  "titleEn": "Dark Studio 3D Scale Arena",
+  "titleZh": "纯黑摄影棚级 3D 尺度排队对比",
+  "taglineEn": "Track a row of sculpted worlds from Hyperion to Ganymede, with their diameters suspended above the floor.",
+  "taglineZh": "镜头沿深灰摄影棚地面横移，从土卫七到木卫三，逐一对比天体直径。",
+  "palette": [
+    "#000000",
+    "#545454",
+    "#343434",
+    "#C0B9B3",
+    "#BABDC4",
+    "#C3B09C",
+    "#F4F4F4"
+  ],
+  "bgm": "docu_drone",
+  "bestForEn": [
+    "Moon and planet diameters",
+    "Natural history specimens",
+    "Object size comparisons"
+  ],
+  "bestForZh": [
+    "卫星与行星直径对比",
+    "自然史标本展示",
+    "物体尺寸排队对比"
+  ],
+  "demoTitleEn": "How Big Is Our Moon? 16 Worlds to Scale",
+  "demoTitleZh": "月球有多大？16 颗天体同尺度对比",
+  "duration": 24,
+  "fps": 30,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js",
+    "Procedural terrain and crater relief",
+    "Planar reflections",
+    "Perspective tracking"
+  ],
+  "benchmarkChannel": {
+    "name": "Global Data",
+    "handle": "@globaldata1",
+    "url": "https://www.youtube.com/@globaldata1",
+    "subscribers": 804000,
+    "subscribersDisplay": "804K",
+    "referenceVideo": "https://www.youtube.com/watch?v=SjZUiYOjSCg",
+    "referenceTitle": "Monster Size Comparison 3D (2026) | 150+ Giant Titans, Kaijus & Anime Beasts"
+  },
+  "order": 116
+}

@@ -1,0 +1,66 @@
+{
+  "id": "stick-qa-history",
+  "station": "07-courses-books",
+  "stationTitleEn": "Mindset, Psychology & Books",
+  "stationTitleZh": "认知心理、自律觉醒与拆书",
+  "order": 122,
+  "titleEn": "Stick-Figure History Q&A",
+  "titleZh": "火柴人一问一答史",
+  "taglineEn": "The Americans came for a port. France offered an entire territory.",
+  "taglineZh": "美国人想买个港口，法国却把整片路易斯安那领地摆上了谈判桌。",
+  "palette": [
+    "#507B9D",
+    "#0B2B51",
+    "#FFFCF1",
+    "#D63245",
+    "#F9C34D",
+    "#17171D"
+  ],
+  "bgm": "editorial_pulse",
+  "bestForEn": [
+    "Short history documentaries",
+    "Map-based explainers",
+    "Deadpan political comedy"
+  ],
+  "bestForZh": [
+    "历史冷知识问答",
+    "地图故事",
+    "政治冷幽默"
+  ],
+  "demoTitleEn": "Why did France sell Louisiana?",
+  "demoTitleZh": "法国为什么卖掉路易斯安那？",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Canvas 2D jointed cutouts",
+    "Three.js cloth projection",
+    "Tricolor silhouette maps",
+    "Deterministic pose timing"
+  ],
+  "benchmarkChannel": {
+    "name": "History Matters",
+    "handle": "@HistoryMatters",
+    "url": "https://www.youtube.com/@HistoryMatters",
+    "subscribers": 1920000,
+    "subscribersDisplay": "1.92M",
+    "referenceVideo": "https://www.youtube.com/watch?v=rxV9Jx7fx3c",
+    "referenceTitle": "Why didn't Napoleon just stop? (Short Animated Documentary)"
+  },
+  "darkHorses": [
+    {
+      "name": "OverSimplified",
+      "handle": "@OverSimplified",
+      "subscribers": 9710000,
+      "subscriber_source": "yt-dlp channel_follower_count via /videos",
+      "hit_title": "The Second Punic War - OverSimplified (Part 3)",
+      "hit_url": "https://www.youtube.com/watch?v=1BVJzaXv3rk",
+      "views": 21503369,
+      "faceless": true,
+      "checked_at": "2026-12-12 13:55 Asia/Shanghai",
+      "note": "Mega cartoon-stick history comedy; category ceiling reference"
+    }
+  ]
+}

@@ -1,0 +1,57 @@
+{
+  "id": "cgpgrey-stick-logic",
+  "station": "07-courses-books",
+  "stationTitleEn": "Mindset, Psychology & Books",
+  "stationTitleZh": "认知心理、自律觉醒与拆书",
+  "titleEn": "Monochrome Stick-Figure Logic",
+  "titleZh": "极简黑白火柴人逻辑图解",
+  "taglineEn": "Nine pirates, three candidates and a single very important hat.",
+  "taglineZh": "九名海盗，三位候选人，只有一顶船长帽。",
+  "demoTitleEn": "Who Gets the Hat?",
+  "demoTitleZh": "船长帽归谁？",
+  "bestForEn": [
+    "Voting systems",
+    "Game theory",
+    "Rules and incentives"
+  ],
+  "bestForZh": [
+    "投票制度",
+    "博弈论",
+    "规则与激励"
+  ],
+  "duration": 24,
+  "fps": 30,
+  "bgm": "editorial_pulse",
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "palette": [
+    "#050505",
+    "#D4D4D4",
+    "#B4B4B4",
+    "#393F49",
+    "#487EA4",
+    "#6C8F59",
+    "#183998",
+    "#C21223",
+    "#087458",
+    "#F9CE49"
+  ],
+  "tech": [
+    "Canvas 2D",
+    "Articulated stick figures",
+    "Seeded paper texture",
+    "Hard cuts and camera punches"
+  ],
+  "benchmarkChannel": {
+    "name": "CGP Grey",
+    "handle": "@CGPGrey",
+    "url": "https://www.youtube.com/@CGPGrey",
+    "subscribers": 6700000,
+    "subscribersDisplay": "6.7M",
+    "referenceVideo": "https://www.youtube.com/watch?v=HSRmfNDk87s",
+    "referenceTitle": "Why Runways Have to Be Repainted"
+  },
+  "order": 125
+}

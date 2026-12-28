@@ -1,0 +1,626 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rotator Cuff | Four Muscles of the Shoulder</title>
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from "three";
+import { ExplainerStage } from "/core/runtime/stage.js";
+import { TAU, clamp, lerp, smoothstep as ramp, createRng } from "/core/runtime/motion.js";
+
+const muscles = [
+  ["Supraspinatus", "Supraspinous fossa", "Greater tubercle", 3.4, 7.4],
+  ["Infraspinatus", "Infraspinous fossa", "Greater tubercle", 7.4, 11.5],
+  ["Teres minor", "Lateral border of scapula", "Greater tubercle", 11.5, 15.6],
+  ["Subscapularis", "Subscapular fossa", "Lesser tubercle", 15.6, 20.5],
+];
+const captions = [
+  {start: 3.8, end: 7.1, text: "Supraspinatus helps lift the arm."},
+  {start: 7.7, end: 11.2, text: "Infraspinatus turns the arm outward."},
+  {start: 11.8, end: 15.2, text: "Teres minor assists that outward turn."},
+  {start: 16.4, end: 20.1, text: "Subscapularis turns the arm inward."},
+  {start: 20.9, end: 23.95, text: "Together they steady the shoulder joint."}
+];
+const stage = new ExplainerStage({
+  id: "anatomy-orbit-tutorial", title: document.title, duration: 24.0, fps: 30,
+  bg: "#343C46", captions,
+  chapters: [{t:0, title:"Rotator cuff"}, ...muscles.map(([title,,,t]) => ({t,title})),
+    {t:20.5, title:"Shoulder stability"}],
+  events: [
+    {t:2.95, sfx:"whoosh", gain:0.13},
+    ...[3.85,7.8,11.9].map(t => ({t, sfx:"click", gain:0.16})),
+    {t:15.15, sfx:"whoosh", gain:0.14}, {t:16.6, sfx:"click", gain:0.16},
+    {t:20.6, sfx:"chime", gain:0.15}
+  ]
+});
+
+const V = (x,y,z) => new THREE.Vector3(x,y,z);
+const scene = new THREE.Scene();
+const camera = new THREE.OrthographicCamera(-5,5,5,-5,0.1,60);
+const renderer = new THREE.WebGLRenderer({alpha:true, antialias:true});
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const key = new THREE.DirectionalLight(0xfff2e1,2.76);
+key.castShadow = true;
+Object.assign(key.shadow.camera,{left:-5,right:5,top:5,bottom:-6,near:1,far:26});
+key.shadow.camera.updateProjectionMatrix();
+key.shadow.mapSize.set(2048,2048);
+key.shadow.normalBias = .009;
+key.shadow.bias = -.00012;
+const rim = new THREE.DirectionalLight(0xd8ebff,2.12);
+const fill = new THREE.DirectionalLight(0xffded0,.39);
+key.target.position.set(1.2,-.65,.10);
+rim.target = fill.target = key.target;
+scene.add(key.target,key,rim,fill,new THREE.HemisphereLight(0xe8efff,0xe5b29c,.83));
+
+// Colour and relief share the same longitudinal grain. The two scales of
+// filaments follow the mesh UVs all the way into the white tendon.
+function grain(fibre) {
+  const n = 512, bytes = new Uint8Array(n*n*4), rng = createRng(fibre ? 71 : 85);
+  const streak = Array.from({length:n}, () => rng()-.5);
+  for(let y=0; y<n; y++) for(let x=0; x<n; x++) {
+    const u = x/n*TAU, v = y/n*TAU;
+    const a = v+.019*Math.sin(2*u+3*v)+.009*Math.sin(u-13*v);
+    const seam = Math.pow(.5+.5*Math.cos(32*a+.82*Math.sin(9*v+u)),6);
+    const k = fibre ? 216+16*Math.sin(17*a+u)+13*Math.sin(69*a+2*u)-35*seam
+      +10*Math.cos(141*a)+54*streak[(n+Math.floor(a*n/TAU))%n]+14*rng()
+      : 238+9*rng()+4*Math.sin(5*u+Math.cos(v*6))*Math.cos(v*7)+3*Math.sin(29*v-23*u);
+    const j = 4*(y*n+x);
+    bytes[j]=bytes[j+1]=bytes[j+2]=clamp(Math.round(k),0,255);
+    bytes[j+3]=255;
+  }
+  const map = new THREE.DataTexture(bytes,n,n);
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.generateMipmaps = true;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.magFilter = THREE.LinearFilter;
+  map.needsUpdate = true;
+  return map;
+}
+const fibres = grain(true), pores = grain(false);
+function surface(color, muscle=false) {
+  const map = muscle ? fibres : pores;
+  return new THREE.MeshPhongMaterial({
+    color, map, bumpMap:map, bumpScale:muscle ? .29 : .084,
+    specular:muscle ? 0x4a3028 : 0x36302b, shininess:muscle ? 32 : 24,
+    side:THREE.DoubleSide
+  });
+}
+const ivory = surface(0xf4e5ca), cartilage = surface(0xf6f1e9);
+const arm = surface(0xad3826,true), deep = surface(0x90291e,true);
+const silk = surface(0xf7e1d7,true);
+const anatomy = new THREE.Group();
+scene.add(anatomy);
+function mesh(geo,mat,group=anatomy) {
+  const m = new THREE.Mesh(geo,mat);
+  m.castShadow = m.receiveShadow = true;
+  group.add(m);
+  return m;
+}
+function bulb(center,axes,mat,tilt=0) {
+  const m = mesh(new THREE.SphereGeometry(1,52,36),mat);
+  m.position.set(...center);
+  m.scale.set(...axes);
+  m.rotation.z = tilt;
+  return m;
+}
+
+// Cross sections are [centre xyz, transverse half-axis xyz, thickness].
+// Interpolate all seven channels so flat fans can curl around the humeral
+// head, with a continuous transition from broad belly to narrow insertion.
+function loft(rows,mat,group=anatomy,flutes=0,sculpt=null) {
+  const n = (rows.length-1)*10, sides = flutes ? 96 : 48;
+  const pos=[], uv=[], index=[];
+  function section(u) {
+    const f=clamp(u)*(rows.length-1), j=Math.min(rows.length-2,Math.floor(f)), t=f-j;
+    return rows[j].map((b,k)=>{
+      const a=rows[Math.max(0,j-1)][k], c=rows[j+1][k], d=rows[Math.min(rows.length-1,j+2)][k];
+      return b+.5*t*(c-a+t*(2*a-5*b+4*c-d+t*(3*(b-c)+d-a)));
+    });
+  }
+  // Carry the section around each cut end. Keep u on the original path so
+  // that adding the domes never moves the attachment points.
+  const cap=4;
+  for(let i=-cap;i<=n+cap;i++) {
+    const u=clamp(i/n), row=section(u), p=V(...row);
+    const A=V(...row.slice(3)), tangent=V(...section(u+.001)).sub(V(...section(u-.001))).normalize();
+    const B=V().crossVectors(tangent,A).normalize().multiplyScalar(Math.max(.005,row[6]));
+    const edge=(i-clamp(i,0,n))*Math.PI/(2*cap);
+    const radius=Math.cos(edge);
+    p.addScaledVector(tangent,Math.sin(edge)*.72*Math.min(A.length(),B.length()));
+    for(let j=0;j<=sides;j++) {
+      const v=j/sides, theta=TAU*v;
+      const relief=flutes ? Math.sin(Math.PI*u)*(.044*Math.sin(flutes*theta+u*2)
+        +.062*Math.sin(6*theta+3*u)+.028*Math.cos(10*theta-5*u)) : 0;
+      const pt=p.clone().addScaledVector(A,radius*Math.cos(theta))
+        .addScaledVector(B,radius*Math.sin(theta)*(1+relief));
+      if(sculpt) sculpt(pt,theta,radius);
+      pos.push(...pt.toArray());
+      uv.push(u,v);
+      if(i>-cap && j) {
+        const r=(i+cap)*(sides+1)+j, l=r-sides-1;
+        if(i>1-cap) index.push(l-1,l,r-1);
+        if(i<n+cap) index.push(l,r,r-1);
+      }
+    }
+  }
+  const g=new THREE.BufferGeometry();
+  g.setAttribute("position",new THREE.Float32BufferAttribute(pos,3));
+  g.setAttribute("uv",new THREE.Float32BufferAttribute(uv,2));
+  g.setIndex(index);
+  g.userData={stride:sides+1,n,cap};
+  g.computeVertexNormals();
+  const normals=g.attributes.normal;
+  for(let i=0;i<=n+cap*2;i++) {
+    const j=i*(sides+1);
+    if(i===0 || i===n+cap*2) {
+      const pole=V();
+      for(let k=0;k<=sides;k++) pole.add(V().fromBufferAttribute(normals,j+k));
+      pole.normalize();
+      for(let k=0;k<=sides;k++) normals.setXYZ(j+k,pole.x,pole.y,pole.z);
+      continue;
+    }
+    const normal=V().fromBufferAttribute(normals,j).add(V().fromBufferAttribute(normals,j+sides)).normalize();
+    normals.setXYZ(j,...normal.toArray());
+    normals.setXYZ(j+sides,...normal.toArray());
+  }
+  return mesh(g,mat,group);
+}
+// Flat strips swept medially, or long structures swept down the arm.
+const fan = (rows,mat,group,flutes) =>
+  loft(rows.map(([x,y,z,w,d,s=0,b=0])=>[x,y,z,s,w,b,d]),mat,group,flutes);
+const long = (rows,mat,group,sculpt) =>
+  loft(rows.map(([x,y,z,w,d,b=0])=>[x,y,z,w,0,b,d]),mat,group,mat===ivory||sculpt?0:13,sculpt);
+
+// Both colour states use the same topology. Only upload a new attribute
+// during a dissolve, including when seeking backwards through the lesson.
+function tint(geometry,paint) {
+  const {position,uv}=geometry.attributes;
+  const base=new Float32Array(3*position.count), hot=new Float32Array(base.length);
+  const a=new THREE.Color(), b=new THREE.Color();
+  for(let i=0;i<position.count;i++){
+    paint(a,b,uv.getX(i),TAU*uv.getY(i),V().fromBufferAttribute(position,i));
+    a.toArray(base,i*3);
+    b.toArray(hot,i*3);
+  }
+  const attr=new THREE.BufferAttribute(base.slice(),3).setUsage(THREE.DynamicDrawUsage);
+  geometry.setAttribute("color",attr);
+  let last=0;
+  return f=>{
+    if(last===f) return;
+    for(let i=0;i<base.length;i++) attr.array[i]=lerp(base[i],hot[i],f);
+    attr.needsUpdate=true;
+    last=f;
+  };
+}
+
+// Posterior view of a left shoulder. Superior is +Y, posterior is +Z.
+// Sculpt both tubercles and the groove into one continuous head and shaft.
+const bone=surface(0xffffff);
+bone.vertexColors=true;
+const humerus=long([
+  [.065,.696,0,.028,.027],[.058,.646,0,.294,.261],[.018,.52,0,.49,.44],
+  [-.028,.34,0,.626,.576],[-.049,.10,0,.709,.654],[-.062,-.14,0,.694,.64],
+  [-.084,-.35,0,.612,.551],[-.136,-.53,0,.50,.443],[-.198,-.724,0,.364,.362],
+  [-.226,-1.01,0,.287,.314],[-.22,-1.54,.02,.259,.283],[-.32,-2.65,.07,.248,.25],
+  [-.40,-3.55,.10,.27,.27],[-.44,-5.9,.13,.32,.32],[-.45,-9.2,.14,.35,.36]
+],bone,anatomy,(pt,a,radius)=>{
+  const shoulder=radius*ramp(-.92,-.14,pt.y)*(1-ramp(.29,.59,pt.y));
+  const lobe=(angle,k)=>Math.exp(k*(Math.cos(a-angle)-1));
+  const ridge=shoulder*(.087*lobe(2.85,6)+.122*lobe(4.63,13)-.105*lobe(4.04,21));
+  pt.x+=ridge*Math.cos(a);
+  pt.z+=ridge*Math.sin(a);
+});
+const amber=new THREE.Color(0xffaf11), highlight=new THREE.Color(0xffe955);
+const selectJoint=tint(humerus.geometry,(a,b,u,v,pt)=>{
+  const articular=ramp(.12,.22,pt.x+.6*pt.y);
+  const neck=1-.16*Math.exp(-16*(pt.y+.59)**2);
+  a.copy(ivory.color).lerp(cartilage.color,articular).multiplyScalar(neck*(.975+.025*Math.sin(5*v+u*6)));
+  const f=ramp(-.61,-.30,pt.y+.14*Math.cos(3*v));
+  b.copy(amber).lerp(highlight,ramp(-.42,.25,pt.y)).lerp(a,1-f);
+});
+bulb([.72,.035,.015],[.145,.51,.38],ivory,-.10);
+bulb([.611,.04,.015],[.088,.43,.34],cartilage,-.10);
+
+// Scapular blade, thickened lateral border, spine and acromial arch.
+fan([
+  [.71,.02,0,.41,.08],[1.01,.025,.01,.60,.16],[1.48,-.18,.08,.95,.125,.17],
+  [2.14,-.48,.19,1.33,.095,.20],[2.86,-.84,.34,1.82,.092,.13],
+  [3.34,-.91,.50,2.03,.10,.16],[3.59,-.60,.56,1.72,.116,.10],
+  [3.74,-.23,.61,1.25,.10,.015],[3.825,.12,.61,.64,.075,-.02],[3.86,.23,.60,.075,.032]
+],ivory);
+fan([[.81,-.25,0,.11,.11],[1.23,-.68,.08,.14,.15],[2.09,-1.65,.20,.13,.126],
+  [2.94,-2.69,.39,.115,.12],[3.12,-2.862,.48,.094,.092],[3.22,-2.874,.5,.057,.048]],ivory);
+const arch = new THREE.Group();
+anatomy.add(arch);
+fan([
+  [3.86,.19,.63,.04,.042],[3.35,.22,.78,.096,.20],[2.48,.32,.85,.11,.36],
+  [1.55,.45,.88,.125,.40],[.95,.62,.82,.135,.32],[.36,.91,.54,.125,.33],
+  [-.17,1.01,.22,.128,.41],[-.54,.95,.08,.121,.34],[-.69,.895,.033,.072,.21],
+  [-.737,.88,.025,.026,.088]
+],ivory,arch);
+fan([[1.17,.31,.02,.18,.17],[.95,.69,-.34,.16,.155],[.83,.68,-.76,.14,.13],
+  [.55,.52,-.91,.106,.12],[.45,.47,-.94,.04,.06]],ivory);
+fan([[-.25,1,-.17,.105,.14],[.12,1.11,-.37,.12,.22],[.89,1.18,-.67,.116,.151],
+  [1.66,1.06,-1.10,.126,.134],[2.86,.90,-1.31,.144,.162],[3.72,.83,-1.39,.18,.19],
+  [3.87,.81,-1.39,.086,.12]],ivory,arch);
+
+const thorax = new THREE.Group();
+anatomy.add(thorax);
+for(let i=0;i<10;i++){
+  const y=.54-i*.5, x=1.67-.40*Math.sin(i*.38), cut=-.94+.032*i;
+  fan([[3.84,y,-.13,.072,.082],[3.55,y-.04,-.042,.092,.106],[3.18,y-.12,-.09,.095,.097],
+    [2.52,y-.24,-.213,.094,.084],[x+.25,y-.38,cut+.33,.096,.078],
+    [x,y-.54,cut,.09,.065]],ivory,thorax);
+}
+
+// The superficial muscles establish orientation, then dissolve for dissection.
+const superficial = new THREE.Group();
+anatomy.add(superficial);
+function tendon(m,weight) {
+  const {uv}=m.geometry.attributes;
+  const colors=[], muscle=m.material.color.clone(), c=new THREE.Color();
+  for(let i=0;i<uv.count;i++) {
+    const f=weight(uv.getX(i)+.026*Math.sin(TAU*uv.getY(i)*5));
+    c.copy(muscle).lerp(silk.color,f);
+    colors.push(c.r,c.g,c.b);
+  }
+  m.material.color.set(0xffffff);
+  m.material.vertexColors=true;
+  m.geometry.setAttribute("color",new THREE.Float32BufferAttribute(colors,3));
+}
+const trapezius=loft([[3.43,3.84,.03,.28,0,0,.08],[3.18,3.33,.08,.46,0,0,.17],
+  [2.98,2.64,.24,.67,0,0,.28],[2.64,1.90,.52,1.03,-.08,.06,.36],
+  [2.23,1.44,.71,1.415,-.24,.13,.365],[1.956,1.075,.837,1.826,-.36,.19,.301],
+  [1.898,.809,.891,1.757,-.39,.142,.204],[1.892,.595,.896,1.675,-.39,.12,.095],
+  [1.836,.53,.839,1.62,-.322,.094,.045]],deep.clone(),superficial,15);
+tendon(trapezius,u=>.9*ramp(.75,.94,u));
+for(let i=0;i<13;i++) {
+  const y=1.32-.498*i;
+  long([[3.89,y+.244,-.188,.197,.214],[3.89,y,-.18,.252,.24],
+    [3.89,y-.243,-.18,.212,.236]],ivory,thorax);
+  fan([[3.88,y+.057,-.14,.12,.132],[3.87,y+.016,.066,.14,.145],
+    [3.83,y-.116,.204,.074,.106],[3.82,y-.197,.264,.048,.063]],ivory,thorax);
+}
+long([[.63,-.21,.27,.04,.06],[.47,-.68,.35,.13,.146],[.31,-1.42,.34,.21,.26],
+  [.22,-2.42,.28,.26,.27],[.05,-3.32,.24,.214,.216],[-.20,-5.6,.29,.134,.125]],deep.clone(),superficial);
+long([[-.695,-.36,.171,.045,.061],[-.606,-.779,.209,.159,.17],[-.677,-1.58,.256,.229,.244],
+  [-.79,-2.46,.25,.277,.28],[-.78,-3.39,.26,.221,.20],[-.64,-5.6,.29,.10,.126]],arm.clone(),superficial);
+const lateral=long([[-.756,.191,-.112,.058,.05],[-.79,-.031,-.077,.082,.166],
+  [-.731,-.42,-.019,.105,.176],[-.686,-.917,-.024,.148,.164],[-.747,-1.46,-.016,.158,.162],
+  [-.827,-2.16,-.031,.143,.118],[-.872,-2.73,.06,.081,.073]],arm.clone(),superficial);
+tendon(lateral,u=>1-ramp(.24,.55,u));
+long([[-.15,-.64,.28,.027,.04],[-.41,-1.44,.34,.102,.115],[-.58,-2.53,.43,.117,.135],
+  [-.50,-3.26,.46,.163,.11],[-.33,-4.86,.44,.26,.074]],silk.clone(),superficial);
+const anteriorArm=long([[-.05,.67,-.58,.037,.041],[-.36,.06,-.60,.087,.08],[-.46,-.72,-.422,.139,.156],
+  [-.50,-1.54,-.40,.265,.246],[-.53,-2.52,-.391,.334,.31],[-.56,-3.68,-.36,.283,.27],
+  [-.47,-5.6,-.28,.09,.11]],arm.clone(),superficial);
+tendon(anteriorArm,u=>.9*(1-ramp(.16,.35,u)));
+fan([[2.99,-2.66,.42,.03,.056],[2.54,-2.22,.38,.282,.234,.15],
+  [1.70,-1.71,.22,.331,.248,.24],[.86,-1.39,.04,.248,.162,.13],
+  [.01,-1.17,-.25,.145,.082]],deep.clone(),superficial,16);
+
+// Sections run from origin to insertion. Encode collagen and attachment
+// shading once per vertex, then blend the selected structure toward gold.
+function cuff(rows,red,join,originU,insertU,anterior=false,insertV=.75) {
+  const mat=surface(0xffffff,true);
+  mat.vertexColors=true;
+  const body=fan(rows,mat,anatomy,19);
+  const g=body.geometry;
+  const pearl=new THREE.Color(0xffece0), straw=new THREE.Color(0xfff3b0);
+  const selectColor=tint(g,(a,b,u,v)=>{
+    // Run tapered tongues of collagen into each bundle. Keep the tendon
+    // lighter than the belly even while the structure is highlighted.
+    const tongue=Math.pow(.5+.5*Math.cos(7*v+3*u),5);
+    const tip=u+.066*Math.cos(3*v)+.108*tongue+.023*Math.sin(17*v+u);
+    const tendon=ramp(join-.082,join+.092,tip);
+    const edge=Math.pow(Math.cos(v),6);
+    const grain=1+.085*Math.sin(21*v+2*u)+.065*Math.cos(11*v-3*u);
+    const shade=(.43+.57*ramp(0,.21,u))*(1-.37*edge)*grain*(1-.22*ramp(.91,1,u));
+    a.set(red).lerp(pearl,tendon).multiplyScalar(shade);
+    b.copy(amber).lerp(highlight,.75*Math.sin(Math.PI*u)*(1-edge))
+      .lerp(straw,.9*tendon).multiplyScalar(shade);
+  });
+  // A constant offset follows the folds, including the concave tendon.
+  const sheath=g.clone();
+  sheath.deleteAttribute("color");
+  const {position,normal}=sheath.attributes;
+  for(let i=0;i<position.array.length;i++) position.array[i]+=.008*normal.array[i];
+  const fascia = mesh(sheath,new THREE.MeshPhongMaterial({
+    color:0xffdcc8,specular:0xfffaf0,shininess:68,transparent:true,
+    opacity:.065,depthWrite:false,side:THREE.FrontSide
+  }));
+  fascia.castShadow=fascia.receiveShadow=false;
+  const {stride,n,cap}=g.userData;
+  const point=(u,v=.75)=>V().fromBufferAttribute(g.attributes.position,
+    (cap+Math.round(u*n))*stride+Math.round((stride-1)*(anterior ? .25 : v)));
+  return {
+    origin:point(originU), insertion:point(insertU,insertV),
+    select(f) {
+      selectColor(f);
+      mat.emissive.setRGB(.078*f,.031*f,0);
+      fascia.material.opacity=.072-.034*f;
+    }
+  };
+}
+const cuffMeshes=[
+  cuff([
+    [3.78,.77,.69,.103,.086],[3.48,.78,.76,.413,.19,.05],
+    [2.79,.74,.74,.42,.32,.049],[1.89,.752,.605,.34,.345,.024],
+    [1.07,.79,.41,.212,.276,0,.048],[.41,.787,.19,.132,.26,0,.056],
+    [-.074,.756,.135,.108,.231,-.012,.033],[-.463,.606,.112,.093,.222,-.057,.018],
+    [-.657,.406,.119,.061,.186,-.081],[-.721,.279,.116,.021,.143,-.061]
+  ],0xb63e2b,.57,.19,.855,false,.792),
+  cuff([
+    [3.85,-.26,.64,.16,.078],[3.65,-.63,.76,.816,.25,.086],
+    [3.25,-.923,.81,1.16,.391,.13],[2.76,-.771,.804,.977,.38,.21],
+    [2.06,-.463,.731,.763,.416,.145],[1.33,-.236,.684,.562,.341,.119],
+    [.702,-.014,.614,.381,.207,.067],[.102,.179,.655,.207,.136,-.014],
+    [-.382,.181,.589,.166,.094,-.016],[-.672,.117,.404,.14,.079],[-.73,.092,.32,.056,.04]
+  ],0xaf3929,.70,.21,.86),
+  cuff([
+    [2.92,-2.59,.47,.064,.048],[2.61,-2.18,.56,.23,.16,.174],
+    [2.12,-1.737,.627,.265,.234,.196],[1.51,-1.175,.621,.266,.232,.169],
+    [.874,-.702,.584,.232,.199,.091],[.302,-.377,.582,.174,.16,.069],
+    [-.218,-.242,.601,.145,.105,.047],[-.57,-.243,.477,.136,.08,.017],
+    [-.692,-.259,.356,.067,.043]
+  ],0xc14a32,.715,.16,.88),
+  cuff([
+    [3.802,.16,.534,.079,.037],[3.615,-.392,.416,1.37,.192,.09],
+    [3.237,-.813,.279,1.84,.278,.171],[2.61,-.682,.029,1.475,.359,.127],
+    [1.95,-.429,-.196,1.143,.333,.119],[1.31,-.27,-.367,.786,.297,.081],
+    [.78,-.14,-.554,.47,.21,.04],[.335,-.033,-.697,.316,.136],
+    [-.063,.009,-.73,.238,.087],[-.198,.012,-.668,.118,.053]
+  ],0xb43b28,.728,.24,.898,true)
+];
+
+// Blend complete, depth-tested views at the same camera pose. Fading every
+// rib and fibre independently would expose back faces and pop their shadows.
+function dissection(ctx,W,H,t) {
+  const outer=1-ramp(2.36,3.16,t);
+  const roof=1-ramp(3.16,3.62,t)+ramp(21.79,23.21,t);
+  if(renderer.domElement.width!==W || renderer.domElement.height!==H) renderer.setSize(W,H,false);
+  ctx.save();
+  ctx.clearRect(0,0,W,H);
+  ctx.globalCompositeOperation="lighter";
+  function layer(weight,withArch,withTorso) {
+    if(weight<=0) return;
+    superficial.visible=thorax.visible=withTorso;
+    arch.visible=withArch;
+    renderer.render(scene,camera);
+    ctx.globalAlpha=weight;
+    ctx.drawImage(renderer.domElement,0,0,W,H);
+  }
+  layer(1-roof,false,false);
+  layer(roof-outer,true,false);
+  layer(outer,true,true);
+  ctx.restore();
+}
+// Seconds, yaw, elevation, target height, landscape and portrait scales,
+// landscape centre and roll. A slower pass lets each insertion come to rest
+// on screen while the camera continues to travel around the joint.
+const views = [
+  [0,    -71,  5,-.75,177,191,1492, 8],
+  [2.35, -57, 10,-.67,181,198,1498, 5],
+  [3.4,  -31, 14,-.58,190,175,1350, 1],
+  [4.5,  -13, 18,-.53,198,177,1322, 0],
+  [6.9,   12, 23,-.44,209,187,1316,-1],
+  [7.95,  19, 11,-.61,197,173,1318, 0],
+  [10.9,  -6,  4,-.77,205,183,1326, 1],
+  [12.5, -22, -4,-.86,198,174,1324, 0],
+  [14.8, -42, -8,-.83,209,184,1322,-2],
+  [15.8, -96,  5,-.50,219,183,1310, 0],
+  [16.7,-154, 11,-.72,192,170,1336, 1],
+  [18.9,-193, 16,-.72,204,177,1326, 0],
+  [20.5,-166, 21,-.60,196,174,1314,-1],
+  [21.6,-102, 24, .01,210,192,1350,-3],
+  [22.7, -52, 17,-.24,199,188,1352,-1],
+  [24,   -19,  8,-.82,183,184,1362, 0]
+];
+// Monotone cubic interpolation. Preserve velocity between shots and avoid
+// overshooting a reversal or pausing on every intermediate camera key.
+function pose(t) {
+  const i=clamp(views.findIndex(v=>v[0]>=clamp(t,0,24)),1,views.length-1);
+  const a=views[i-1], b=views[i], span=b[0]-a[0], f=clamp((t-a[0])/span);
+  function slope(j,k) {
+    const velocity=l=>(views[l+1][k]-views[l][k])/(views[l+1][0]-views[l][0]);
+    if(j===0) return velocity(0);
+    if(j===views.length-1) return .32*velocity(j-1);
+    const l=velocity(j-1), r=velocity(j);
+    return l*r>0 ? 2*l*r/(l+r) : 0;
+  }
+  return a.slice(1).map((v,k)=>lerp(v,b[k+1],f*f*(3-2*f))+
+    f*(1-f)*span*((1-f)*slope(i-1,k+1)-f*slope(i,k+1)));
+}
+function frame(st,t) {
+  const {W,H,isPortrait:p,ctx}=st;
+  const [yaw,pitch,height,wide,tall,cx,roll]=pose(t), unit=p?tall:wide;
+  const az=yaw*TAU/360, el=pitch*TAU/360;
+  const lesson=ramp(2.52,3.75,t), summary=ramp(20.5,21.7,t);
+  const x=p?W/2:cx;
+  const y=p?lerp(1158,941,lesson):lerp(466,480,lesson);
+  const cy=p?lerp(height,-.82,lesson*(1-summary))-.14*summary:height;
+  const target=V(1.57,cy,.20);
+  const eye=V(Math.sin(az)*Math.cos(el),Math.sin(el),Math.cos(az)*Math.cos(el));
+  camera.position.copy(target).addScaledVector(eye,16);
+  camera.lookAt(target);
+  camera.rotateZ(roll*TAU/360);
+  Object.assign(camera,{left:-x/unit,right:(W-x)/unit,top:y/unit,bottom:(y-H)/unit});
+  camera.updateProjectionMatrix();
+  camera.updateMatrixWorld();
+  // Rotate the light rig with the lens, retaining a rake across the fibres.
+  for(const [lamp,dx,dy,dz] of [[key,-6.3,6.5,8],[rim,6,3.4,-5.1],[fill,4,-3.7,6]]) {
+    lamp.position.set(dx,dy,dz).applyQuaternion(camera.quaternion).add(key.target.position);
+  }
+  selectJoint(1-ramp(2.49,3.45,t));
+  cuffMeshes.forEach((muscle,i)=>{
+    const [,,,start,end]=muscles[i];
+    const active=ramp(start-.28,start+.37,t)*(1-ramp(end-.33,end+.1,t));
+    muscle.select(Math.max(active,.91*ramp(20.28,21.15,t)));
+  });
+  dissection(ctx,W,H,t);
+  ctx.save();
+  ctx.globalCompositeOperation="destination-over";
+  const glow=ctx.createRadialGradient(x,y,24,x,y,p?747:876);
+  glow.addColorStop(0,"#e6f1ff37"); glow.addColorStop(1,"#e6f1ff00");
+  ctx.fillStyle=glow;
+  ctx.fillRect(0,0,W,H);
+  const bg=ctx.createLinearGradient(0,0,0,H);
+  bg.addColorStop(0,"#303842"); bg.addColorStop(.5,"#717C8C"); bg.addColorStop(1,"#B6C3D8");
+  ctx.fillStyle=bg;
+  ctx.fillRect(0,0,W,H);
+  ctx.restore();
+  // Keep the upper fibres fully lit in close-up. The cover alone needs a
+  // soft matte where the trapezius approaches the vertical masthead.
+  if(p && t<3.36) {
+    ctx.save();
+    ctx.globalAlpha=1-ramp(2.86,3.36,t);
+    const matte=ctx.createLinearGradient(0,0,0,617);
+    matte.addColorStop(0,"#303842"); matte.addColorStop(.78,"#505a67");
+    matte.addColorStop(1,"#56637100");
+    ctx.fillStyle=matte; ctx.fillRect(0,0,W,617);
+    ctx.restore();
+  }
+  if(t>3 || p) {
+    const shade=ctx.createLinearGradient(0,p?1450:817,0,H);
+    shade.addColorStop(0,"#29374700");
+    shade.addColorStop(.53,p?"#263649ac":"#29374760");
+    shade.addColorStop(1,p?"#293747fa":"#293747bc");
+    ctx.save(); ctx.globalAlpha=p?1:lesson;
+    ctx.fillStyle=shade; ctx.fillRect(0,0,W,H); ctx.restore();
+  }
+}
+
+const face='"Century Gothic", "Avenir Next", "Trebuchet MS", sans-serif';
+const sans='"Helvetica Neue", Arial, sans-serif';
+const ink="#090e13";
+function type(st,text,x,y,size,width,opts={}) {
+  return st.drawText(text,x,y,{family:sans,size,maxWidth:width,weight:500,color:ink,...opts});
+}
+function halo(st,text,x,y,size,width,align="left") {
+  const glow={family:face,align,weight:400,role:"title",shadowColor:"white"};
+  for(const blur of [.28,.16,.085]) {
+    type(st,text,x,y,size,width,{...glow,shadowBlur:size*blur,decorative:blur!==.085});
+  }
+}
+// A small original shoulder emblem and editorial series signature.
+function signature(st,x,y) {
+  const {ctx,isPortrait:p}=st, scale=p?1:1.4;
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.scale(scale,scale);
+  ctx.shadowBlur=22; ctx.shadowColor="white";
+  ctx.fillStyle="#206e6b"; ctx.strokeStyle="#f1ffff"; ctx.lineWidth=2.4;
+  ctx.beginPath(); ctx.arc(0,0,49,0,TAU); ctx.fill(); ctx.stroke();
+  ctx.shadowBlur=0; ctx.lineCap="round"; ctx.lineJoin="round";
+  ctx.beginPath();
+  ctx.moveTo(-26,22); ctx.lineTo(-27,-5);
+  ctx.bezierCurveTo(-28,-31,-7,-26,4,-27); ctx.lineTo(23,-31);
+  ctx.moveTo(-15,24); ctx.lineTo(-14,8); ctx.arc(-10,-5,13,1.89,1.03);
+  ctx.lineTo(-5,24);
+  ctx.moveTo(9,-16); ctx.quadraticCurveTo(1,-2,12,9); ctx.lineTo(23,18);
+  ctx.lineTo(29,-22); ctx.closePath(); ctx.stroke(); ctx.restore();
+  const word={weight:800,shadowColor:"white",shadowBlur:15,role:"series"};
+  const w=type(st,"ANATOMY",x+64*scale,y+16*scale,45*scale,238*scale,word).width;
+  type(st,"ATLAS",x+70*scale+w,y+16*scale,45*scale,158*scale,{...word,color:"#155d5a"});
+}
+function cover(st,t) {
+  const {ctx,isPortrait:p,W,safe:s}=st;
+  ctx.save();
+  ctx.globalAlpha=1-ramp(2.42,2.93,t);
+  if(p) {
+    halo(st,"Rotator Cuff",W/2,s.top+171,164,s.w-16,"center");
+    signature(st,W/2-213,s.top+292);
+  } else {
+    halo(st,"Rotator",s.left+4,334,292,1020);
+    halo(st,"Cuff",s.left+4,689,292,924);
+    signature(st,s.left+112,s.bottom-84);
+  }
+  ctx.restore();
+}
+function project(st,v) {
+  const ndc=v.clone().project(camera);
+  return [(1+ndc.x)*st.W/2,(1-ndc.y)*st.H/2];
+}
+function leader(ctx,points) {
+  ctx.save();
+  ctx.lineJoin=ctx.lineCap="round";
+  ctx.beginPath();
+  for(const [x,y] of points) ctx.lineTo(x,y);
+  ctx.strokeStyle="rgba(14,30,37,.56)"; ctx.lineWidth=5.6; ctx.stroke();
+  ctx.strokeStyle="#f4ffff"; ctx.lineWidth=2.5; ctx.stroke();
+  const [x,y]=points.at(-1);
+  ctx.beginPath(); ctx.arc(x,y,10,0,TAU);
+  ctx.fillStyle="#155d5a"; ctx.fill(); ctx.lineWidth=3.5; ctx.stroke();
+  ctx.restore();
+}
+function detail(st,t,i) {
+  const {ctx,isPortrait:p,safe:s,W}=st;
+  const [name,origin,insertion,start,end]=muscles[i];
+  const enter=start+(i===3 ? .26 : 0);
+  // Release the last posterior callout before the blade turns edge-on.
+  const leave=end-(i===2 ? .31 : 0);
+  const a=ramp(enter,enter+.32,t)*(1-ramp(leave-.35,leave,t));
+  if(!a) return;
+  ctx.save(); ctx.globalAlpha=a;
+  const x=p?W/2:s.left+18, align=p?"center":"left";
+  type(st,i===3?"ANTERIOR VIEW":"POSTERIOR VIEW",x,s.top+(p?43:72),30,500,
+    {weight:600,letterSpacing:5,align,color:"#edffff",role:"view"});
+  halo(st,name,x,s.top+(p?165:211),p?110:101,p?s.w-15:731,align);
+  ctx.globalAlpha*=ramp(start+(i===3 ? .55 : .10),start+(i===3 ? 1.05 : .64),t);
+  const originPin=project(st,cuffMeshes[i].origin);
+  const insertionPin=project(st,cuffMeshes[i].insertion);
+  const rows=[["INSERTION",insertion,insertionPin],["ORIGIN",origin,originPin]];
+  rows.forEach(([label,body,pin],j)=>{
+    const right=p && (i===3 ? j===0 : j===1);
+    const tx=right?s.right-16:s.left+16;
+    const base=p?(j===0?485:1519):(j===0?469:743);
+    const anchor=right?"right":"left";
+    type(st,label,tx,base-66,29,322,{weight:700,letterSpacing:4,align:anchor,
+      color:"#e9ffff",shadowBlur:7,shadowColor:"#133f45",role:"landmark"});
+    const {width}=type(st,body,tx,base,51,p?s.w-36:632,{align:anchor,weight:500,
+      shadowBlur:10,shadowColor:p && !j ? "#172333" : "#efffff",
+      color:p && !j ? "#ffffff" : "#091822",role:"attachment"});
+    const lineY=p && j===1 ? base-130 : base+25;
+    if(p) {
+      const bend=tx+(right?-1:1)*(width+20);
+      leader(ctx,[[tx,lineY],[bend,lineY],pin]);
+    } else {
+      const bend=Math.max(tx+width+27,j===0?636:714);
+      leader(ctx,[[tx,lineY],[bend,lineY],pin]);
+    }
+  });
+  ctx.restore();
+}
+function recapTitle(st,t) {
+  const {ctx,isPortrait:p,safe:s,W}=st;
+  ctx.save(); ctx.globalAlpha=ramp(20.5,20.9,t);
+  const x=p?W/2:s.left+12;
+  halo(st,"Four muscles",x,p?293:410,p?120:126,p?s.w-24:789,p?"center":"left");
+  halo(st,"One joint",x,p?440:608,p?120:138,p?s.w-24:771,p?"center":"left");
+  ctx.restore();
+}
+stage.start((t,st)=>{
+  frame(st,t);
+  if(t<3.4) cover(st,t);
+  else if(t>=20.5) recapTitle(st,t);
+  else detail(st,t,muscles.findIndex(m=>t<m[4]));
+  const cue=captions.find(c=>t>=c.start && t<c.end);
+  if(cue) {
+    const {ctx,safe:s}=st;
+    ctx.save();
+    ctx.globalAlpha=ramp(cue.start,cue.start+.15,t)*(1-ramp(cue.end-.14,cue.end,t));
+    type(st,cue.text,st.W/2,s.bottom-26,st.isPortrait?47:45,s.w-22,{
+      weight:500,align:"center",color:"#fff",strokeColor:"#24303f99",strokeWidth:4,
+      shadowBlur:8,shadowColor:"#122031",role:"caption"
+    });
+    ctx.restore();
+  }
+});
+</script>
+</body>
+</html>

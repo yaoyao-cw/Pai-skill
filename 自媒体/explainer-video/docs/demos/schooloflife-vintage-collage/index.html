@@ -1,0 +1,768 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Why them? · The School of Life Vintage Paper Collage</title>
+  <script type="importmap">{"imports":{"three":"../../vendor/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import { CatmullRomCurve3, Vector3 } from "three";
+import { ExplainerStage } from "../../runtime/stage.js";
+import { TAU, createRng, lerp, smoothstep as progress, Easing } from "../../runtime/motion.js";
+
+const gold = "#CE9E54", cream = "#FAD8B9", wine = "#8C4845", moss = "#8A6F42";
+const cocoa = "#60493B", lilac = "#C8ACDD", orange = "#F74F0E", rose = "#C29089";
+const ink = "#080708", white = "#FEFEFE", mint = "#13E3CB", hair = "#49332E";
+const lettering = "'Chalkboard SE', Chalkboard, 'Comic Sans MS', cursive";
+const shots = [
+  { start: 0, end: 4.6, title: "Why them?", paint: album },
+  { start: 4.6, end: 9.4, title: "Silence", paint: room },
+  { start: 9.4, end: 13.8, title: "A familiar feeling", paint: questions },
+  { start: 13.8, end: 17.3, title: "The same old tune", paint: gramophone },
+  { start: 17.3, end: 18.6, title: "On the shelf", paint: recordShelf },
+  { start: 18.6, end: 24, title: "A different ending", paint: room, reply: true },
+];
+const stage = new ExplainerStage({
+  id: "schooloflife-vintage-collage", title: "Why them?", duration: 24, fps: 30, bg: gold,
+  chapters: shots.map(({ start, end, title }) => ({ start, end, title })),
+  events: [
+    { t: 0.4, sfx: "paper_flip" }, { t: 1.4, sfx: "paper_flip" },
+    { t: 4.6, sfx: "paper_flip" }, { t: 9.7, sfx: "paper_flip" },
+    { t: 9.93, sfx: "pop" }, { t: 10.25, sfx: "pop" },
+    { t: 14.4, sfx: "click" }, { t: 15.8, sfx: "click" },
+    { t: 17.2, sfx: "click" }, { t: 21.8, sfx: "chime" },
+  ],
+});
+const c = stage.ctx;
+// Local paper pieces keep their own pivot as the camera changes.
+function place(x, y, scale, angle, draw) {
+  c.save();
+  c.translate(x, y);
+  c.rotate(angle);
+  c.scale(scale, scale);
+  draw();
+  c.restore();
+}
+
+function ground(color) {
+  c.fillStyle = color;
+  c.fillRect(0, 0, stage.W, stage.H);
+}
+
+// Soft mottling in the stock, with a much lighter layer of fine fibres.
+function makeStock() {
+  const paper = document.createElement("canvas");
+  paper.width = paper.height = 960;
+  const g = paper.getContext("2d"), rng = createRng("uncoated");
+  const pixels = g.createImageData(960, 960);
+  for (let i = 0; i < pixels.data.length; i += 4) {
+    const tone = rng() < 0.51 ? 23 : 255;
+    pixels.data[i] = pixels.data[i + 1] = pixels.data[i + 2] = tone;
+    pixels.data[i + 3] = rng() * 13;
+  }
+  g.putImageData(pixels, 0, 0);
+  const pulp = document.createElement("canvas");
+  for (const size of [24, 96, 320]) {
+    pulp.width = pulp.height = size;
+    const brush = pulp.getContext("2d");
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        brush.fillStyle = rng() < .5 ? "#4C2615" : "#FFF9EB";
+        brush.fillRect(x,y,1,1);
+      }
+    }
+    g.globalAlpha = .024;
+    g.drawImage(pulp,0,0,960,960);
+  }
+  g.globalAlpha = 1;
+  for (let i = 0; i < 23000; i++) {
+    const x = rng() * 960, y = rng() * 960;
+    g.fillStyle = rng() < 0.5 ? "rgba(73,38,20,.064)" : "rgba(255,251,237,.105)";
+    if (i % 10) g.fillRect(x, y, 1 + rng() * 4, 1 + rng() * 3);
+    else {
+      g.beginPath();
+      g.ellipse(x, y, 1 + rng() * 8, 0.7, rng() * Math.PI, 0, TAU);
+      g.fill();
+    }
+  }
+  return paper;
+}
+const stock = makeStock();
+
+// Cut straight facets or sample a soft silhouette through the illustrator's knots.
+// Only stationary local outlines are cached. Movement happens at the paper joints.
+const patterns = new Map();
+function edge(points, smooth, closed = true) {
+  const key = [smooth, closed, ...points].join(",");
+  if (patterns.has(key)) return patterns.get(key);
+  const rng = createRng(key), path = new Path2D();
+  let knots = [];
+  for (let i = 0; i < points.length; i += 2) knots.push(new Vector3(points[i], points[i + 1], 0));
+  if (smooth) {
+    knots = new CatmullRomCurve3(knots, closed).getPoints(knots.length * 7);
+  } else if (closed) knots.push(knots[0]);
+  path.moveTo(knots[0].x, knots[0].y);
+  for (let i = 1; i < knots.length; i++) {
+    const a = knots[i - 1], b = knots[i], n = Math.ceil(a.distanceTo(b) / 2.6);
+    for (let j = 1; j <= n; j++) {
+      const jitter = !closed ? .78 : smooth ? 1.45 : 1.95;
+      path.lineTo(lerp(a.x, b.x, j/n) + jitter * (rng() - 0.5),
+                  lerp(a.y, b.y, j/n) + jitter * (rng() - 0.5));
+    }
+  }
+  if (closed) path.closePath();
+  patterns.set(key, path);
+  return path;
+}
+
+function cut(color, points, lift = 0, smooth = false) {
+  const path = edge(points, smooth);
+  c.save();
+  if (lift) {
+    c.shadowColor = "rgba(57,27,15,.17)";
+    c.shadowBlur = lift * 1.15;
+    c.shadowOffsetX = lift * 0.45;
+    c.shadowOffsetY = lift;
+  }
+  c.fillStyle = color;
+  c.fill(path);
+  c.restore();
+  return path;
+}
+const soft = (color, points, lift) => cut(color, points, lift, true);
+function oval(color, x, y, rx, ry = rx, lift = 0) {
+  const pts = [];
+  for (let i = 0; i < 14; i++) {
+    const a = i * TAU / 14;
+    pts.push(x + rx * Math.cos(a), y + ry * Math.sin(a));
+  }
+  return soft(color, pts, lift);
+}
+function pen(points, width = 3, color = ink, smooth = true) {
+  c.save();
+  c.lineJoin = c.lineCap = "round";
+  c.lineWidth = width;
+  c.strokeStyle = color;
+  c.stroke(edge(points, smooth, false));
+  c.restore();
+}
+function type(text, x, y, size, width, options = {}) {
+  stage.drawText(text, x, y, {
+    family: "Georgia, 'Times New Roman', serif", weight: 700, size, color: ink,
+    maxWidth: width, align: "center", baseline: "alphabetic", role: "title", ...options,
+  });
+}
+
+// Six pieces of portraiture. No drawn contour around the warm paper figures.
+const cast = [
+  ["LEO, 29", cream, lilac, moss, cocoa],
+  ["JIN, 25", wine, cream, gold, hair],
+  ["PETE, 37", moss, "#EAC270", "#FFE1C6", "#C84B20"],
+  ["JIM, 32", "#C7A154", wine, cocoa, hair],
+  ["MAY, 30", lilac, cream, wine, cocoa],
+  ["EVA, 27", cocoa, lilac, "#E6CDD9", "#89402D"],
+];
+function head(id, blink = false) {
+  const h = cast[id][4];
+  if (id === 5) soft(h, [-27,-48, 18,-47, 36,-36, 28,-14, 12,18, -24,38, -72,39, -90,12, -68,-22], 2);
+  if (id === 4) {
+    oval(h, -28,-51, 30,24);
+    oval(h, -16,-10, 45,53);
+  }
+  soft(id === 3 ? "#D14B1C" : orange,
+       [-37,-27, -12,-43, 28,-39, 42,-18, 41,-5, 50,5, 42,8, 34,32, 13,42, -16,38, -39,14], 2);
+  if (id === 0) cut(h, [-56,-22,-18,-56,20,-52,39,-37,45,-12,19,-17,0,-14,-8,8,-14,14,-35,17]);
+  if (id === 1) soft(h, [-41,-9,-36,-36,-15,-51,18,-46,46,-26,41,-10,16,-13,7,-20,-11,-7,-24,4]);
+  if (id === 2) soft(h, [-51,-17,-23,-46,12,-49,38,-35,28,-23,-6,-18,-28,-1,-34,11]);
+  if (id === 3) {
+    soft(h, [-49,-11,-46,-36,-33,-40,-20,-57,0,-50,21,-55,34,-42,49,-36,42,-15,16,-18,-10,-15,-20,3]);
+    soft(h, [-29,3,-10,22,18,14,40,17,34,40,-8,48,-33,31]);
+  }
+  if (id >= 4) {
+    soft(h, [-44,-2,-34,-37,4,-52,37,-39,43,-27,11,-18,-9,3,-29,25,-49,32]);
+    oval("#FFDC96",-20,15,5);
+  }
+  if (id === 2 || id === 3) {
+    for (const x of [1,33]) {
+      oval(hair, x,-3,16,12);
+      oval(id === 3 ? hair : gold,x,-3,12,8);
+    }
+    pen([14,-5,21,-5],3,hair,false);
+  }
+  if (id !== 3) {
+    if (blink) pen([14,0,23,0],2,hair,false);
+    else oval(hair,id === 2 ? 33 : 19,-2,3,4);
+    if (id === 1 || id === 2) oval(hair,id === 1 ? -14 : 2,-3,2.8,3.5);
+  }
+  if (id === 2) soft(hair, [2,14,17,9,33,15,25,19,15,17,8,20]);
+  else if (id !== 3) pen([24,19,31,18],1.8,hair,false);
+}
+
+function portrait(id, t) {
+  const [name, paper, backing, shirt] = cast[id];
+  cut(paper, [-201,-196,201,-195,202,197,-201,194], 2);
+  c.save();
+  c.clip(oval(backing,-1,-37,119,105));
+  // Different postures give the cutouts their silhouettes even at thumbnail size.
+  const turn = id === 0 ? progress(2.4,2.9,t) : 0;
+  const profile = id === 0 || id === 5;
+  if (id === 0) {
+    soft(shirt, [-124,-1,-73,-24,-13,-64,43,-57,100,-3,114,63,19,94,-4,13,-110,51]);
+  } else if (id === 5) {
+    cut(orange,[-34,-55,-10,-51,-12,-10,-39,-16]);
+    soft(shirt,[-125,94,-74,-2,-39,-31,-3,-19,41,60,58,88]);
+  } else {
+    cut(orange, [-21,-62,17,-54,23,-21,-26,-17]);
+    soft(shirt, [-149,46,-113,-25,-44,-46,4,-40,47,-45,112,-24,151,47,110,88,-115,85]);
+  }
+  const glance = id === 5 ? progress(2.88,3.24,t) : 0;
+  place(id === 5 ? -15 : 0,profile ? -74 : -70,profile ? .81 : .87,
+        [-.28,.14,-.05,.06,-.12,.09][id]+.5*turn-.2*glance,() => {
+    if ((id === 0 && turn < .5) || id === 4 || glance > .5) c.scale(-1,1);
+    head(id, (t+id*.31)%2.63 < .11);
+  });
+  c.restore();
+  place(0,111,1,[-.034,.023,-.011,.025,-.03,-.02][id],() => {
+    type(name, 0,0,29,318,{family: lettering,
+      color: [1,2,5].includes(id) ? "#FFF0D6" : "#402C22", letterSpacing: 3, role: "name"});
+  });
+}
+
+// The album is laid over a second, continuous paper scene. Pulling a slip
+// exposes the date underneath, including a chair either side of the table.
+function cafe(t) {
+  cut(cream,[555,100,2280,188,2310,1380,730,1400]);
+  cut(rose,[680,-145,2300,-146,2290,632,1110,10]);
+  cut(cocoa,[1269,-26,1823,235,1814,400,1253,122]);
+  cut(gold,[1291,-91,1846,211,1815,302,1253,40]);
+  cut("#C0A75C",[-110,202,560,125,726,1280,-124,1290]);
+  for (const [x,y] of [[709,851],[1691,780]]) {
+    place(x,y,.85,.05,() => {
+      pen([-24,-29,-12,-61,15,-61,29,-31],7,cocoa);
+      cut("#E85A1D",[-50,-42,54,-46,47,41,-43,47],3);
+      soft(wine,[-45,21,5,37,46,16,41,49,-42,53]);
+      oval(cocoa,0,-8,7);
+    });
+  }
+  for (const side of [-1,1]) {
+    place(side < 0 ? 846 : 1588,side < 0 ? 766 : 488,1,0,() => {
+      c.scale(-side,1);
+      cut("#E65414",[-120,-91,-56,-76,-19,42,92,37,84,156,69,164,64,69,-33,89,-36,203,-53,205,-68,79]);
+      cut(cocoa,[77,151,110,152,146,182,74,183]);
+      cut(moss,[-46,21,63,21,112,56,113,165,76,164,72,88,-16,78]);
+      cut(side === -1 ? gold : lilac,[6,-116,77,-80,141,-109,148,-86,66,-42,-8,-83]);
+      oval(orange,150,-101,16,13);
+      soft(side === -1 ? "#C0A451" : lilac,[-51,-5,-48,-93,-9,-138,37,-114,90,-31,59,28,-40,35]);
+      place(-4,-163,.83,.13*Math.sin(2*t+side),() => head(side === -1 ? 1 : 4));
+    });
+  }
+  cut(cocoa,[1100,636,1161,632,1135,913,1097,909]);
+  oval("#E4CAD7",1162,598,251,129,4);
+  oval("#F4DEE0",1158,584,253,128);
+  for (const [x,y] of [[1015,623],[1287,522]]) {
+    oval(white,x,y,41,18);
+    cut(wine,[x-26,y-40,x+27,y-39,x+21,y,x-17,y+1]);
+    oval(cocoa,x,y-40,27,11);
+  }
+}
+
+function album(st, t) {
+  const p = st.isPortrait, cx = st.W/2;
+  ground(gold);
+  const pull = progress(0,2.25,t), pick = progress(2.81,4.58,t);
+  st.useCamera({zoom: 1.018-.018*pull+.043*pick, x: p ? 0 : -4*pick}, () => {
+    place(p ? -535 : 0,p ? 784 : 0,1,0,() => {
+      c.translate(-97*progress(.75,4.6,t),0);
+      cafe(t);
+    });
+    // Left, top, width, height. The top row bleeds into the edge of the frame.
+    const cards = p
+      ? [[-9,-6,cx+12,574],[cx,-9,cx+14,580],[-9,560,cx+15,572],
+         [cx-1,565,cx+11,564],[14,1153,495,524],[562,1161,450,490]]
+      : [[-14,-15,480,563],[463,-19,504,567],[964,-10,489,555],
+         [-6,546,456,481],[450,546,545,494],[1006,577,425,477]];
+    for (const [i,[x,y,w,h]] of cards.entries()) {
+      const lift = i === 5 ? pick : 0;
+      const turn = i === 4 ? 1-progress(1.1,1.87,t) : i === 5 ? 2*progress(1.13,1.78,t)-1 : 1;
+      if (Math.abs(turn)<.02) continue;
+      const fall = i === 2 || i === 3 ? 1-Easing.easeOutBack((t-.09-(i-2)*.26)/.58,.6) : 0;
+      if (fall >= 1) continue;
+      place(x+w/2-14*lift+(i === 4 && !p ? (turn-1)*w/2 : 0), y+h/2-35*lift-52*fall,
+        1+.074*lift, [.009,-.008,.008,-.014,.016,.014][i]-.052*lift+.065*fall, () => {
+          c.scale(w/400*Math.abs(turn), h/390);
+          c.globalAlpha = Math.min(1,(1-fall)*3);
+          if (turn > 0) portrait(i,t);
+          else {
+            cut(cocoa,[-202,-193,199,-194,201,194,-198,193],4);
+            type("Why",0,-31,86,340,{color:cream});
+            type("them?",0,73,86,340,{color:cream,style:"italic"});
+            c.beginPath();
+            c.rect(-125,85,265*progress(.18,.83,t),60);
+            c.clip();
+            pen([-119,118,-18,108,124,113,26,124],4,lilac);
+          }
+        });
+    }
+  });
+}
+
+// Room coordinates are relative to the horizon behind the sofa.
+function sofa(w) {
+  soft(wine, [-w,195,-w+21,118,-w+138,57,-w+193,-126,-w+246,-186,-64,-180,
+    w-226,-194,w-161,-103,w-122,34,w-24,102,w,191,w-38,229,30,235,-w+110,232],3);
+  // A single dusty-rose insert, set well back inside the oxblood slipcover.
+  soft(rose, [-w+212,25,-w+264,-70,-w+332,-79,0,-75,w-278,-83,w-218,-53,
+    w-193,49,w-226,70,37,76,-w+192,65]);
+  soft(wine, [-w+36,125,-w+88,82,0,65,w-159,61,w-48,108,w-36,196,1,204,-w+50,190]);
+}
+
+function sleeve(color,x,y,ex,ey,r,end) {
+  const length = Math.hypot(ex-x,ey-y);
+  place(x,y,1,Math.atan2(ey-y,ex-x),() => {
+    c.beginPath();
+    c.moveTo(0,-r);
+    c.bezierCurveTo(length*.24,-r*1.1,length*.72,-end*.92,length,-end);
+    c.quadraticCurveTo(length+end*.47,0,length,end);
+    c.bezierCurveTo(length*.6,end*1.08,length*.24,r*1.05,0,r);
+    c.arc(0,0,r,Math.PI/2,Math.PI*1.5);
+    c.closePath();
+    c.fillStyle = color;
+    c.fill();
+  });
+}
+
+function sitter(id,x,turn,lean,reach,handX,breath,blink) {
+  const left = id === 0, top = left ? "#C2A14E" : lilac;
+  const shade = left ? "#AE873C" : "#AB8BBF";
+  place(x,0,1,0,() => {
+    if (!left) c.scale(-1,1);
+    if (left) {
+      for (const side of [-1,1]) {
+        place(side*116,178,1,side*.04,() => {
+          cut(orange,[-29,-10,29,-12,32,95,48,102,43,122,-32,123]);
+          soft(hair,[-32,98,19,96,56,106,58,121,-26,126]);
+        });
+      }
+      soft(moss,[-172,219,-179,141,-156,62,-107,17,109,18,163,49,175,166,153,221,
+        81,216,57,152,-8,140,-66,156,-86,220,-111,200],3);
+    } else {
+      soft("#4C372E", [-132,18,-124,111,-80,168,-84,286,126,303,148,139,126,69,70,36],3);
+    }
+    const shoulder = 37*lean;
+    const dy = breath - (left ? 0 : 16);
+    place(0,56+dy,1,.187*lean,() => {
+      soft(top,[-133,-17,-126,-97,-91,-157,-25,-181,32,-182,107,-146,137,-67,134,8,
+        76,35,0,29,-77,20],3);
+      cut(orange,[-29,-216,19,-219,27,-177,-13,-167,-39,-179]);
+      place(3+10*lean,-229,1.07,.23+.11*lean+.11*(1-turn),() => {
+        if (turn < .5) c.scale(-1,1);
+        head(id,blink);
+      });
+    });
+
+    // The outer hand rests on the lap. The inside elbow unfolds first,
+    // with the cuff following the wrist continuously to the meeting point.
+    const rest = left ? 3 : 46;
+    const ox = -119+shoulder*.38-18*reach, oy = 4+dy;
+    sleeve(top,-84+shoulder,-65+dy,ox,oy,45,37);
+    place(ox,oy,1,.18+reach*.17,() => {
+      soft(orange,[100,-18,119,-20,128,-15,126,-11,148,1,143,12,130,18,110,13,99,5]);
+      soft(shade,[-31,-18,11,-26,109,-13,104,29,11,35,-36,19]);
+      soft(top,[-38,-29,11,-35,110,-20,106,22,2,28,-34,16]);
+    });
+    const elbowX = 110+shoulder*.46+7*Math.sin(Math.PI*reach)-68*reach;
+    const elbowY = -10+dy+62*reach;
+    const wristX = lerp(rest,handX-36,reach);
+    const wristY = lerp(-23+dy,13,reach)+43*Math.sin(Math.PI*reach);
+    sleeve(top,75+shoulder,-78+dy,elbowX,elbowY,47,40);
+    sleeve(shade,elbowX-4*reach,elbowY+7,wristX-4*reach,wristY+6,41,27);
+    sleeve(top,elbowX,elbowY,wristX,wristY,39,26);
+    place(wristX,wristY,1,lerp(Math.PI+.08,-.14,reach),() => {
+      soft(left ? orange : "#E4410E",[1,-13,12,-15,27,-23,32,-19,28,-13,
+        45,-7,48,2,39,12,16,16,3,11],1);
+    });
+  });
+}
+
+function wallPrint() {
+  cut(cocoa,[-188,-137,186,-137,188,135,-189,133],4);
+  cut("#F7E1CA",[-175,-125,173,-123,176,124,-177,119]);
+  cut(lilac,[-142,-92,144,-91,142,86,-140,89]);
+  oval(orange,53,-31,44);
+  cut(moss,[-141,26,-87,-19,21,42,143,21,142,88,-140,89]);
+  cut(wine,[-141,86,62,21,142,39,142,89]);
+}
+
+function room(st, t, last) {
+  const p = st.isPortrait, cx = st.W/2;
+  ground(cream);
+  const listen = progress(.63,2.17,t), answer = progress(2.13,3.28,t);
+  const settle = progress(3.34,5.52,t);
+  const gap = last ? 175-17*listen-11*answer : (p ? 212 : 244);
+  const move = progress(0,last ? 5.55 : 4.87,t);
+  // The cut back starts nearer. Widen on the reply, revealing both figures again.
+  const zoom = last ? 1+(p ? .042 : .085)*(1-move) : 1+.047*move;
+  st.useCamera({zoom,y:(p ? -16 : 8)*move},() => {
+    place(cx,p ? 1092 : 543,p ? 1.065 : 1,0,() => {
+      cut("#967C5C",[-1360,2,-540,7,-123,9,354,-2,1260,4,1360,1110,-1360,1110]);
+      if (p) place(0,-631,.94,-.03,wallPrint);
+      sofa(p ? 445 : 725);
+      const blink = at => t >= at && t < at+.12;
+      const leftLook = last ? listen : 1-progress(.78,1.17,t);
+      const rightLook = last ? 1 : progress(2.78,3.19,t);
+      const lean = last ? .05+.46*listen+.34*settle : -.24*listen;
+      const sway = Math.sin(t*2.75);
+      place(last ? -18 : 0,0,1,0,() => {
+        sitter(0,-gap,leftLook,lean,last ? answer : 0,gap,3*sway,blink(1.06)||blink(4.19));
+        sitter(5,gap,rightLook,last ? .23+.55*answer+.22*settle : rightLook*.21,
+          last ? progress(1.8,3.12,t) : 0,gap,-3*sway,blink(2.92)||blink(4.71));
+      });
+      const w = p ? 433 : 730;
+      cut("#BA9DCF",[-w,358,w,354,w-5,448,w-39,450,w-40,413,-w+35,417,-w+32,461,-w,463],2);
+      cut(lilac,[-w-4,367,-w+101,273,-w+137,266,w-133,263,w-102,271,w+2,360,w,409,-w,414]);
+    });
+  });
+  const appear = last ? progress(.26,.68,t)*(1-progress(2.76,3.24,t))
+                      : progress(1.67,2.11,t)*(1-progress(3.9,4.52,t));
+  if (appear > 0) {
+    place(cx,p ? 700 : 174,1,last ? -.023 : .013,() => {
+      type(last ? "“I missed you.”" : "We sit in silence.",0,8*(1-appear),p ? 76 : 68,
+        st.safe.w*.87,{alpha:appear,family:lettering,weight:400,color:hair,letterSpacing:1});
+    });
+  }
+}
+
+// The middle spread switches to two-colour printing. Displace the ink plate
+// slightly from the turquoise block and let the nib run dry on long contours.
+function print(color, points, smooth = false, weight = 5, offset = 4) {
+  const path = cut(color,points,0,smooth);
+  c.save();
+  c.translate(-offset,offset);
+  c.lineJoin = "round";
+  c.lineCap = "round";
+  c.strokeStyle = ink;
+  c.lineWidth = weight;
+  c.setLineDash([103,5,27,3,182,10,59,4]);
+  c.stroke(path);
+  c.restore();
+}
+function ring(x,y,r,w,color = ink) {
+  c.save();
+  c.translate(x,y);
+  c.lineWidth = w;
+  c.strokeStyle = color;
+  c.setLineDash([77,4,165,9,21,4]);
+  c.beginPath();
+  c.ellipse(1,-1,r,r*.994,.03,0,TAU);
+  c.stroke();
+  c.restore();
+}
+function questionMark(x, y, scale, angle) {
+  place(x,y,scale,angle,() => {
+    print(white,[-60,-32,-54,-62,-23,-80,19,-81,50,-64,59,-39,52,-9,15,19,
+      10,42,-13,43,-12,9,24,-19,30,-43,12,-58,-20,-53,-34,-30],true,5,2);
+    oval(white,-1,73,14,14);
+    ring(-1,73,14,4);
+  });
+}
+function bubble(side, amount, portrait, t) {
+  if (amount <= 0) return;
+  const left = side < 0;
+  const x = portrait ? 198 : left ? 271 : 250;
+  const y = portrait ? (left ? -537 : -141) : left ? -247 : -220;
+  const nod = Math.sin(4*t+side);
+  const size = portrait ? 1 : left ? 1.085 : .966;
+  place(side*x, y+142*(1-amount)+nod*10, amount*size, side*.041+nod*.033, () => {
+    c.save();
+    c.scale(-side,1);
+    // A tapering S in the paper, pointing back down into the carton.
+    cut(mint,[-231,-19,-180,-139,-51,-188,85,-177,193,-113,232,-4,
+      203,97,155,161,168,217,144,301,113,259,119,206,76,178,-72,179,-196,120],0,true);
+    pen([117,174,-12,174,-148,150,-212,84,-221,-30,-166,-130,-67,-168],6);
+    pen([-49,-173,64,-170,172,-123,216,-37,211,68,143,156,154,216,139,275],6);
+    pen([133,268,126,217,131,200,91,161],5);
+    pen([-199,-44,-179,-89,-149,-111],3);
+    pen([84,-161,131,-141],3);
+    c.restore();
+    const accent = Math.sin(t*6.2+side);
+    questionMark(-114,22+5*accent,.64,-.11);
+    questionMark(-8,-24,1.1+.034*accent,.04);
+    questionMark(113,30-5*accent,.64,.11);
+  });
+}
+
+// An illustrator peers into the carton behind the dialogue.
+function observer(t, portrait) {
+  place(0,0,1,.049*Math.sin(3*t),() => {
+    print(white,[-59,57,-72,100,-129,125,-166,254,-108,272,58,266,128,178,110,122,35,81,32,61],true,4,0);
+    print(white,[-94,14,-86,-55,-62,-97,-27,-81,0,-104,23,-85,77,-91,65,-49,68,-3,
+      34,62,-13,75,-74,58],true,4,0);
+    for (const x of [-40,19]) {
+      pen([x-10,-23,x,-29,x+12,-22],4);
+      oval(ink,x,-7,4,7);
+    }
+    pen([-11,-21,-17,10,-6,14],3);
+    pen([-17,38,-4,33,11,38],3);
+    pen([-67,95,-21,145,28,95],4,ink,false);
+    pen([-96,174,-95,208,42,235,64,265],4);
+    pen([76,166,58,203,-37,217],4);
+    pen([-96,238,-73,248,-70,267],4);
+    pen([-65,239,-52,246,-48,262],4);
+  });
+  place(portrait ? -75 : 120,portrait ? -181 : -111,1,.2*Math.sin(2*t),() => {
+    pen([-14,24,-39,-21,-30,-58,2,-75,36,-62,45,-26,23,12,20,26],5);
+    pen([-5,16,-15,-24,1,-14,19,-25,11,15],3,ink,false);
+    pen([-13,34,21,31,0,45],5,ink,false);
+  });
+}
+function archive(t) {
+  const open = progress(.015,.57,t);
+  const rise = progress(2.1,3.95,t);
+  print(mint,[-325,126,180,112,319,202,-155,236],false,6,3);
+  // Both flaps hinge along the receding top edges. Keep their hinges attached.
+  for (const side of [-1,1]) {
+    const left = side < 0;
+    const dx = left ? 169 : 137, dy = left ? 106 : 88;
+    const reach = left ? 114-169*open : -121+262*open;
+    const height = left ? -19-137*open : -34-60*open;
+    c.save();
+    c.transform(dx/160,dy/160,reach/130,height/130,left ? -325 : 180,left ? 126 : 112);
+    print(mint,[0,0,1,128,125,155,164,125,160,0],false,6,2);
+    pen([18,109,85,124,141,110],4);
+    c.restore();
+  }
+  if (rise>0) {
+    c.save();
+    c.beginPath();
+    c.rect(-295,-390,575,703);
+    c.clip();
+    place(-3,409-398*rise,1,-.1+rise*.15,() => {
+      oval(ink,0,0,190);
+      ring(0,0,169,3,white);
+      ring(0,0,153,2,white);
+      oval(mint,0,0,62);
+      oval(white,0,0,10);
+      print(white,[-202,75,210,74,209,250,-199,258]);
+    });
+    c.restore();
+  }
+  print(mint,[-325,129,-156,222,-146,490,-325,396],false,5,-5);
+  print(mint,[-156,218,318,197,304,453,-147,491],false,6,-4);
+  pen([-302,156,-302,385,-181,456],4);
+  // The front flap sags across its crease.
+  print(mint,[-155,217,-21,201,314,196,370,285,296,272,108,293,33,324,-49,260],false,5,-4);
+  pen([-126,227,-16,219,116,217],4);
+  pen([336,268,306,229,269,217],4);
+}
+
+function questions(st, t) {
+  const p = st.isPortrait, reveal = progress(2.2,4.4,t);
+  ground("#000");
+  st.useCamera({zoom:1.025-.025*progress(0,1.1,t)+.035*reveal,y:13*reveal},() => {
+    place(st.W/2,p ? 1042 : 540,p ? 1.08 : 1,0,() => {
+      const top = p ? -1054 : -630;
+      // Crossing cones from the wings of a small paper theatre.
+      cut(white,[-511,top,505,top,232,-53,1626,975,-1626,975,-211,-58]);
+      for (const side of [-1,1]) {
+        c.save();
+        c.scale(side,1);
+        c.setLineDash([77,21,188,10,61,16]);
+        pen([213,-32,1217,704],4,ink,false);
+        pen([196,-64,465,top],4,ink,false);
+        c.restore();
+        place(side*(p ? 338 : 451),p ? -742 : -547,.94,-side*.31,() => {
+          print(white,[-125,78,-41,-66,49,-64,120,75],false,5,1);
+          pen([-85,61,-42,-3],4);
+          pen([-86,62,17,62],4);
+        });
+      }
+      place(p ? 149 : 0,p ? -637 : -295,1,0,() => observer(t,p));
+      place(0,p ? 111 : 0,1,0,() => archive(t));
+      for (const side of [-1,1]) {
+        const start = side < 0 ? .3 : .63;
+        const vanish = side < 0 ? 2.41 : 2.17;
+        bubble(side,Easing.easeOutBack((t-start)/.49,.84)*(1-progress(vanish,vanish+.48,t)),p,t);
+      }
+    });
+  });
+}
+
+// Loose pen symbols around the player. A different hand-cut flag for each voice.
+function note(kind, x, y, size, a) {
+  place(x,y,size,a,() => {
+    if (kind === 0) {
+      pen([13,54,-2,-15,-15,-107,-9,-121,3,-111,16,-74,10,-38,
+        -24,7,-17,39,13,42,22,16,7,3,-8,13,-6,24],7);
+      pen([13,50,17,78,9,91,-8,91,-13,79],6);
+      oval(ink,-12,79,8);
+    } else if (kind === 1) {
+      oval(ink,-20,37,21,12);
+      pen([-2,36,1,-39,36,-29,58,-35],6);
+      pen([1,-21,34,-12,49,-15],5);
+    } else {
+      const count = kind === 2 ? 2 : 3;
+      for (let i=0;i<count;i++) {
+        const dx = (i-(count-1)*.5)*55;
+        oval(ink,dx,34,21,15);
+        pen([dx+18,32,dx+22,-33],8,ink,false);
+      }
+      const e = (count-1)*27.5;
+      cut(ink,[20-e,-43,e+25,-48,e+24,-34,20-e,-30]);
+    }
+  });
+}
+function vinyl(t) {
+  // Rounded corners, uneven ruled edges and gaps where the nib lifts.
+  pen([-461,-223,-462,-394,-450,-413,-389,-414],6);
+  pen([-362,-414,98,-418,435,-412,454,-401,456,-237],6);
+  pen([456,-185,457,32,459,239],5);
+  pen([458,267,454,403,434,411,-28,411],6);
+  pen([-73,411,-438,417,-460,408,-458,279],6);
+  pen([-461,246,-464,31,-461,-199],5);
+  pen([159,-259,368,-257,405,-239,415,-208],4,ink,false);
+  pen([418,-167,417,78],4,ink,false);
+
+  const played = Math.max(0,t-.6);
+  const jump = progress(1.29,1.4,played)+progress(2.69,2.8,played);
+  place(-53,6,1,played*TAU/1.8-jump*.32,() => {
+    oval(mint,4,-2,359,354);
+    // One broken contour and a few travelling scratches leave the ink flat.
+    c.save();
+    c.lineWidth = 7;
+    c.strokeStyle = ink;
+    c.setLineDash([332,16,87,11,448,4,49,21,232,10,144,6]);
+    c.beginPath();
+    c.ellipse(0,0,356,354,.017,0,TAU);
+    c.stroke();
+    c.restore();
+    pen([-311,-137,-288,-182,-254,-227],4);
+    pen([-231,-249,-210,-266],3);
+    pen([282,181,243,228,201,266],5,white);
+    oval(ink,0,0,121,120);
+    oval(white,0,0,10,9);
+    oval("#282225",-36,-78,6,5);
+  });
+
+  const cue = progress(.04,.6,t);
+  place(394,-302,1,-.035+.55*cue+.07*(played-1.4*jump),() => {
+    pen([0,0,-3,79,-4,294,-14,377],9,ink,false);
+    print(white,[-28,54,25,56,22,145,-28,143],false,5,2);
+    soft(ink,[-22,312,4,316,4,376,-15,396,-31,383]);
+    oval(ink,0,0,23,22);
+  });
+}
+
+function gramophone(st,t) {
+  const p = st.isPortrait, cx = st.W/2, cy = st.H/2;
+  ground(white);
+  const push = progress(.05,3.33,t);
+  st.useCamera({zoom:1+.026*push,x:p ? 0 : 9*push},() => {
+    place(cx+(p ? 0 : 11),cy,1,-.007,() => vinyl(t));
+    const positions = p
+      ? [[0,228,322],[1,762,398],[2,385,1552],[3,788,1580],[1,504,241]]
+      : [[0,388,294],[1,262,455],[2,408,748],[3,1662,434],[1,1337,713]];
+    positions.forEach(([kind,x,y],i) => {
+      const beat = t-.17-i*.185;
+      if (beat <= 0) return;
+      const phase = beat*TAU/1.4;
+      note(kind,x+12*Math.sin(phase),y-22*Math.sin(phase),
+        (p ? 1.28 : 1.04)*Easing.easeOutBack(beat/.32),.22*Math.cos(phase));
+    });
+  });
+}
+
+// A jump cut on the second skip returns the record to a shelf of old favourites.
+function recordShelf(st,t) {
+  const p = st.isPortrait, cx = st.W/2, cy = st.H/2;
+  const wash = c.createLinearGradient(0,0,st.W,st.H);
+  for (const [at,color] of [[0,"#D2FCFC"],[.3,"#C2E4DB"],[.55,"#EEC8DE"],[.8,"#FFF6C5"],[1,white]]) {
+    wash.addColorStop(at,color);
+  }
+  ground(wash);
+  const rng = createRng("shelf");
+  c.save();
+  c.strokeStyle = "#15CDBD";
+  c.lineWidth = 4;
+  c.lineCap = "round";
+  c.beginPath();
+  for (let i=0;i<1820;i++) {
+    const x = rng()*st.W, y = rng()*st.H;
+    if (Math.min(x,st.W-x,y,st.H-y)>rng()*202) continue;
+    c.moveTo(x,y);
+    c.lineTo(x+3,y+9+rng()*36);
+  }
+  c.stroke();
+  c.restore();
+  const putBack = Easing.easeOutBack(t/.77,.63);
+  st.useCamera({zoom:1.026-.026*progress(0,1.4,t)},() => {
+    place(cx,p ? 840 : cy-102,1,0,() => {
+      for (const y of p ? [0,435,714] : [0,438]) {
+        place(0,y,p ? .64 : 1,0,() => {
+          print(white,[-756,-12,748,-12,763,0,752,16,-751,14,-767,2],false,7,1);
+        });
+      }
+      const volumes = p ? 5 : 9;
+      const start = p ? -432 : -677;
+      for (let i=0;i<volumes;i++) {
+        place(start+i*92,-12,1,i===volumes-1 ? -.02 : .008*Math.sin(i),() => {
+          print(white,[-2,0,0,-310,81,-309,84,0],false,7,1);
+          type(String(i+1),42,-251,45,66,{family:lettering,role:"spine"});
+          for (const y of [-230,-215,-161,-148,-75,-62]) pen([16,y,66,y+1],5,ink,false);
+          oval(ink,42,-32,10);
+        });
+      }
+      for (let j=0;j<4;j++) {
+        place(start+volumes*92+99+j*82,-12,1,j === 0 ? -.32 : .015*j,() => {
+          print(white,[0,0,-2,-273,63,-274,61,-1],false,6,2);
+          cut(ink,[12,-241,45,-241,47,-159,14,-157]);
+          for (const y of [-123,-103,-84,-32]) pen([12,y,47,y],4,ink,false);
+        });
+      }
+      const rowY = p ? 277 : 240;
+      place(p ? -12 : -198,rowY,p ? .8 : 1,0,() => {
+        for (const [i,x,disc,label] of [[1,-56,"#6A964B",ink],[2,269,"#595454","#F6B541"],[0,-298,mint,"#E64921"]]) {
+          const lift = i===0 ? 1-putBack : 0;
+          place(x-62*lift,-42*lift,1,-.77*lift+t*.12*(i+1),() => {
+            oval(disc,0,0,184);
+            ring(0,0,183,7);
+            oval(ink,0,0,82);
+            oval(label,0,0,57);
+            oval(white,0,0,7);
+            for (const a of [.14,2.27,3.87]) {
+              place(0,0,1,a,() => {
+                pen([153,-71,166,-37,164,19],6,white);
+                pen([142,-34,146,9],4,white);
+                oval(white,157,41,5);
+              });
+            }
+          });
+        }
+      });
+      place(p ? 0 : 514,p ? 705 : 416,p ? 1.47 : 1,-.012,() => {
+        for (const [i,words] of ["old tune.","The same"].entries()) {
+          place(0,-66*i,1,0,() => {
+            print(white,[-193,-62,-149,-85,191,-83,196,-1,-190,0],false,6,1);
+            pen([-184,-62,186,-62],4,ink,false);
+            type(words,0,-12,50,351,{style:i ? "normal":"italic",letterSpacing:2,role:"spine"});
+          });
+        }
+      });
+    });
+  });
+}
+
+stage.start((t, st) => {
+  const shot = shots.find(item => t < item.end) || shots[shots.length-1];
+  shot.paint(st, t-shot.start, shot.reply);
+  c.save();
+  c.globalAlpha = shot.paint === questions || shot.paint === gramophone ? .055 : .46;
+  for (let y=0;y<st.H;y+=stock.height) {
+    for (let x=0;x<st.W;x+=stock.width) c.drawImage(stock,x,y);
+  }
+  c.restore();
+});
+</script>
+</body>
+</html>
