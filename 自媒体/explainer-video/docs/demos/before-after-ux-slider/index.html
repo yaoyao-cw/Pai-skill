@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The Last Click</title>
+  <script type="importmap">{"imports":{"three":"../../vendor/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import { ExplainerStage } from "../../runtime/stage.js";
+import { THREE, createPhysicalWorld, PhysicalMaterials, drawMonumentType, drawPhysicalCaption } from "../../runtime/physical-world.js";
+import { lerp, smoothstep } from "../../runtime/motion.js";
+import { RoundedBoxGeometry } from "../../vendor/jsm/geometries/RoundedBoxGeometry.js";
+
+const acts = [
+  ["The last click", "A checkout study", "Every control competes for the same glance."],
+  ["One pass", "The optical scanner", "The glass passes over the first row."],
+  ["In register", "A simpler checkout", "Each block turns and settles into place."],
+  ["A clear path", "One primary action", "Your eye can follow the cobalt line to checkout."],
+];
+const captions = acts.map(([, , text], i) => ({ start: i * 5, end: (i + 1) * 5, text }));
+const st = new ExplainerStage({
+  id: "before-after-ux-slider", title: document.title, duration: 20, fps: 30, bg: "#FBF9F5", captions,
+  chapters: acts.map(([title], i) => ({ title, start: i * 5, end: (i + 1) * 5 })),
+  events: [{ t: 0.15, sfx: "pop" }, { t: 5.15, sfx: "whoosh" }, { t: 10.15, sfx: "ping" }, { t: 15.15, sfx: "chime" }],
+});
+st.meta.narration = captions.map(cue => cue.text).join(" ");
+st.meta.bgm = "editorial_pulse";
+st.minimalHud = new URLSearchParams(location.search).get("hud") !== "1";
+Object.defineProperties(st, { width: { get: () => st.W }, height: { get: () => st.H } });
+
+const world = createPhysicalWorld("gallery-daylight", { shadowSpan: 10, fogDensity: 0.008 });
+const { scene, camera } = world;
+world.sun.position.set(-6, 12, 7);
+const hero = new THREE.Group();
+scene.add(hero);
+const limestone = PhysicalMaterials.stone("#e5ddce");
+const porcelain = PhysicalMaterials.matteCeramic("#FBF9F5");
+const brass = PhysicalMaterials.brushedMetal("#bd9457", 0.86, 0.29);
+const glass = PhysicalMaterials.glass("#dff4ff", 0.92);
+glass.thickness = 0.75;
+const rubber = PhysicalMaterials.brushedMetal("#34383e", 0.35, 0.54);
+function mesh(parent, geometry, material, x = 0, y = 0, z = 0) {
+  const object = new THREE.Mesh(geometry, material);
+  object.position.set(x, y, z);
+  object.castShadow = true;
+  object.receiveShadow = true;
+  parent.add(object);
+  return object;
+}
+
+// A honed slab with chamfered edges and two inset trestles.
+mesh(hero, new RoundedBoxGeometry(9.1, 0.38, 5.45, 2, 0.10), limestone, 0, 1.04, 0);
+for (const x of [-2.94, 2.94]) {
+  mesh(hero, new RoundedBoxGeometry(0.66, 0.87, 3.85, 2, 0.09), limestone, x, 0.435);
+}
+const surface = 1.23;
+const lens = new THREE.Group();
+hero.add(lens);
+const lensHeight = surface + 1.37;
+function sleeve(radius, length, material, z) {
+  const part = mesh(lens, new THREE.CylinderGeometry(radius, radius, length, 64), material, 0, lensHeight, z);
+  part.rotation.x = Math.PI / 2;
+  return part;
+}
+sleeve(0.32, 4.42, glass, 0);
+sleeve(0.038, 4.44, brass, 0);
+for (const side of [-1, 1]) {
+  const z = side * 2.22;
+  sleeve(0.36, 0.26, brass, z);
+  sleeve(0.24, 0.085, rubber, z + side * 0.15);
+  sleeve(0.13, 0.10, brass, z + side * 0.20);
+  mesh(lens, new RoundedBoxGeometry(0.21, 1.27, 0.18, 2, 0.06), brass, 0, surface + 0.75, z);
+  const roller = mesh(lens, new THREE.CylinderGeometry(0.18, 0.18, 0.25, 32), rubber, 0, surface + 0.18, z);
+  roller.rotation.x = Math.PI / 2;
+}
+const grey = new THREE.Color("#89939e");
+const darkGrey = new THREE.Color("#636b79");
+const cobalt = new THREE.Color("#2563EB");
+const chalk = new THREE.Color("#FBF9F5");
+const blocks = [];
+for (let row = 0; row < 3; row++) {
+  for (let col = 0; col < 7; col++) {
+    const i = row * 7 + col;
+    const x = (col - 3) * 1.03;
+    const z = (row - 1) * 1.13;
+    const material = porcelain.clone();
+    const block = mesh(hero, new RoundedBoxGeometry(0.73, 1, 0.68, 2, 0.07), material);
+    blocks.push({ block, x, z, col, row, i, initial: grey.clone().lerp(darkGrey, 0.5 + 0.48 * Math.sin(i * 6.91)),
+      final: row === 1 ? cobalt : chalk });
+  }
+}
+
+function stageSculpture(t) {
+  const scan = smoothstep(2.2, 16.4, t);
+  lens.position.x = lerp(3.98, -3.98, scan);
+  for (const { block, x, z, col, row, i, initial, final } of blocks) {
+    const sorted = smoothstep(-0.39, 0.39, x - lens.position.x);
+    const loose = 1 - sorted;
+    const angle = loose * Math.sin(i * 2.7 + 0.4) * 0.86;
+    const tilt = loose * 0.32 * Math.cos(i * 4.1);
+    const h = lerp(0.52 + 0.35 * Math.sin(i * 4.2), row === 1 ? 0.62 + col * 0.039 : 0.41, sorted);
+    block.scale.set(1 + loose * 0.22, h, 1 - loose * 0.24);
+    block.rotation.set(0, angle, tilt, "YXZ");
+    // The lowest corner remains on the slab while the block tips upright.
+    const support = (Math.cos(tilt) * h + Math.abs(Math.sin(tilt)) * 0.73 * block.scale.x) / 2;
+    block.position.set(x + loose * 0.34 * Math.cos(i * 1.94),
+      surface + support, z + loose * 0.42 * Math.sin(i * 3.74));
+    block.material.color.copy(initial).lerp(final, sorted);
+    block.material.roughness = lerp(0.91, 0.24, sorted);
+  }
+  const portrait = st.isPortrait;
+  const distance = portrait ? 34 : 13.1;
+  const angle = (portrait ? 0.67 : 0.37) - scan * 0.1;
+  camera.fov = portrait ? 37 : 34;
+  camera.position.set(distance * Math.sin(angle), 2 + distance * 0.74, distance * Math.cos(angle));
+  camera.lookAt(0, portrait ? 1.5 : 1.71, 0);
+  camera.updateProjectionMatrix();
+}
+
+
+st.start(t => {
+  stageSculpture(t);
+  world.renderToStage(st);
+  const [text, subtext, captionText] = acts[Math.min(3, Math.floor(t / 5))];
+  drawMonumentType(st, {
+    text, subtext, x: st.safe.left, y: st.safe.top, size: st.isPortrait ? 92 : 86,
+    subSize: st.isPortrait ? 34 : 30, maxWidth: st.safe.w, color: "#14161C",
+    subColor: "#343943", alpha: 1,
+  });
+  drawPhysicalCaption(st, captionText, world.preset);
+});
+</script>
+</body>
+</html>

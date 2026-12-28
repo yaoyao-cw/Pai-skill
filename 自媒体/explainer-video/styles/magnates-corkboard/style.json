@@ -1,0 +1,52 @@
+{
+  "id": "magnates-corkboard",
+  "station": "04-documentary",
+  "stationTitleEn": "Investigations, Scams & True Crime",
+  "stationTitleZh": "起底调查、塌房与真实悬案",
+  "order": 42,
+  "titleEn": "Investigative Evidence Board",
+  "titleZh": "调查档案软木板",
+  "taglineEn": "Follow a crimson thread from a shared mailbox to a midnight wire under a moving tungsten lamp.",
+  "taglineZh": "钨丝灯扫过软木证据墙，沿着绷紧的红线，从共用信箱追到午夜汇款单。",
+  "palette": [
+    "#171213",
+    "#855736",
+    "#E7AC51",
+    "#F32238",
+    "#FFF4DC"
+  ],
+  "bgm": "docu_drone",
+  "demoTitleEn": "Inside the $3.42 Billion Midnight Ledger Trail",
+  "demoTitleZh": "追查午夜账本里的 34.2 亿美元",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js PhysicalWorld with ACES and soft spot shadows",
+    "Procedural photo prints and curled paper",
+    "Instanced brass pins and animated yarn splines",
+    "Depth-based focus and volumetric dust",
+    "Dual-aspect editorial typography"
+  ],
+  "bestForEn": [
+    "Offshore ownership investigations",
+    "Forensic accounting and wire transfers",
+    "Corporate bankruptcies and leaked records"
+  ],
+  "bestForZh": [
+    "离岸公司股权关系调查",
+    "财务取证与跨境汇款追踪",
+    "企业破产与内部档案解读"
+  ],
+  "benchmarkChannel": {
+    "name": "MagnatesMedia",
+    "handle": "@MagnatesMedia",
+    "url": "https://www.youtube.com/@MagnatesMedia",
+    "subscribers": 1860000,
+    "subscribersDisplay": "1.86M",
+    "referenceVideo": "https://www.youtube.com/watch?v=I6R3_7N6H80",
+    "referenceTitle": "MagnatesMedia Investigation Documentary"
+  }
+}

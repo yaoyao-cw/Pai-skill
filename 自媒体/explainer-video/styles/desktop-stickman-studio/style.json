@@ -1,0 +1,53 @@
+{
+  "id": "desktop-stickman-studio",
+  "station": "07-courses-books",
+  "stationTitleEn": "Mindset, Psychology & Books",
+  "stationTitleZh": "认知心理、自律觉醒与拆书",
+  "order": 120,
+  "titleEn": "Desktop Stickman Animation",
+  "titleZh": "桌面交互火柴人动画",
+  "taglineEn": "A stick figure steals the marquee tool and turns the tables on a very pushy cursor.",
+  "taglineZh": "火柴人从工具栏拽下选框，反手框住了追着它跑的光标。",
+  "palette": [
+    "#191732",
+    "#FF5724",
+    "#FFBD54",
+    "#10E6DC",
+    "#346CFA",
+    "#F8F5FF"
+  ],
+  "bgm": "editorial_pulse",
+  "demoTitleEn": "Cursor Rebellion: Animation vs Code",
+  "demoTitleZh": "光标起义：动画大战代码",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Canvas 2D vector animation",
+    "Two-bone inverse kinematics",
+    "Three.js perspective debris",
+    "Seeded ballistic sparks",
+    "ExplainerStage camera"
+  ],
+  "bestForEn": [
+    "Wordless physical comedy",
+    "Creative software demos",
+    "Coding stories"
+  ],
+  "bestForZh": [
+    "无对白动作喜剧",
+    "创意软件演示",
+    "编程故事短片"
+  ],
+  "benchmarkChannel": {
+    "name": "Alan Becker",
+    "handle": "@alanbecker",
+    "url": "https://www.youtube.com/@alanbecker",
+    "subscribers": 30000000,
+    "subscribersDisplay": "30M",
+    "referenceVideo": "https://www.youtube.com/@alanbecker",
+    "referenceTitle": "Animator vs. Animation"
+  }
+}

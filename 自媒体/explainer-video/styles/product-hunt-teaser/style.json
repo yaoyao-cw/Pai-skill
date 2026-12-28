@@ -1,0 +1,42 @@
+{
+  "id": "product-hunt-teaser",
+  "station": "01-product-launch",
+  "stationTitleEn": "Product & App Showcases",
+  "stationTitleZh": "产品揭幕与独立开发",
+  "order": 7,
+  "titleEn": "Launch Day Reel",
+  "titleZh": "产品首发路演短片",
+  "taglineEn": "Before-and-after workflow contrast, 3D product card flip, maker quotes, and launch-day milestone lockup.",
+  "taglineZh": "从繁琐旧流程对比切入三维产品翻转亮相、真实口碑墙与首发勋章定格。",
+  "palette": [
+    "#F2EFE9",
+    "#DDD7CC",
+    "#EA580C",
+    "#D4AF37",
+    "#18181B"
+  ],
+  "bgm": "editorial_pulse",
+  "bestForEn": [
+    "Product Hunt launch day #1 gallery trailers",
+    "Open-source & indie SaaS problem-to-solution reels",
+    "High-converting landing page hero videos"
+  ],
+  "bestForZh": [
+    "Product Hunt 冲榜首日主宣传片",
+    "开源项目与独立开发痛点反差预告片",
+    "高转化率官网首屏产品路演视频"
+  ],
+  "demoTitleEn": "Stop Paying the Tool Tax — #1 Product of the Day",
+  "demoTitleZh": "终结高昂工具税：冲击 Product Hunt 日榜第一",
+  "duration": 20,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Hinged split-flap digits",
+    "Brushed terracotta and brass",
+    "Ballistic upvote tokens",
+    "Three.js trophy lift"
+  ]
+}

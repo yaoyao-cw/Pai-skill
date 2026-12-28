@@ -1,0 +1,53 @@
+{
+  "id": "ops-room-track",
+  "station": "05-finance-maps",
+  "stationTitleEn": "Business, Money & Global Maps",
+  "stationTitleZh": "商业拆解、财富逻辑与全球地图",
+  "order": 65,
+  "titleEn": "Tactical Radar & Naval Unit Tracks",
+  "titleZh": "战术海空单位航迹推演",
+  "taglineEn": "Follow a fleet and an air wing past a moonlit coastline, one GMT fix at a time.",
+  "taglineZh": "月色下的海岸浮雕上，舰队与机群沿曲线交错，每个航迹点都与格林尼治时钟同步。",
+  "palette": [
+    "#071C29",
+    "#226065",
+    "#81905A",
+    "#64DBFF",
+    "#FF6552",
+    "#FFCF78",
+    "#FFF9E9"
+  ],
+  "bgm": "docu_drone",
+  "demoTitleEn": "Operation Watchtower: Real-Time Task Force Plot",
+  "demoTitleZh": "瞭望塔行动：特遣舰队实时航迹图",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Procedural coastal hillshade and bathymetric contours",
+    "Three.js arc-length Catmull–Rom tracks",
+    "Canvas vector formations and foaming wakes",
+    "Time-synced GMT dial and range rings"
+  ],
+  "bestForEn": [
+    "Animated maritime history",
+    "Fleet and air movement timelines",
+    "Island geography and expedition routes"
+  ],
+  "bestForZh": [
+    "海上历史事件地图动画",
+    "舰队与机群的同步航迹复盘",
+    "群岛地理与远征路线解说"
+  ],
+  "benchmarkChannel": {
+    "name": "The Operations Room",
+    "handle": "@TheOperationsRoom",
+    "url": "https://www.youtube.com/@TheOperationsRoom",
+    "subscribers": 1450000,
+    "subscribersDisplay": "1.45M",
+    "referenceVideo": "https://www.youtube.com/watch?v=79F_Mu4-oQk",
+    "referenceTitle": "Battle of the Philippine Sea - The Largest Carrier Battle Ever (1/2) - Animated"
+  }
+}

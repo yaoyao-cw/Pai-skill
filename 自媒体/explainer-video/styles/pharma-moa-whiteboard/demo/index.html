@@ -1,0 +1,723 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>119 · How does famotidine work?</title>
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import { Vector3, Euler } from "three";
+import { ExplainerStage } from "/core/runtime/stage.js";
+import { TAU, clamp, lerp, smoothstep, Easing } from "/core/runtime/motion.js";
+
+const stage = new ExplainerStage({
+  id: "pharma-moa-whiteboard", title: "How does famotidine work?",
+  duration: 24, fps: 30, bg: "#FFFFFF",
+  chapters: [
+    { start: 0, end: 4, title: "Famotidine" },
+    { start: 4, end: 10, title: "Histamine" },
+    { start: 10, end: 18, title: "H₂ blockade" },
+    { start: 18, end: 24, title: "Acid output" },
+  ],
+  events: [
+    { t: .45, sfx: "marker", gain: .26 }, { t: 2.37, sfx: "marker", gain: .32 },
+    { t: 4, sfx: "whoosh", gain: .16 }, { t: 5.1, sfx: "pop", gain: .27 },
+    { t: 5.7, sfx: "marker", gain: .3 }, { t: 7.4, sfx: "click", gain: .34 },
+    { t: 10, sfx: "whoosh", gain: .19 }, { t: 11.3, sfx: "marker", gain: .26 },
+    { t: 13.4, sfx: "pop", gain: .25 }, { t: 14.7, sfx: "click", gain: .38 },
+    { t: 15.2, sfx: "marker", gain: .31 }, { t: 18, sfx: "whoosh", gain: .15 },
+    { t: 19, sfx: "marker", gain: .26 }, { t: 20.18, sfx: "marker", gain: .28 }, { t: 22, sfx: "chime", gain: .23 },
+  ],
+});
+stage.meta.bgm = "editorial_pulse";
+stage.meta.narration = [
+  "How does famotidine reduce stomach acid?",
+  "ECL cells release histamine. It binds to H2 receptors on parietal cells.",
+  "That signal raises cyclic AMP and stimulates acid secretion.",
+  "Famotidine competes with histamine for the same receptor.",
+  "With fewer histamine signals, parietal cells secrete less acid."
+].join(" ");
+
+const c = stage.ctx;
+const ink = "#131315", white = "#FFFFFF", blue = "#0876B5", red = "#C82B39";
+const green = "#247E55", purple = "#8346B5", amber = "#A44C03";
+const round = '"Arial Rounded MT Bold", "Arial Black", Arial, sans-serif';
+const pen = '"Chalkboard SE", "Comic Sans MS", "Trebuchet MS", sans-serif';
+const { sin, cos, PI } = Math;
+const ramp = (t,start,d) => smoothstep(start,start+d,t);
+
+function at(x,y,k,fn,angle=0,alpha=1) {
+  if (alpha <= 0 || k <= 0) return;
+  c.save();
+  c.translate(x,y);
+  c.rotate(angle);
+  c.scale(k,k);
+  c.globalAlpha *= clamp(alpha);
+  fn();
+  c.restore();
+}
+
+function label(text,x,y,size,maxWidth,color=ink,family=pen,stroke=0,role="label") {
+  stage.drawText(text,x,y,{ size, maxWidth, family, weight:700, color, role,
+    strokeColor:color, strokeWidth:stroke, align:"center", baseline:"middle" });
+}
+
+function blend(x,y,u,v,...colors) {
+  const g = c.createLinearGradient(x,y,u,v);
+  colors.forEach((col,i)=>g.addColorStop(i/(colors.length-1),col));
+  return g;
+}
+
+function paint(p,fill,edge,w=4) {
+  if (fill) { c.fillStyle=fill; c.fill(p); }
+  if (edge) { c.strokeStyle=edge; c.lineWidth=w; c.stroke(p); }
+}
+const shape = (d,...args) => paint(new Path2D(d),...args);
+const line = (d,col=ink,w=5) => shape(d,null,col,w);
+function oval(x,y,rx,ry,fill,edge,w,rot=0) {
+  const p=new Path2D();
+  p.ellipse(x,y,rx,ry,rot,0,TAU);
+  paint(p,fill,edge,w);
+}
+
+// A stroke and its marker nib use the very same curve, even on reverse seeks.
+function curve(x,y,a,b,h,k,u,v) {
+  return s=>{
+    const r=1-s;
+    return [r**3*x+3*r*r*s*a+3*r*s*s*h+s**3*u, r**3*y+3*r*r*s*b+3*r*s*s*k+s**3*v];
+  };
+}
+const ring = (x,y,w,h) => s=>{
+  const a=TAU*(s*1.045-.19);
+  return [x+w*cos(a)+3*sin(3*a), y+h*sin(a)-5*cos(a)+4*s];
+};
+function trace(fn,p,col=ink,w=5,arrow=false) {
+  if(p<=0) return;
+  const path=new Path2D();
+  path.moveTo(...fn(0));
+  const n=Math.ceil(100*p);
+  for(let i=1;i<=n;i++) path.lineTo(...fn(i*p/n));
+  paint(path,null,col,w);
+  if(arrow && p>.92) {
+    const [x,y]=fn(p),[a,b]=fn(p-.02);
+    at(x,y,clamp((p-.92)/.08),()=>line("M-24 -13 Q-14 -4 0 0 L-23 14",col,w),Math.atan2(y-b,x-a));
+  }
+}
+
+// Pan across the drawing, leaving the chapter heading pinned to the board.
+function frame(st,zoom,dx,dy,draw) {
+  st.useCamera({zoom,x:-dx/zoom,y:-dy/zoom},draw);
+}
+
+// Move the opaque hand off the page between strokes. Project the tip only
+// after all camera and portrait transforms, including during entry/exit.
+let writing;
+function write(fn,t,start,d,col=ink,w=5,arrow=false,size=1,angle=0,below=false) {
+  const p=ramp(t,start,d);
+  trace(fn,p,col,w,arrow);
+  if(t<start-.28 || t>start+d+.32) return;
+  const [x,y]=fn(p);
+  const tip=c.getTransform().transformPoint(new DOMPoint(x,y));
+  const lift=1-ramp(t,start-.28,.28)+ramp(t,start+d,.32);
+  const offX=below ? tip.x+125 : stage.W+36;
+  const offY=below ? stage.H+130 : tip.y+28;
+  writing=()=>at(lerp(tip.x,offX,lift),lerp(tip.y,offY,lift),size*(stage.isPortrait?.84:1),
+    markerHand,angle+.032*sin(10*t)+.08*lift);
+}
+
+// Right hand, index finger curled over the barrel, thumb on the near side.
+function markerHand() {
+  const skin=blend(128,-85,231,172,"#FFE7CF","#F7C39F","#E1966F","#BD6846","#EDAA81","#FFCFAC");
+  const crease="#A65639";
+  c.shadowOffsetY=11; c.shadowOffsetX=3; c.shadowBlur=17; c.shadowColor="#46250F35";
+  shape("M191 198 Q277 164 319 103 L402 157 L313 289Z",blend(249,148,331,239,"#6C81A5","#D9E8FE","#FFFFFF","#B5CBE5"),"#8896AD",2);
+  c.shadowColor="transparent";
+  for(let i=0;i<7;i++) line(`M${213+9*i} ${211+8*i} q88 -18 128 -87`,"#567DA52E",1.6);
+  line("M209 214 Q299 184 334 118 M224 228 Q307 203 352 124","#FFFFFFBC",3);
+  shape("M258 267 Q348 242 378 137 Q480 188 561 288 L1520 1210 L820 1370 L329 450 Q322 344 258 267Z",
+    blend(329,397,507,179,"#08080B","#1E1D24","#121119","#2D2C34","#101017"));
+  line("M267 273 Q350 244 385 145 M348 319 Q378 297 402 222","#4D4A54",2.5);
+  line("M311 280 Q395 364 438 530","#09090D",8);
+  line("M318 281 Q403 365 441 509","#39363B",2);
+  for(let i=0;i<3;i++) at(332+21*i,302+29*i,1,()=>{
+    oval(2,4,14,11,"#060508");
+    oval(0,0,13,10,blend(0,-9,0,9,"#66636B","#24232A","#131018"),"#060609",2);
+    oval(-4,0,2,2,"#050405");oval(4,0,2,2,"#050405");
+  },-.72);
+  c.shadowColor="#46250F35";
+  shape("M208 214 C170 195 129 181 115 142 Q67 123 77 86 Q56 66 68 42 Q36 37 45 4 L101 -54 Q140 -93 182 -69 Q228 -44 260 -1 Q282 21 292 70 L327 115 Q302 189 208 214Z",skin,crease,2.3);
+  c.shadowColor="transparent";
+  shape("M49 11 Q44 33 71 44 Q56 69 80 86 Q69 122 146 152 L177 32Z",blend(58,69,143,44,"#D77D53","#712817","#B35534"));
+  shape("M68 43 Q105 54 143 30 Q130 82 87 90 Q55 76 68 43",blend(68,54,127,48,"#EBA37D","#AE4C2C","#70281B"));
+  line("M80 85 Q98 97 112 81 M70 43 Q90 53 105 42","#923E28",3);
+  line("M68 52 Q65 68 76 74 M80 95 Q78 110 95 122 M51 19 Q51 28 62 34","#FFD4A6",3);
+  // Felt nib, tapered shoulder and lacquered cap.
+  at(0,0,1,()=>{
+    shape("M0 0 L12 -7 L31 -8 L31 8 L11 6Z","#151315");
+    shape("M15 -8 L43 -18 H340 Q366 -18 368 0 Q366 19 340 19 H43 L15 9Z",
+      blend(0,-18,0,19,"#171417","#55565B","#0D0B0C","#272327","#050507"),"#130F10",2);
+    shape("M41 -17 H282 V18 H41Z",blend(0,-17,0,18,"#B9B8B9","#FFFFFF","#FDFEFE","#C5C6C8","#797B83"));
+    for(const i of [44,51,253,264,274]) line("M"+i+" -16 v33",ink,4);
+    line("M289 -10 L351 -10","#B3B2B5",2);
+    line("M19 -5 L37 -12 M59 -13 H245","#FFFFFFB3",2);
+    for(let i=0;i<5;i++) line(`M${288+i*3} -14 v28`,"#05040A99",1.5);
+    line("M282 -16 V17","#030303",5);
+  },-.19);
+  shape("M237 -21 C208 -43 183 -80 149 -87 C111 -95 86 -73 62 -49 L38 -24 Q30 -9 48 -5 Q80 1 105 -28 Q127 -44 142 -34 L172 -5Z",
+    skin);
+  shape("M40 -20 Q109 -64 157 -36 Q126 -49 94 -18 Q53 7 40 -20",blend(90,-41,96,-4,"#D8875F00","#D67A477F"));
+  line("M37 -21 C66 -58 104 -101 149 -87 Q180 -84 221 -37 M38 -20 Q37 10 88 -14 L116 -35",crease,2.6);
+  line("M50 -31 Q103 -91 147 -80 M216 -37 Q270 4 285 63","#FFF1D7B8",5);
+  line("M86 -57 Q96 -56 102 -47 M94 -61 Q103 -56 105 -50 M173 -64 l11 8","#97513366",1.6);
+  shape("M89 0 C77 -25 109 -43 135 -26 Q151 -15 162 5 C176 26 219 32 230 73 L237 136 Q165 188 123 114 Q112 96 110 63Z",
+    blend(95,0,195,127,"#F7B697","#FCD0B0","#EAA67D","#B65B3910"));
+  line("M119 98 Q112 82 109 56 L88 1 C79 -30 113 -41 137 -24 Q151 -13 162 5 Q175 22 199 32",crease,2.4);
+  shape("M94 -8 Q106 -25 123 -17 Q134 -13 137 6 Q127 21 104 17Z","#F5B8A4","#C37D63",1.6);
+  line("M99 -7 Q112 -21 122 -13","#FFE8D0",3);
+  line("M121 51 Q135 56 149 43 M128 59 Q140 59 147 52 M198 144 Q214 151 231 145 M178 -47 l13 3","#B95D3DB0",2);
+  line("M204 199 Q275 177 316 111","#FFEDD6",5);
+  oval(270,204,11,8,"#BDCCDF","#657288",2,-.6);
+  oval(269,202,8,5,"#EEF4FF",null,0,-.6);
+  line("M267 204 L272 201","#71839C",2);
+}
+
+// A tiny chocolate-eating mnemonic in the open space left of the oesophagus.
+function brain(t) {
+  const coral="#BC493D", peach="#FF9774";
+  oval(0,122,105,10,"#13131522");
+  for(const side of [-1,1]) at(40*side,73,1,()=>{
+    line("M0 -15 L0 31",coral,10);
+    line("M0 -15 L0 31",peach,6);
+    shape("M-16 47 Q-20 17 6 21 Q33 23 33 47Z",blend(0,20,0,47,"#ECF47A","#85B524"),"#689125",3);
+    line("M-13 43 L29 43",white,3);
+  });
+  at(0,3*sin(t*3),1,()=>{
+    shape("M-1 -87 C-26 -106 -54 -90 -60 -78 Q-89 -80 -94 -51 Q-115 -45 -110 -20 Q-134 8 -108 28 Q-111 52 -84 59 Q-72 87 -40 75 Q-20 93 1 75 Q23 92 42 73 Q76 78 85 57 C107 52 111 34 104 23 Q124 1 107 -16 Q116 -47 92 -51 Q88 -80 63 -75 Q50 -99 22 -87 Q11 -95 -1 -87Z",
+      blend(0,-92,0,83,"#FFC29F","#FF916D","#F76E57"),coral,4);
+    const folds="M3 -83 Q-13 -66 2 -46 M-63 -77 Q-42 -81 -37 -65 M-86 -45 Q-65 -54 -56 -34 Q-41 -18 -32 -32 M-96 -23 Q-71 -23 -79 -2 Q-82 11 -65 14 M-101 26 Q-90 7 -74 30 Q-66 41 -52 31 M-80 57 Q-58 49 -43 66 M-26 -57 Q-9 -42 -22 -27 M26 -79 Q41 -57 18 -57 M55 -69 Q57 -47 80 -49 M85 43 Q97 42 96 33 M-48 8 Q-60 -1 -56 -13";
+    line(folds,"#D95646",7);
+    at(-1,-4,1,()=>line(folds,"#FFCC9C",3));
+    line("M-85 -57 Q-78 -74 -61 -72 M-50 -78 Q-29 -96 -10 -83 M66 -70 Q84 -73 88 -52","#FFE2B6",4);
+    for(const x of [-8,60]) {
+      line("M"+(x-17)+" -30 q16 -14 34 -5","#662729",6);
+      at(x,-1,1,()=>{
+        c.scale(1,1-.88*Math.pow(Math.max(0,cos(2.8*t+1)),90));
+        oval(0,0,25,27,white,"#9D3B3E",3);
+        oval(5,3,17,19,"#6C87D8","#513369",2);
+        oval(7,4,12,14,"#282039");
+        oval(1,-3,5,6,white);
+        oval(12,9,2.5,2.5,white);
+      });
+    }
+    shape("M-17 37 Q23 47 63 30 Q54 63 29 66 Q1 68 -17 37Z","#75242E","#942D30",3);
+    shape("M-11 39 Q24 46 57 33 L49 44 Q18 53 -3 46Z",white);
+    const bite=Math.pow(.5+.5*cos(t*3.1),5);
+    at(52-8*bite,46-9*bite,1,()=>{
+      shape("M0 0 L66 0 L97 70 L27 70Z","#652B18","#552416",4);
+      for(let i=0;i<3;i++) for(let j=0;j<3;j++) at(i*21+j*9+2,22*j,1,()=>{
+        shape("M0 0 H18 L25 17 H7Z",blend(0,0,0,17,"#D98B58","#883F20"),"#4D211C",2);
+        line("M4 3 h11","#FFC08C",2);
+      });
+    },-.29+.09*bite);
+    const arm=`M-69 57 Q-58 103 ${46-8*bite} ${72-9*bite}`;
+    line(arm,coral,13);
+    line(arm,peach,8);
+    oval(47-8*bite,69-9*bite,14,10,"#FFAE84",coral,3);
+  });
+}
+
+// Anatomical contour and inner wall stay fixed as the secretion level falls.
+const wall="M323 0 C322 130 361 224 437 263 Q470 280 495 204 C549 33 804 81 804 309 C811 583 645 748 422 740 C298 737 249 653 209 585 Q172 527 146 592 Q132 628 158 705 L60 705 C7 526 104 419 209 467 C286 504 354 519 408 457 C445 414 466 323 411 302 C323 264 247 148 244 0Z";
+const lumen="M302 0 Q302 214 436 279 Q489 299 516 216 C568 69 783 102 780 315 C782 564 633 717 423 715 C316 716 273 645 227 571 Q175 489 131 570 Q105 615 136 705 L84 705 C44 533 122 461 203 490 Q353 574 427 468 Q510 351 425 287 Q273 206 265 0Z";
+const surface=(t,level,s)=>lerp(635,446,level)+9*sin(14*s+2*t)+5*sin(22*s-t);
+function stomach(t,level) {
+  const edge="#A95258";
+  shape(wall,blend(0,0,400,700,"#FFDACC","#F3B4A7","#D06D70"),edge,9);
+  shape(lumen,blend(350,80,550,712,"#FFECDD","#F8D5C6","#EFA49B"),"#CA726F",4);
+  c.save();
+  c.clip(new Path2D(lumen));
+  // Soft inside bevel on the cut edge, strongest under the upper wall.
+  at(0,6,1,()=>line(lumen,"#B64D4529",29));
+  at(0,3,1,()=>line(lumen,"#BD514825",12));
+  const folds=[
+    "M278 -10 Q287 208 426 283 M460 287 C565 275 524 128 657 148 Q736 161 739 245",
+    "M484 331 Q562 332 586 212 Q612 165 659 196 Q704 224 692 271",
+    "M477 402 C509 375 597 384 617 252",
+    "M422 503 C494 432 623 464 659 312",
+    "M300 550 Q365 580 468 526 C552 478 701 478 735 325",
+    "M99 697 Q68 511 167 513 Q222 512 279 556",
+    "M297 604 Q539 696 702 469 M355 654 Q470 714 595 618",
+  ];
+  for(const d of folds) {
+    line(d,"#DF867664",15);
+    at(0,-6,1,()=>line(d,"#FFEBDB",7));
+  }
+  line("M319 159 Q332 189 350 202 M625 176 Q674 174 705 211 M655 438 Q693 415 706 393 M369 558 Q411 548 437 532","#FFF5E790",4);
+  const y=lerp(635,446,level);
+  const wave=s=>[s*850,surface(t,level,s)];
+  const far=s=>[s*850,y-11+6*sin(14*s-1.7*t)+3*sin(23*s+t)];
+  const water=new Path2D();
+  water.moveTo(0,850);
+  for(let i=0;i<=100;i++) water.lineTo(...wave(i/100));
+  water.lineTo(850,850);
+  trace(far,1,"#F7B537B0",12);
+  trace(far,1,"#FFE986",6);
+  paint(water,blend(0,y,0,727,"#FFDF72","#FFAE2C","#F67915"));
+  trace(wave,1,"#CE6316",5);
+  at(0,5,1,()=>trace(wave,1,"#FFF1AD",5));
+  for(const start of [.16,.42,.60,.75]) {
+    const drift=.023*sin(2*t+11*start);
+    at(0,6,1,()=>trace(s=>wave(start+drift+s*.056),1,"#FFFDEA",4));
+  }
+  c.clip(water);
+  line(lumen,"#DC5A1A38",29);
+  for(let i=0;i<21;i++) {
+    const s=(i*.613+t*.24)%1;
+    const r=(5+(i*13)%12)*sin(PI*s)**.45;
+    const x=333+(i*71)%385+sin(t*3+i)*6, v=715-(736-y)*s;
+    const clearLabel=t>=4 && t<10 && x<620;
+    c.save();
+    if(clearLabel) c.globalAlpha*=ramp(Math.abs(v-598),39,19);
+    oval(x,v,r,r,"#FFEBA84D","#FFF3BB",2.5);
+    oval(x-r*.3,v-r*.36,r*.21,r*.21,white);
+    c.restore();
+  }
+  c.restore();
+  line("M263 3 H302 M83 704 H136","#FFEACF",7);
+  line("M253 12 C254 136 319 246 405 286 M54 622 Q58 464 177 468 M483 247 C532 122 586 94 685 121","#FFE7D1B0",6);
+  line("M539 182 C609 67 770 130 784 256","#FFF0DF",7);
+  line("M751 500 Q659 701 449 725","#B95B5666",6);
+}
+
+function opening(t,st) {
+  const p=st.isPortrait, {safe}=st;
+  const push=ramp(t,0,3.82);
+  at(p?114-15*push:934-16*push,p?851-26*push:95-19*push,(p?.976:1.002)+.046*push,()=>{
+    stomach(t,.90+.06*sin(2*t));
+    at(138,228,.97,()=>brain(t));
+    label("Stomach acid",410,817,57,405,red);
+    write(curve(666,795,752,726,671,577,493,553),t,.45,1.9,ink,6,true,1.12,.06);
+    trace(ring(412,818,230,57),ramp(t,2.37,1.06),ink,5);
+  });
+  at(0,0,1,()=>{
+    shape(p?"M-8 -8 H1088 V662 L937 676 V772 H148 V738 L-8 754Z":
+      "M-8 -8 H946 L744 850 H931 V980 H713 L682 1090 H-8Z","#39B7F6",ink,8);
+    function word(text,x,y,size,width,color,w,delay) {
+      const k=1+.045*sin(PI*clamp((t-delay)/.35));
+      at(x,y,k,()=>label(text,0,0,size,width,color,round,w,"title"));
+    }
+    if(p) {
+      word("HOW DOES",540,safe.top+56,96,808,white,4,0);
+      word("Famotidine",540,327,155,887,ink,6,.15);
+      word("(H2 blocker)",540,445,78,670,ink,3,.29);
+      word("WORK?",540,588,149,765,white,6,.45);
+      word("+ Pharmacology",540,715,66,720,ink,2,.65);
+    } else {
+      word("HOW DOES",486,safe.top+102,126,714,white,5,0);
+      word("Famotidine",466,346,154,684,ink,5,.15);
+      word("(H2 blocker)",461,497,93,615,ink,3,.29);
+      word("WORK?",427,691,165,598,white,6,.45);
+      word("+ Pharmacology",515,915,80,760,ink,3,.65);
+    }
+  });
+}
+
+function heading(st,n,left,right,t) {
+  const p=st.isPortrait, s=st.safe, y=s.y+(p?89:57);
+  const col=[null,amber,blue,red][n];
+  c.font="700 78px "+round;
+  const a=c.measureText(left).width,b=c.measureText(right).width;
+  const k=Math.min(1,(s.w-216)/(a+b+24));
+  const x=p?s.left+62:(st.W-(a+b+24)*k-48)/2;
+  label(String(n),x,y,75,72,col,pen,1,"step");
+  trace(ring(x,y,49,50),.18+.82*ramp(t,0,.42),ink,5);
+  if(p) {
+    label(left,602,y-44,77,742,col,round,1,"title");
+    label(right,602,y+43,74,752,ink,round,1,"title");
+  } else {
+    const start=x+89;
+    label(left,start+a*k/2,y,78*k,a*k,col,round,1,"title");
+    label(right,start+(a+24+b/2)*k,y,78*k,b*k,ink,round,1,"title");
+    trace(curve(start+1,y+46,start+a*.32*k,y+39,start+a*.76*k,y+38,start+a*k,y+43),
+      ramp(t,.19,.45),col,5);
+  }
+}
+
+function bead(x,y,r,light,mid,dark) {
+  const g=c.createRadialGradient(x-r*.33,y-r*.44,r*.04,x,y,r);
+  g.addColorStop(0,light);g.addColorStop(.5,mid);g.addColorStop(.94,dark);g.addColorStop(1,mid);
+  oval(x,y,r,r,g,dark,Math.max(1,r*.075));
+  oval(x-.34*r,y-.45*r,.23*r,.135*r,"#FFFFFFBD",null,0,-.5);
+  if(r>12) {
+    const rim=new Path2D();
+    rim.arc(x,y,r*.84,.22,1.22);
+    paint(rim,null,"#FFFFFF60",r*.065);
+  }
+}
+const histamine=(x,y,r)=>bead(x,y,r,"#FFFFD7","#FFCA25","#D57106");
+
+// Heavy atoms of histamine. Rotate in object space, project orthographically,
+// then depth-sort the atoms for a small moving ball-and-stick illustration.
+const atoms=[
+  [-88,-34,0],[-142,-8,0],[-130,51,0],[-70,60,0],[-44,5,0],
+  [-77,-94,0],[-15,-112,18],[24,-72,-8],
+];
+function model(t) {
+  const rot=new Euler(.24*cos(t*1.7),.51*sin(t*1.25),.84+.085*sin(t*1.3));
+  const points=atoms.map(([x,y,z],i)=>{
+    const v=new Vector3(x+58,y+24,z).applyEuler(rot);
+    return {x:v.x,y:v.y,z:v.z,i};
+  });
+  for(const [a,b] of [[0,1],[1,2],[2,3],[3,4],[4,0],[0,5],[5,6],[6,7]]) {
+    const p=points[a],q=points[b];
+    const len=Math.hypot(q.x-p.x,q.y-p.y);
+    const double=(a===1 || a===3);
+    at(p.x,p.y,1,()=>{
+      for(const y of (double?[-6,6]:[0])) {
+        const d=`M0 ${y} h${len}`;
+        line(d,"#343640",double?8:11);
+        line(d,blend(0,y-4,0,y+4,"#6A6B73","#FCFAF7","#73747C","#383A48"),double?5:8);
+      }
+    },Math.atan2(q.y-p.y,q.x-p.x));
+  }
+  for(const {x,y,z,i} of points.sort((a,b)=>a.z-b.z)) {
+    const nitrogen=[1,3,7].includes(i);
+    bead(x,y,17+z*.055,...(nitrogen?["#CFEEFF","#4E88E5","#193B8C"]:["#F8F8F8","#666C74","#252526"]));
+  }
+}
+
+function receptor() {
+  shape("M-53 -16 L-32 -16 Q-30 -55 12 -59 L43 -59 Q60 -56 55 -39 Q54 -28 37 -27 L13 -26 C-20 -26 -20 26 13 26 L38 27 Q61 28 56 46 Q53 59 38 59 H12 Q-30 56 -32 16 H-53Z",
+    blend(-33,-50,23,51,"#DBADF9","#A565D1",purple,"#55207F"),"#4C206E",4);
+  line("M45 -30 H15 C-27 -30 -26 34 15 31 H44","#4F1D79AD",4);
+  line("M-23 -26 Q-12 -48 30 -47 M-14 36 Q3 49 33 47","#E3C3FF",4.5);
+  line("M-49 -11 H-29 M35 -47 h5","#F0D7FF",3);
+}
+
+function blocker() {
+  shape("M0 -24 H29 V-42 Q29 -49 37 -49 H71 Q79 -49 79 -40 V40 Q79 49 71 49 H37 Q29 49 29 42 V24 H0 Q-16 24 -16 0 Q-16 -24 0 -24Z",
+    blend(10,-42,36,44,"#64DBFF","#178CD8","#0054A0"),"#054E8C",4);
+  line("M-5 -14 Q-3 -15 6 -15 H38 V-35 Q38 -39 42 -39 H64","#BDEFFF",5);
+  line("M73 10 V38 Q73 43 68 43 H39 M21 18 H2","#31B3ED",3);
+}
+
+function cell(t,ecl) {
+  const contour=ecl?
+    "M-143 33 C-156 -42 -97 -97 -44 -89 Q-8 -87 26 -105 Q96 -123 132 -53 C168 15 117 97 47 101 Q-116 122 -143 33Z":
+    "M-168 -46 C-131 -132 -64 -133 8 -126 C91 -143 165 -84 170 1 Q173 86 94 116 C40 142 -90 134 -143 80 Q-186 32 -168 -46Z";
+  const edge=ecl?"#447CA0":"#538E6C";
+  shape(contour,ecl?blend(-90,-80,0,122,"#DCF3FF","#A6D6EE","#78ADC9"):
+    blend(-75,-125,45,145,"#E3F7D8","#B4DCA6","#78B88A"),edge,6);
+  at(-1,-3,.936,()=>line(contour,"#FFFFFFCA",4));
+  at(ecl?-9:-14,ecl?39:49,1,()=>{
+    oval(0,0,45,30,ecl?blend(-15,-24,18,35,"#70AECD","#316D9C"):
+      blend(-15,-24,18,35,"#94C69C","#518863"),edge,3,-.17);
+    oval(-12,-1,13,10,ecl?"#367098":"#4C845F");
+    line("M-34 -10 Q-22 -25 5 -25","#EAFFF396",3);
+  });
+  for(let i=0;i<10;i++) {
+    const a=i*TAU/10;
+    if(!ecl && i===0) continue;
+    const x=(ecl?113:141)*cos(a),y=(ecl?81:98)*sin(a);
+    if(ecl) histamine(x,y+2*sin(i+3*t),7+i%4);
+    else at(x,y,.87,()=>{
+      oval(0,0,20,9,"#FFE4A1","#A98343",2.5);
+      line("M-14 1 L-8 -5 L-2 5 L5 -4 L11 2","#AF7137",2.6);
+    },a+PI/2);
+  }
+  label(ecl?"ECL cell":"Parietal cell",ecl?0:-14,-20,ecl?44:42,ecl?174:225,ink);
+}
+
+// A wall sample connects the organ drawing to the two magnified cells.
+function overview(t,st,treated) {
+  const p=st.isPortrait, local=t-(treated?18:4);
+  heading(st,treated?3:1,treated?"Famotidine":"Histamine",
+    treated?"reduces acid release":"stimulates acid release",local);
+  // Push from the sample to H2, then retrace to the same organ in the recap.
+  const travel=ramp(local,treated?1.3:.4,treated?3.2:4.8);
+  const settle=ramp(local,4.55,1.45);
+  const focus=treated?1-travel:travel;
+  const zoom=treated?1.015-.032*sin(PI*travel)-.015*settle:.954+.061*travel;
+  frame(st,zoom,(p?10:21)*(1-2*focus),p?19-34*focus:7-4*focus,
+    ()=>pathway(t,st,treated,local));
+}
+
+function pathway(t,st,treated,local) {
+  const p=st.isPortrait;
+  const fall=treated?ramp(local,1,3.08):0;
+  const level=treated?1-fall*.84:.6+.4*ramp(local,3.2,2.5);
+  const ox=p?179:st.safe.left+8, oy=p?364:224, scale=p?.792:.985;
+  const dx=p?99:970, dy=p?1002:225, dk=p?1.015:1.02;
+  const mx=p?653:752, my=p?644:351;
+  const sampleX=ox+mx*scale, sampleY=oy+my*scale;
+  // Connect the two rims to the actual cell positions, below the cutaway.
+  c.save();
+  c.setLineDash([11,13]);
+  const guides=p?[[sampleX-26,sampleY+48,155,92],[sampleX+52,sampleY+14,774,-22]]:
+    [[sampleX+43,sampleY-48,151,62],[sampleX+43,sampleY+46,113,646]];
+  for(const [x,y,u,v] of guides) {
+    trace(curve(x,y,x,y,dx+dk*u,dy+dk*v,dx+dk*u,dy+dk*v),treated?1:ramp(local,0,.49),"#656565",3);
+  }
+  c.restore();
+  at(ox,oy,scale,()=>{
+    stomach(t,level);
+    at(139,218,.97,()=>brain(t));
+    oval(mx,my,77,77,"#FFFFFFED",ink,4);
+    at(mx,my,.305,()=>{
+      oval(0,-78,135,79,"#A4D898","#468761",12,-.16);
+      oval(-28,90,123,75,"#8BC7E9","#336D91",12,-.14);
+      oval(-43,-72,39,28,"#548760");
+      at(128,-85,1.03,receptor);
+      if(treated) at(134,-85,1,blocker);
+      else if(local>3.29) histamine(139,-85,24*ramp(local,3.29,.26));
+      for(let i=0;i<4;i++) histamine(i*40-87,92+12*sin(t+i),15);
+    },p?.67:0);
+    if(treated) {
+      const lift=Easing.easeOutBack(clamp((local-.54)/.47));
+      at(177,396,1,()=>{
+        at(0,0,lift,()=>label("Less acid",0,0,54,260,red,round,1.3));
+        trace(ring(0,0,155,44),ramp(local,.90,1.17),red,6);
+        const tipY=surface(t,level,455/850)-413;
+        write(curve(158,5,252,30,269,tipY-69,278,tipY),local,2.18,1.75,red,8,true,
+          p?.98:1.03,p?-.62:.27,!p);
+      });
+    } else {
+      label("Gastric acid",p?408:458,598,51,p?264:302,"#562706");
+    }
+  });
+  at(dx,dy,dk,()=>{
+    const pulse=sin(3*t);
+    const reveal=treated?1:Easing.easeOutBack(clamp((local-.05)/.55));
+    at(238,170,reveal*(1+.006*pulse),()=>cell(t,false));
+    at(206,607,reveal*(1+.009*pulse),()=>cell(t,true));
+    at(400,170,reveal,receptor);
+    if(treated || local>.36) label("H2 receptor",629,28,49,338,purple);
+    trace(curve(527,63,512,84,483,108,456,119),treated?1:ramp(local,.44,.39),purple,4,true);
+    const appear=treated?1:ramp(local,.65,.4);
+    at(601,485,1,()=>{
+      label("Histamine",0,0,52,286,amber);
+      trace(ring(0,0,170,52),treated?1:ramp(local,1.03,.67),ink,4);
+      at(4,155,1,()=>model(t));
+    },0,appear);
+    const release=curve(353,589,394,585,398,538,441,524);
+    trace(release,treated?1:ramp(local,.25,.77),ink,5,true);
+    for(let i=0;i<3;i++) {
+      const u=(t*.68+i/3)%1;
+      if(!treated && u>ramp(local,.25,.77)) continue;
+      const [x,y]=release(u);
+      histamine(x,y,10*sin(u*PI)+2);
+    }
+    const path=curve(671,420,762,321,681,191,treated?554:466,171);
+    if(treated) {
+      trace(path,1,ink,5,true);
+      at(406,170,1,blocker);
+      label("Famotidine",337,391,48,286,blue);
+      trace(curve(360,351,454,321,469,251,462,230),1,blue,5,true);
+      write(curve(538,151,535,168,533,197,528,228),local,.93,.66,red,13);
+    } else {
+      write(path,local,1.7,1.59,ink,5,true,1.02,-.09);
+      at(411,170,ramp(local,3.29,.26),()=>histamine(0,0,24));
+      const burst=clamp((local-3.32)/.68);
+      if(burst>0 && burst<1) oval(418,170,56+burst*51,56+burst*51,null,"#F6A11A",8*(1-burst));
+    }
+    if(treated||local>2.55) {
+      // Follow the drawn segment. The first messenger arrives as the pen lifts.
+      const u=treated ? .87+.075*sin(t*4) : clamp((local-2.55)/.79);
+      if(u<1) histamine(...path(u),20*ramp(u,0,.12));
+      if(!treated&&local>3.5) {
+        const q=((local-3.5)*.72)%1;
+        if(q>0) histamine(...path(q),17*sin(PI*q));
+      }
+    }
+  });
+}
+
+// The close-up turns a quarter turn on a phone so signal flow runs down the
+// long axis. All labels counter-rotate, with their own clearance and anchors.
+function membrane(x) {
+  at(x,0,1,()=>{
+    for(const span of [-1,1]) {
+      // Paired lipid tails following the contour on either side of the pore.
+      at(0,380+span*182,1,()=>{
+        shape("M-30 -91 Q-22 0 -31 91 H30 Q38 0 30 -91Z",
+          blend(-26,0,36,0,"#E7F4BF","#C8DFA7","#EDF8D0"));
+        for(let i=0;i<6;i++) {
+          const offset=5*sin(PI*i/5), y=i*31-77;
+          for(const side of [-1,1]) at(offset+side*31,y,1,()=>{
+            const d="M-9 -6 l-7 -1 -6 4 -6 -2 M-9 4 l-7 -1 -6 4 -6 -2";
+            line(d,"#708D49",4);
+            at(0,-1,1,()=>line(d,"#BACF78",1.7));
+            oval(0,0,12,13,blend(0,-13,0,12,"#F7FCA9","#C0DD65","#92BC54"),"#53824A",2.6);
+            oval(-2,-5,5,3,"#FFFFD5");
+          },side===1?0:PI);
+        }
+      });
+    }
+  });
+}
+
+function mitochondrion(x,y,r) {
+  at(x,y,1,()=>{
+    shape("M-77 0 C-77 -32 -42 -38 -3 -30 C39 -20 68 -43 74 -5 C83 42 13 39 -18 32 Q-76 28 -77 0Z",
+      blend(0,-35,0,32,"#FFDFAC","#F4AE69"),"#BE743F",4);
+    const cristae="M-60 4 C-49 -35 -39 -28 -39 -6 C-38 20 -24 26 -23 2 S-7 -24 -5 -2 C-4 24 10 29 12 6 S28 -20 30 -1 Q36 41 58 -1";
+    at(0,3,1,()=>line(cristae,"#FFE5AC",7));
+    line(cristae,"#C17C44",5);
+    line("M-68 -7 Q-58 -32 -13 -26 M38 -22 Q59 -26 65 -15","#FFF1C9",4);
+  },r);
+}
+
+function pump(flow) {
+  const gate=cos(TAU*flow*2);
+  shape("M-68 -48 Q-47 -6 -70 48 H70 Q42 6 70 -48Z",
+    blend(0,-43,0,48,"#07454F","#58C9C3","#07454F"));
+  for(const side of [-1,1]) at(side*5*gate,side*(57+7*gate),1,()=>{
+    shape("M-103 -7 C-109 -53 -68 -68 -34 -53 C-9 -41 12 -46 33 -56 C63 -70 108 -61 113 -21 Q120 27 83 33 C37 40 31 8 -6 19 Q-93 60 -103 -7Z",
+      blend(-9,-56,7,44,"#A6F1D9","#39BEB5","#1A8990","#12555E"),"#125D67",5);
+    line("M-92 -20 Q-88 -51 -51 -48 M37 -46 Q82 -64 98 -30","#C6FFF1",6);
+    line("M-59 27 Q-20 12 -16 -21 M77 24 Q55 18 47 -17","#0A697A99",6);
+    line("M-52 26 Q-16 13 -11 -15 M83 24 Q63 14 56 -9","#ADF0DB89",3);
+  },side===1?0:PI);
+}
+
+function closeup(t,st) {
+  const u=t-10,p=st.isPortrait;
+  // Carry the first statement through the cut while histamine is bound.
+  if(u<2.76) heading(st,1,"Histamine","stimulates acid release",t-4);
+  else heading(st,2,"Famotidine","blocks H2 receptors",u-2.76);
+  const binding=ramp(u,2.41,2.29)-ramp(u,4.95,2.74);
+  const readout=ramp(u,.18,2.21)+ramp(u,4.93,2.62);
+  const zoom=.962+.038*ramp(u,0,.83)+.026*binding-.019*ramp(u,6.65,1.35);
+  const pan=-20+32*readout-37*binding-24*ramp(u,7,1);
+  frame(st,zoom,p?0:pan,p?-pan*.65:6-6*binding,()=>signaling(t,st,u));
+}
+
+function signaling(t,st,u) {
+  const p=st.isPortrait;
+  const leave=ramp(u,2.45,.83);
+  const enter=ramp(u,3.34,1.35);
+  const blocked=ramp(u,4.6,.65);
+  const active=1-blocked;
+  const s=st.safe,k=p?(s.h-232)/1600:(s.w-66)/1660;
+  at(p?st.W/2-380*k:st.W/2-800*k,p?s.bottom-25:209,k,()=>{
+    function note(str,x,y,size,width,color=ink,family=pen) {
+      at(x,y,1,()=>label(str,0,0,size,width,color,family),p?PI/2:0);
+    }
+    // Basolateral H2 receptor at the right, apical proton pump at the left.
+    const body="M333 132 C341 29 493 51 603 54 C865 62 1121 -10 1160 123 C1178 277 1142 493 1165 633 C1145 758 931 688 770 708 C550 730 371 746 334 629 Q355 405 333 132Z";
+    shape(body,blend(335,50,960,643,"#EFFAD7","#CCEABD","#B3E1B7","#94D3AA"),"#488769",6);
+    at(750,377,.962,()=>at(-750,-377,1,()=>line(body,"#F0FFEC8C",4)));
+    line("M364 101 Q413 57 593 71 M1114 654 Q1091 688 897 687","#F7FFEE",7);
+    membrane(338);
+    membrane(1160);
+    mitochondrion(521,201,-.65);
+    mitochondrion(998,156,.41);
+    mitochondrion(552,577,.3);
+    at(958,585,1,()=>{
+      oval(0,0,120,78,blend(-16,-76,33,78,"#A1D5A0","#65AB87"),"#428663",5);
+      oval(0,0,110,68,null,"#448B6B99",3);
+      oval(20,-4,43,33,blend(0,-29,13,29,"#73B089","#448766"),"#4D916B",3);
+      line("M-99 -16 Q-72 -60 -5 -60 M-5 -17 Q6 -30 25 -27","#D3F1C5",5);
+      for(let i=0;i<13;i++) {
+        const a=i*TAU/13;
+        oval(115*cos(a),73*sin(a),4,4,"#CCF0BB","#58976D",2);
+      }
+    },-.21);
+    if(p) {
+      note("Parietal",827,-64,52,182,green,round);
+      note("cell",767,-64,52,169,green,round);
+      trace(curve(731,-64,671,-63,676,53,682,95),1,green,5,true);
+    } else {
+      note("Parietal cell",755,137,50,317,green,round);
+    }
+    oval(1185,380,47,54,white);
+    at(1162,380,1.76,receptor);
+    note("H2 receptor",p?1354:1370,p?21:96,51,314,purple);
+    trace(p?curve(1311,108,1281,138,1268,191,1248,255):
+      curve(1320,142,1314,216,1290,246,1262,265),1,purple,5,true);
+    // Histamine leaves before the competitor can bind.
+    const approach=curve(1182,380,1328,377,1411,320,1482,339);
+    const [hx,hy]=approach(leave);
+    const ballY=hy+leave*7*sin(t*4);
+    note("Histamine",p?1567:1461,p?351:198,50,255,amber);
+    if(p) {
+      if(hx<1415) trace(curve(1513,344,1471,341,hx+104,ballY-12,hx+57,ballY),1,ink,4,true);
+    } else {
+      const ex=hx+61*(1-leave),ey=ballY-54*leave;
+      trace(curve(1462,241,1467,lerp(305,251,leave),ex+79*(1-leave),ey-13,ex,ey),1,ink,4,true);
+    }
+    histamine(hx,ballY,40);
+    const drug=Easing.easeOutBack(clamp((u-2.76)/.45));
+    const flight=curve(1432,560,1341,622,1355,384,1175,380);
+    const [bx,by]=flight(enter);
+    at(bx,by,1.62*drug,blocker,.14*(1-enter));
+    if(u>=(p?4.14:2.85)) {
+      note("Famotidine",p?1511:1375,p?753:713,54,315,blue,round);
+      const link=p?curve(1461,695,1340,646,1273,541,1264,477):
+        curve(1371,662,1352,603,1288,549,1264,477);
+      trace(link,ramp(u,4.22,.53),blue,5,true);
+    }
+    write(curve(1350,307,1348,357,1343,414,1337,452),u,5.18,.73,red,12,false,1.02);
+
+    const first=curve(1041,380,1009,367,975,369,p?851:922,379);
+    const second=curve(p?670:606,380,580,395,537,395,475,380);
+    const signalColor=blocked>.5?"#526E59":ink;
+    for(const [i,fn] of [first,second].entries()) {
+      at(0,0,1,()=>{
+        if(blocked>.5)c.setLineDash([9,13]);
+        trace(fn,ramp(u,i?1.53:0,.47),signalColor,5.5,true);
+      });
+      const v=(u*1.1+.55*i)%1;
+      if(u>.47+i*1.53 && active>0) at(...fn(v),active*sin(PI*v)**.5,()=>bead(0,0,14,"#F4FFF4","#5AB632","#246B3F"));
+    }
+    note("cAMP",760,380,61,217,green,round);
+    const outline=p?s=>{ const [x,y]=ring(0,0,140,64)(s);return [760-y,380+x]; }:ring(760,380,137,67);
+    trace(outline,ramp(u,.72,.79),ink,5);
+    at(p?760:759,p?596:516,1,()=>{
+      const end=blocked>.5?48:-48;
+      const scale=1+.12*sin(PI*ramp(u,4.925,.38));
+      at(0,0,scale,()=>trace(curve(0,-end,2,-end/2,1,end/2,0,end),
+        ramp(u,.86,.44),end<0?green:red,10,true));
+    },p?PI/2:0);
+    // Drive the gate and proton positions with one continuous flow clock.
+    const flow=u<4.9?u*.83:4.9*.83+(u-4.9)*.24;
+    at(338,380,1,()=>pump(flow));
+    note("Proton pump",p?149:129,p?36:138,48,p?307:268,"#116062");
+    trace(p?curve(150,203,154,237,194,235,228,285):
+      curve(154,180,157,217,192,239,258,254),1,"#116062",5,true);
+    for(let i=0;i<2;i++) {
+      const a=(flow+i*.5)%1;
+      const x=lerp(399,33,a);
+      const y=380+sin(a*PI*2)*6;
+      const scale=ramp(a,0,.115)*(1-ramp(a,.84,.16));
+      at(x,y,scale,()=>{
+        bead(0,0,37,"#FFF1A3","#FFB83D","#E8771A");
+        if(scale>.46) note("H+",0,2,34,59,"#632003",round);
+      });
+    }
+    at(p?133:132,p?719:589,1,()=>{
+      const less=blocked>.5;
+      label(less?"Less acid":"Gastric acid",0,0,less?55:49,p?304:269,less?red:amber,round,1);
+      if(less) trace(curve(-121,44,-61,35,38,33,115,39),ramp(u,5.35,.6),red,6);
+    },p?PI/2:0);
+  },p?-PI/2:0);
+}
+
+stage.start((t,st)=>{
+  c.save();
+  c.fillStyle=white;
+  c.fillRect(0,0,st.W,st.H);
+  c.lineJoin="round";
+  c.lineCap="round";
+  writing=null;
+  if(t<4) opening(t,st);
+  else if(t<10 || t>=18) overview(t,st,t>=18);
+  else closeup(t,st);
+  if(writing) writing();
+  c.restore();
+});
+</script>
+</body>
+</html>

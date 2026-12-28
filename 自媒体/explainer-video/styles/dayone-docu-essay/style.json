@@ -1,0 +1,54 @@
+{
+  "id": "dayone-docu-essay",
+  "station": "04-documentary",
+  "stationTitleEn": "Investigations, Scams & True Crime",
+  "stationTitleZh": "起底调查、塌房与真实悬案",
+  "order": 48,
+  "titleEn": "Monochrome Ink & Crimson Essay",
+  "titleZh": "冷灰线条与单点猩红视觉随笔",
+  "taglineEn": "A shadow offers one more minute. A bedside clock keeps the receipt.",
+  "taglineZh": "影子说，再看一分钟。床头的闹钟记下了代价。",
+  "palette": [
+    "#0C0C0C",
+    "#040404",
+    "#2B2C3E",
+    "#646470",
+    "#DFDECD",
+    "#EEE9D5",
+    "#CF2D32"
+  ],
+  "bgm": "docu_drone",
+  "demoTitleEn": "The Night Is Yours",
+  "demoTitleZh": "夜晚属于你",
+  "duration": 24,
+  "fps": 30,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Canvas ink silhouettes and articulated character poses",
+    "Three.js Bézier paths for charge transfer and marker strokes",
+    "Hand-lettered captions and seven-segment clock",
+    "Seeded grain, localized light and dual-aspect camera blocking"
+  ],
+  "bestForEn": [
+    "Personal essays about attention and sleep",
+    "Visual investigations of hidden costs",
+    "Short psychological parables"
+  ],
+  "bestForZh": [
+    "注意力与睡眠随笔",
+    "隐性成本调查",
+    "心理寓言短片"
+  ],
+  "benchmarkChannel": {
+    "name": "Day One Films",
+    "handle": "@dayonefilmsofficial",
+    "url": "https://www.youtube.com/@dayonefilmsofficial",
+    "subscribers": 200000,
+    "subscribersDisplay": "200K",
+    "referenceVideo": "https://www.youtube.com/watch?v=URwzQvDxKCQ",
+    "referenceTitle": "YOUR BRAIN IS FRIED"
+  }
+}

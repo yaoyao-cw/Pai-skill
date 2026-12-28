@@ -1,0 +1,533 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>The margin remembers · Editorial Book Quote Highlighter</title>
+  </head>
+  <body>
+    <script type="module">
+      import { ExplainerStage } from "../../runtime/stage.js";
+      import {
+        Easing,
+        TAU,
+        lerp,
+        smoothstep,
+        withAlpha,
+        createRng,
+        noise2D,
+      } from "../../runtime/motion.js";
+      import { resolveScene, drawCutTransition, drawStyledCaptions } from "../../runtime/cinema.js";
+      import {
+        computeBeatCamera,
+        drawSpotlightBackdrop,
+        drawBokehDust,
+        drawLiquidGlassCard,
+        drawEnergyConduit,
+        drawImpactFlash,
+      } from "../../runtime/cinema-fx.js";
+      import { drawRadialGlow } from "../../runtime/primitives.js";
+
+      const DURATION = 20;
+      const [GROUND, PRIMARY, SECONDARY, ACCENT, INK] = [
+        "#372E2B",
+        "#D79A35",
+        "#438E73",
+        "#FAEBCB",
+        "#382B22",
+      ];
+      const SCENES = [
+        { start: 0, end: 4, title: ["Open the book"], note: "" },
+        { start: 4, end: 8, title: ["Read the first line"], note: "" },
+        { start: 8, end: 12, title: ["Turn the thought"], note: "" },
+        { start: 12, end: 16, title: ["Meet the author"], note: "" },
+        { start: 16, end: 20, title: ["Pass the line on"], note: "" },
+      ];
+      const CUTS = SCENES.slice(1).map((scene) => scene.start);
+      const CAPTIONS = [
+        { start: 0.35, end: 3.85, text: "A note from an imaginary field journal." },
+        { start: 4.2, end: 7.85, text: "Leave a little light" },
+        { start: 8.2, end: 11.9, text: "for the person you are becoming." },
+        { start: 16.24, end: 19.8, text: "Send this line to someone starting over." },
+      ];
+      const EVENTS = [
+        { t: 0.14, sfx: "sub_hit" },
+        { t: 1.2, sfx: "riser" },
+        { t: 4, sfx: "whoosh" },
+        { t: 6.45, sfx: "ping" },
+        { t: 8, sfx: "pop" },
+        { t: 12, sfx: "shutter" },
+        { t: 16, sfx: "impact" },
+        { t: 17.6, sfx: "chime" },
+      ];
+      const stage = new ExplainerStage({
+        id: "quote-highlighter-reel",
+        title: "The margin remembers",
+        duration: DURATION,
+        fps: 30,
+        bg: GROUND,
+        captions: CAPTIONS,
+        events: EVENTS,
+        chapters: SCENES.map((scene) => ({
+          start: scene.start,
+          end: scene.end,
+          title: scene.title.join(" "),
+        })),
+      });
+      stage.meta.narration = CAPTIONS.map((cue) => cue.text).join(" ");
+      stage.meta.bgm = "editorial_pulse";
+
+      const MONO = "Menlo, Consolas, monospace";
+      const DISPLAY = "Georgia, Cambria, serif";
+
+      function line(ctx, x1, y1, x2, y2, color, width = 1) {
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.stroke();
+      }
+
+      function disc(ctx, x, y, r, fill) {
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, TAU);
+        ctx.fillStyle = fill;
+        ctx.fill();
+      }
+
+      function ring(ctx, x, y, r, color, width = 1, start = 0, end = TAU) {
+        ctx.beginPath();
+        ctx.arc(x, y, r, start, end);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.stroke();
+      }
+
+      function label(text, x, y, options = {}) {
+        stage.drawText(text, x, y, {
+          baseline: "middle",
+          family: MONO,
+          size: 22,
+          weight: 600,
+          color: INK,
+          ...options,
+        });
+      }
+
+      const PAPER = "#F8E9C8";
+      const LEATHER = "#244D43";
+      const AUTHOR = "Mara Vale";
+      const QUOTE = ["Leave a little light", "for the person", "you are becoming."];
+      const rng = createRng("cotton-rag-stock");
+      const fibers = Array.from({ length: 580 }, () => ({
+        u: rng(),
+        v: rng(),
+        length: 0.001 + rng() * 0.005,
+        shade: rng(),
+        tilt: rng() - 0.5,
+      }));
+
+      function layout() {
+        const { W, H, safe, isPortrait } = stage;
+        const top = safe.top + 32;
+        const bottom = H * (isPortrait ? 0.75 : 0.77) - 24;
+        const w = isPortrait ? 660 : 1150;
+        const h = isPortrait ? 805 : 510;
+        return {
+          w,
+          h,
+          plotX: W / 2,
+          plotY: (top + bottom) / 2,
+          scale: Math.min((safe.w - 110) / (w + 65), (bottom - top) / (h + 76)),
+        };
+      }
+
+      function pageShape(ctx, w, h) {
+        ctx.beginPath();
+        ctx.moveTo(-w / 2, -h / 2 + 7);
+        ctx.quadraticCurveTo(-w * 0.42, -h / 2 - 7, -w * 0.34, -h / 2 + 4);
+        ctx.quadraticCurveTo(w * 0.06, -h / 2 - 7, w / 2, -h / 2);
+        ctx.lineTo(w / 2, h / 2);
+        ctx.quadraticCurveTo(w * 0.08, h / 2 - 10, -w * 0.34, h / 2 + 4);
+        ctx.quadraticCurveTo(-w * 0.43, h / 2 - 4, -w / 2, h / 2 + 5);
+        ctx.closePath();
+      }
+
+      function texture(ctx, w, h) {
+        for (const f of fibers) {
+          const x = (f.u - 0.5) * w;
+          const y = (f.v - 0.5) * h;
+          line(
+            ctx,
+            x,
+            y,
+            x + w * f.length,
+            y + 1.6 * f.tilt,
+            withAlpha(INK, 0.05 + 0.12 * f.shade),
+            0.85,
+          );
+        }
+      }
+
+      // A pressed herbarium specimen occupies the narrow facing leaf.
+      function sprig(ctx, w, h) {
+        ctx.save();
+        ctx.translate(-w * 0.425, h * 0.12);
+        const scale = Math.min((w * 0.105) / 80, (h * 0.36) / 180);
+        ctx.scale(scale, scale);
+        ctx.beginPath();
+        ctx.moveTo(-12, 67);
+        ctx.bezierCurveTo(15, 3, -9, -52, 18, -111);
+        ctx.strokeStyle = "#7C8059";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        for (let i = 0; i < 8; i++) {
+          const y = 38 - 17 * i;
+          const x = i < 4 ? -3 : 4 + (i - 4) * 2;
+          const dir = i % 2 ? 1 : -1;
+          const length = 31 - i * 1.6;
+          ctx.save();
+          ctx.translate(x, y);
+          ctx.scale(dir, 1);
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.quadraticCurveTo(length * 0.2, -23, length, -28);
+          ctx.quadraticCurveTo(length * 0.85, -7, 0, 0);
+          ctx.fillStyle = i % 3 ? "#99A07A" : "#ADAA78";
+          ctx.fill();
+          line(ctx, 0, 0, length - 2, -26, "#6C775A", 1.2);
+          ctx.restore();
+        }
+        ctx.restore();
+      }
+
+      function leaves(ctx, w, h) {
+        ctx.save();
+        ctx.translate(0, 12);
+        ctx.shadowColor = "rgba(10,5,0,0.62)";
+        ctx.shadowBlur = 28;
+        ctx.shadowOffsetY = 14;
+        pageShape(ctx, w + 13, h + 8);
+        ctx.fillStyle = LEATHER;
+        ctx.fill();
+        ctx.restore();
+        for (let i = 9; i >= 0; i--) {
+          ctx.save();
+          ctx.translate(i * 0.6, i * 1.25);
+          pageShape(ctx, w, h);
+          ctx.fillStyle = i % 2 ? "#CDBB93" : PAPER;
+          ctx.fill();
+          ctx.restore();
+        }
+        const gutter = -w * 0.34;
+        const fold = ctx.createLinearGradient(gutter - 52, 0, gutter + 56, 0);
+        fold.addColorStop(0, withAlpha(INK, 0));
+        fold.addColorStop(0.42, withAlpha(INK, 0.19));
+        fold.addColorStop(0.54, withAlpha(INK, 0.4));
+        fold.addColorStop(0.8, withAlpha("#FFFFFF", 0.26));
+        fold.addColorStop(1, withAlpha(INK, 0));
+        ctx.fillStyle = fold;
+        ctx.fillRect(gutter - 52, -h / 2 + 5, 108, h - 7);
+        texture(ctx, w, h);
+        sprig(ctx, w, h);
+      }
+
+      function foil(ctx, w, h, t) {
+        const lift = smoothstep(2.35, 3.95, t);
+        const remaining = 1 - lift;
+        if (remaining < 0.01) return;
+        ctx.save();
+        ctx.translate(-w * 0.34, 0);
+        ctx.transform(remaining, -lift * remaining * 0.065, 0, 1, 0, 0);
+        const coverW = w * 0.84;
+        drawLiquidGlassCard(ctx, 0, -h / 2, coverW, h, {
+          radius: 5,
+          sheenTime: t,
+          glow: true,
+          tintTop: "#396759",
+          tintBottom: LEATHER,
+          accent: PRIMARY,
+          shadowBlur: 10,
+        });
+        ctx.strokeStyle = withAlpha(ACCENT, 0.63);
+        ctx.lineWidth = 1.25;
+        ctx.strokeRect(16, -h / 2 + 16, coverW - 32, h - 32);
+        const cx = coverW / 2;
+        const r = Math.min(coverW, h) * 0.079;
+        ring(ctx, cx, -h * 0.24, r, PRIMARY, 1.8);
+        for (let i = 0; i < 16; i++) {
+          const a = (i * TAU) / 16;
+          line(
+            ctx,
+            cx + Math.cos(a) * r * 0.72,
+            -h * 0.24 + Math.sin(a) * r * 0.72,
+            cx + Math.cos(a) * (r + 5),
+            -h * 0.24 + Math.sin(a) * (r + 5),
+            PRIMARY,
+            1.3,
+          );
+        }
+        // Remove foil type just before the moving board becomes edge-on.
+        if (remaining > 0.72) {
+          const opt = {
+            family: DISPLAY,
+            weight: 500,
+            color: ACCENT,
+            align: "center",
+            maxWidth: coverW * 0.81,
+          };
+          label("The Margin", cx, -h * 0.067, { ...opt, size: 69 });
+          label("Remembers", cx, h * 0.16, { ...opt, size: 69 });
+          label("A FIELD JOURNAL", cx, h * 0.35, {
+            color: ACCENT,
+            size: 18,
+            align: "center",
+            letterSpacing: 3,
+          });
+        }
+        ctx.restore();
+      }
+
+      function nib(ctx, x, y, color) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(-0.72);
+        const handle = ctx.createLinearGradient(0, -22, 0, 4);
+        handle.addColorStop(0, "#1A312D");
+        handle.addColorStop(0.46, "#598E73");
+        handle.addColorStop(1, "#18352E");
+        ctx.fillStyle = handle;
+        ctx.beginPath();
+        ctx.roundRect(17, -16, 98, 19, 6);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(12, -17);
+        ctx.lineTo(27, -15);
+        ctx.lineTo(27, 3);
+        ctx.lineTo(5, 7);
+        ctx.closePath();
+        ctx.fillStyle = "#C5A768";
+        ctx.fill();
+        line(ctx, 3, 3, 19, -6, color, 2);
+        disc(ctx, 19, -6, 2, INK);
+        ctx.restore();
+      }
+
+      function inkStroke(ctx, x, y, width, progress, color, t) {
+        if (progress <= 0) return;
+        const edge = width * progress;
+        ctx.beginPath();
+        for (let i = 0; i <= 36; i++) {
+          const u = i / 36;
+          const wobble = noise2D(u * 16, y * 0.04, 89) * 2;
+          const px = x + edge * u;
+          const py = y - 9 + wobble - 2 * Math.sin(u * Math.PI);
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.lineTo(x + edge - 3, y + 10);
+        ctx.quadraticCurveTo(x + edge * 0.6, y + 7, x, y + 12);
+        ctx.closePath();
+        ctx.fillStyle = withAlpha(color, 0.52);
+        ctx.fill();
+        drawEnergyConduit(
+          ctx,
+          [
+            [x, y + 10],
+            [x + edge * 0.5, y + 8],
+            [x + edge, y + 7],
+          ],
+          t,
+          {
+            width: 1.3,
+            color: color,
+            pulses: 1,
+            speed: 0.6,
+            alpha: 0.55,
+          },
+        );
+      }
+
+      function pullQuote(ctx, w, h, t, shared) {
+        const x = -w * 0.25;
+        const max = w * 0.69;
+        const size = stage.isPortrait ? 47 : 62;
+        const first = -h * 0.235;
+        const lead = stage.isPortrait ? 106 : 96;
+        const positions = QUOTE.map((text, i) => {
+          const y = first + i * lead;
+          ctx.font = "500 " + size + "px " + DISPLAY;
+          const width = Math.min(max, ctx.measureText(text).width);
+          return { text, y, width };
+        });
+        label("The Margin Remembers", x, -h * 0.405, {
+          size: 18,
+          family: DISPLAY,
+          style: "italic",
+          color: LEATHER,
+        });
+        line(ctx, x, -h * 0.35, x + max, -h * 0.35, withAlpha(INK, 0.25));
+        const offsets = [4.18, 8.12, 9.46];
+        let tip;
+        positions.forEach(({ text, y, width }, i) => {
+          const p = shared ? 1 : smoothstep(offsets[i], offsets[i] + 1.25, t);
+          const color = i === 0 ? PRIMARY : SECONDARY;
+          inkStroke(ctx, x - 4, y + size * 0.19, width + 8, p, color, t);
+          label(text, x, y, { size, family: DISPLAY, weight: 500, color: INK, maxWidth: max });
+          if (p > 0 && p < 1) tip = [x + (width + 8) * p, y + size * 0.19, color];
+        });
+        if (tip) nib(ctx, ...tip);
+        if (shared) {
+          const y = h * 0.39;
+          shareMark(ctx, x + 14, y);
+          label("Pass it on", x + 48, y, { size: 27, family: DISPLAY, color: LEATHER });
+        }
+      }
+
+      function shareMark(ctx, x, y) {
+        ctx.save();
+        ctx.translate(x, y);
+        line(ctx, -9, 0, 11, -13, LEATHER, 2.5);
+        line(ctx, -9, 0, 11, 13, LEATHER, 2.5);
+        for (const [dx, dy] of [
+          [-9, 0],
+          [11, -13],
+          [11, 13],
+        ])
+          disc(ctx, dx, dy, 4.5, LEATHER);
+        ctx.restore();
+      }
+
+      function portrait(ctx, x, y, r, t) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.scale(r / 80, r / 80);
+        drawRadialGlow(ctx, 0, 0, 110, PRIMARY, 0.22);
+        disc(ctx, 0, 0, 82, "#E6D3A9");
+        ring(ctx, 0, 0, 84, INK, 2);
+        ring(ctx, 0, 0, 88, PRIMARY, 1.7, t * 0.16, t * 0.16 + TAU * 0.86);
+        ctx.beginPath();
+        ctx.arc(0, 0, 79, 0, TAU);
+        ctx.clip();
+        for (let v = -140; v < 150; v += 5) line(ctx, -84, v, 84, v + 64, withAlpha(INK, 0.2));
+        ctx.beginPath();
+        ctx.moveTo(-72, 83);
+        ctx.bezierCurveTo(-66, 46, -26, 42, -20, 23);
+        ctx.bezierCurveTo(-65, 0, -52, -56, -10, -61);
+        ctx.bezierCurveTo(17, -63, 30, -45, 29, -26);
+        ctx.lineTo(41, -7);
+        ctx.lineTo(32, -4);
+        ctx.quadraticCurveTo(34, 21, 10, 21);
+        ctx.lineTo(9, 37);
+        ctx.quadraticCurveTo(50, 48, 71, 83);
+        ctx.closePath();
+        ctx.fillStyle = "#675443";
+        ctx.fill();
+        disc(ctx, -42, -14, 19, "#544738");
+        ctx.beginPath();
+        ctx.moveTo(18, -45);
+        ctx.quadraticCurveTo(7, -25, -10, -19);
+        ctx.quadraticCurveTo(-10, 8, 11, 18);
+        ctx.quadraticCurveTo(33, 18, 29, -6);
+        ctx.lineTo(37, -8);
+        ctx.lineTo(26, -24);
+        ctx.closePath();
+        ctx.fillStyle = "#D3B78F";
+        ctx.fill();
+        line(ctx, 17, -22, 25, -22, INK, 1.9);
+        for (let k = 0; k < 11; k++) {
+          line(ctx, -65 + k * 6, 79, -29 + k * 5, 49, withAlpha(PAPER, 0.49), 1.2);
+        }
+        ctx.restore();
+      }
+
+      function drawFilm(ctx, t, beat, { w, h }) {
+        const pitch = Math.sin(t * 0.34) * 0.008;
+        const cover = beat.index === 0;
+        ctx.transform(0.99, (cover ? -0.024 : -0.009) + pitch, -0.032, 1, 0, 0);
+        leaves(ctx, w, h);
+        if (cover) {
+          foil(ctx, w, h, t);
+        } else if (beat.index === 3) {
+          const cx = w * 0.075;
+          portrait(ctx, cx, -h * 0.17, Math.min(w, h) * 0.193, t);
+          label(AUTHOR, cx, h * 0.14, { family: DISPLAY, size: 51, align: "center", weight: 500 });
+          label("Fictional journal author", cx, h * 0.31, {
+            size: 22,
+            align: "center",
+            color: LEATHER,
+          });
+        } else {
+          pullQuote(ctx, w, h, t, beat.index === 4);
+        }
+      }
+
+      stage.start((t) => {
+        const { ctx, W, H } = stage;
+        const beat = resolveScene(t, SCENES);
+        drawSpotlightBackdrop(ctx, W, H, t, {
+          bgTop: GROUND,
+          bgBottom: "#261C1C",
+          primaryGlow: PRIMARY,
+          secondaryGlow: SECONDARY,
+          coneAlpha: 0.035,
+          glowAlpha: 0.14,
+          gridAlpha: 0,
+        });
+        drawBokehDust(ctx, W, H, t, {
+          color: SECONDARY,
+          accent: PRIMARY,
+          count: 26,
+          alpha: 0.19,
+          seed: 3471,
+        });
+        const frame = layout();
+        const camera =
+          typeof Easing.easeOutSine === "function"
+            ? computeBeatCamera(t, CUTS, {
+                pushZoom: 0.016,
+                punchZoom: 0.019,
+                driftX: 2.6,
+                driftY: 2,
+                punchShake: 0.65,
+                seed: 89,
+              })
+            : {
+                // Older motion bundles omit the sine easing used by the cinema camera.
+                zoom:
+                  1 +
+                  0.016 * Math.sin((beat.progress * Math.PI) / 2) +
+                  0.019 * (beat.index ? 1 - smoothstep(0, 0.28, beat.localT) : 0),
+                x: 2.6 * noise2D(t * 0.38, 1.7, 89),
+                y: 2 * noise2D(3.1, t * 0.34, 94),
+                angle: noise2D(t * 0.22, 8.4, 100) * 0.0045,
+                t,
+              };
+        stage.useCamera({ ...camera, rotate: camera.angle * 0.42 }, () => {
+          ctx.save();
+          ctx.translate(frame.plotX, frame.plotY);
+          ctx.scale(frame.scale, frame.scale);
+          drawFilm(ctx, t, beat, frame);
+          ctx.restore();
+        });
+
+        drawImpactFlash(stage, t, CUTS, {
+          color: ACCENT,
+          strength: 0.12,
+          window: 0.18,
+        });
+        drawCutTransition(stage, t, CUTS, "paper", {
+          color: PRIMARY,
+          secondary: GROUND,
+          window: 0.095,
+        });
+        drawStyledCaptions(stage, t, CAPTIONS, "minimal_whisper", {
+          color: "#FFF9EE",
+          size: stage.isPortrait ? 30 : 29,
+        });
+      });
+    </script>
+  </body>
+</html>

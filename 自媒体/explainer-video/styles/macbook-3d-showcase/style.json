@@ -1,0 +1,44 @@
+{
+  "id": "macbook-3d-showcase",
+  "station": "01-product-launch",
+  "stationTitleEn": "Product & App Showcases",
+  "stationTitleZh": "产品揭幕与独立开发",
+  "order": 1,
+  "titleEn": "Titanium Laptop Reveal",
+  "titleZh": "3D 笔记本实机揭幕",
+  "taglineEn": "A hinged notebook opens on a porcelain turntable. Its live blue display carries the camera into a personalized repository launch.",
+  "taglineZh": "瓷面展台上的笔记本缓缓开盖，镜头掠过实时蓝色屏幕，带出仓库名称与安装命令。",
+  "palette": [
+    "#FBF9F5",
+    "#D4D4D8",
+    "#18181B",
+    "#2563EB",
+    "#52525B"
+  ],
+  "bgm": "minimal_pad",
+  "bestForEn": [
+    "SaaS & developer tool launches",
+    "Product Hunt & X announcement videos",
+    "AI desktop app walkthroughs"
+  ],
+  "bestForZh": [
+    "SaaS 与开发者工具首发视频",
+    "Product Hunt / X 爆款官宣片",
+    "桌面端 AI 软件实机演示"
+  ],
+  "demoTitleEn": "Titanium Laptop · Daylight Studio",
+  "demoTitleZh": "日光摄影棚 · 钛色笔记本",
+  "duration": 20,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js ACESFilmic tone mapping",
+    "PCFSoftShadowMap soft shadows",
+    "Physical World · gallery-daylight",
+    "Live 2304 × 1404 CanvasTexture"
+  ],
+  "featured": true,
+  "featuredRank": 12
+}

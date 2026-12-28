@@ -1,0 +1,798 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Operation Watchtower: Real-Time Task Force Plot</title>
+<script type="importmap">{"imports":{"three":"../../vendor/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import { CatmullRomCurve3, Vector3 } from "three";
+import { ExplainerStage } from "../../runtime/stage.js";
+import { TAU, clamp, lerp, smoothstep, createRng, noise2D, withAlpha } from "../../runtime/motion.js";
+import { resolveScene } from "../../runtime/cinema.js";
+
+const duration = 24;
+const chapters = [
+  "Task Force 62 enters the sound",
+  "Air wing clears Savo Island",
+  "The fleet turns northwest",
+  "The formations pass abeam",
+  "Air wing banks east",
+  "Task Force 62 nears Savo"
+].map((title, i) => ({ start: i * 4, end: (i + 1) * 4, title }));
+
+const stage = new ExplainerStage({
+  id: "ops-room-track", title: document.title, duration, fps: 30, bg: "#071C29",
+  chapters,
+  events: [
+    { t: 0.1, sfx: "radar_ping", gain: 0.42 },
+    { t: 4, sfx: "data_tick", gain: 0.47 },
+    { t: 8, sfx: "click", gain: 0.48 },
+    { t: 10.6, sfx: "riser", gain: 0.34 },
+    { t: 12, sfx: "radar_ping", gain: 0.58 },
+    { t: 16, sfx: "whoosh", gain: 0.29 },
+    { t: 20, sfx: "data_tick", gain: 0.51 }
+  ]
+});
+const ink = "#040C12", paper = "#FFFCF2", brass = "#FFCF78";
+const blue = "#67D9FF", red = "#FF493D", mint = "#91EFD3";
+const round = '"Arial Rounded MT Bold", "Arial Black", Arial, sans-serif';
+const mono = 'Menlo, Consolas, "Liberation Mono", monospace';
+const deg = Math.PI / 180;
+const { sin, cos, abs, hypot, floor, atan2 } = Math;
+
+function line(g, x, y, X, Y, color, width = 1) {
+  g.beginPath(); g.moveTo(x, y); g.lineTo(X, Y);
+  g.strokeStyle = color; g.lineWidth = width; g.stroke();
+}
+function arc(g, x, y, r, color, width = 1, a = 0, b = TAU) {
+  g.beginPath(); g.arc(x, y, r, a, b);
+  g.strokeStyle = color; g.lineWidth = width; g.stroke();
+}
+function disc(g, x, y, r, color) {
+  g.beginPath(); g.arc(x, y, r, 0, TAU); g.fillStyle = color; g.fill();
+}
+function polygon(g, points, fill, edge, width = 1) {
+  g.beginPath();
+  for (const [x, y] of points) g.lineTo(x, y);
+  g.closePath(); g.fillStyle = fill; g.fill();
+  if (edge) { g.strokeStyle = edge; g.lineWidth = width; g.stroke(); }
+}
+function gradient(g, coords, stops) {
+  const ramp = g.createLinearGradient(...coords);
+  stops.forEach((color, i) => ramp.addColorStop(i / (stops.length - 1), color));
+  return ramp;
+}
+
+// Chart coordinates run down the sound. Shorelines are illustrative, in chart units.
+const shores = [
+  [[-1420,550],[-1080,476],[-909,403],[-778,354],[-676,273],[-621,267],
+   [-606,294],[-508,261],[-462,285],[-407,258],[-374,275],[-300,282],
+   [-245,264],[-186,280],[-106,344],[-18,327],[65,350],[151,325],[222,350],
+   [349,327],[413,351],[487,329],[533,362],[668,351],[703,384],[761,345],
+   [861,381],[946,364],[1125,419],[1410,557],[1410,1250],[-1420,1250]],
+  [[-580,-1260],[-352,-695],[-196,-551],[-188,-486],[-92,-467],[-35,-410],
+   [20,-438],[83,-359],[117,-394],[166,-312],[213,-336],[226,-285],
+   [301,-327],[257,-381],[327,-352],[369,-294],[431,-279],[456,-325],
+   [437,-358],[513,-395],[501,-338],[548,-298],[589,-354],[674,-328],
+   [754,-413],[842,-392],[895,-455],[982,-390],[1156,-413],[1400,-305],[1400,-1260]],
+  [[-667,14],[-643,-17],[-610,-30],[-574,-15],[-552,20],[-572,55],[-609,65],[-642,52]],
+  [[-1370,-70],[-1104,-145],[-1049,-285],[-901,-357],[-894,-451],[-984,-532],[-974,-641],[-1380,-685]],
+  [[55,-333],[75,-317],[64,-295],[38,-308],[4,-349],[19,-355]],
+  [[323,-265],[353,-248],[357,-228],[333,-221],[295,-243]],
+  [[-307,-445],[-256,-427],[-215,-361],[-234,-344],[-297,-367],[-329,-409]]
+];
+
+// Build a single seek-independent relief plate. The chamfer field supplies both the
+// turquoise reef shelf and continuous elevation at the waterline.
+const halfW = 1260, halfH = 1020, density = 1.2;
+function makeRelief() {
+  const plate = document.createElement("canvas");
+  const w = plate.width = 2 * halfW * density, h = plate.height = 2 * halfH * density;
+  const g = plate.getContext("2d", { willReadFrequently: true });
+  const rand = createRng("Watchtower / coast");
+  g.scale(density, density); g.translate(halfW, halfH);
+  function edge([x, y], [X, Y], rough) {
+    const dx = X - x, dy = Y - y;
+    if (dx * dx + dy * dy < 3) { g.lineTo(X, Y); return; }
+    const n = (rand() - .5) * rough;
+    const m = [(x + X) / 2 - dy * n, (y + Y) / 2 + dx * n];
+    edge([x, y], m, rough); edge(m, [X, Y], rough);
+  }
+  g.fillStyle = "#fff";
+  shores.forEach((coast, i) => {
+    g.beginPath(); g.moveTo(...coast[0]);
+    for (let j = 1; j < coast.length; j++)
+      edge(coast[j-1], coast[j], i === 0 ? .24 : .43);
+    g.closePath(); g.fill();
+  });
+  for (const [cx,cy,n] of [[330,-249,29],[32,-351,21],[-274,-382,12],[649,-331,24],
+                            [-624,22,9],[-918,-338,18],[907,-397,25]]) {
+    for (let j = 0; j < n; j++) {
+      const x = cx + (rand()-.5)*162, y = cy + (rand()-.5)*68, r = 1 + rand()**3*10;
+      g.beginPath();
+      for (let k = 0; k < 11; k++) {
+        const a = k * TAU / 11, s = r * (.56 + rand() * .61);
+        g.lineTo(x + cos(a)*s, y + sin(a)*s*.62);
+      }
+      g.closePath(); g.fill();
+    }
+  }
+  const image = g.getImageData(0,0,w,h), pixels = image.data, count = w*h;
+  const dist = new Uint16Array(count).fill(12000);
+  for (let i = w; i < count; i++) {
+    const p = i*4+3, land = pixels[p] > 127;
+    if ((i%w && land !== (pixels[p-4]>127)) || land !== (pixels[p-w*4]>127)) dist[i] = 0;
+  }
+  for (let y = 1; y < h; y++) for (let i=y*w+1; i<(y+1)*w-1; i++)
+    dist[i] = Math.min(dist[i],dist[i-1]+3,dist[i-w]+3,dist[i-w-1]+4,dist[i-w+1]+4);
+  for (let y = h-2; y>=0; y--) for (let i=(y+1)*w-2; i>y*w; i--)
+    dist[i] = Math.min(dist[i],dist[i+1]+3,dist[i+w]+3,dist[i+w-1]+4,dist[i+w+1]+4);
+
+  const z = new Float32Array(count), surf = new Float32Array(count);
+  for (let i=0; i<count; i++) {
+    const x = (i%w)/density, y = floor(i/w)/density, d = dist[i]/(3*density);
+    const roll = noise2D(x/87,y/90,12), ripple = noise2D(x/21,y/18,7);
+    if (pixels[4*i+3] > 127) {
+      const u = x + 23*roll + 5*ripple, v = y + 27*noise2D(x/69,y/67,8);
+      let relief = 0;
+      for (let s = 96; s >= 1.5; s /= 2) {
+        const ridge = 1-abs(noise2D(u/s,v/s,110+s*2));
+        relief += s*ridge*ridge;
+      }
+      z[i] = .56 * (30 + relief) * smoothstep(-12,145,d+roll*14);
+      // Warmer open ground on the crests, mottled canopy in the valleys.
+      const groves = smoothstep(-.28,.26,roll*.75+ripple);
+      surf[i] = ripple*6 + noise2D(x/4,y/4,6)*(7+groves*19) - groves*12;
+    } else {
+      z[i] = -1-d;
+      surf[i] = 8*roll + 4*ripple + 3*noise2D(x/8,(y+.17*x)/1.8,16);
+    }
+  }
+  for (let i=0; i<count; i++) {
+    const p=4*i, height=z[i], grain = (rand()-.5);
+    if (height < 0) {
+      const d = -height-1, v = surf[i], f = d+v*Math.min(1,d/52)*1.9;
+      const shelf = Math.exp(-Math.max(0,f)/70), foam = Math.exp(-d/3.4);
+      const reef = Math.exp(-abs(f-13)/10)*(1+grain*.56);
+      const depth = f/33, iso = abs(depth-Math.round(depth))*33;
+      const contour = (1-smoothstep(.25,1.6,iso))*Math.max(0,1-d/205);
+      const l = grain*7 + v + contour*17;
+      pixels[p] = 8 + l*.62 + shelf*17 + reef*16 + foam*130;
+      pixels[p+1] = 37 + l*1.08 + shelf*75 + reef*38 + foam*76;
+      pixels[p+2] = 53 + l*1.1 + shelf*57 + reef*31 + foam*66;
+    } else {
+      const d = dist[i]/(3*density), sand = Math.exp(-d/4.8);
+      const dx = (z[i+1]-z[i-1])*.67, dy = (z[i+w]-z[i-w])*.67;
+      const light = (.72 + dx*.65 + dy*.45)/Math.sqrt(1+dx*dx+dy*dy);
+      const l = 40 + height*.72 + light*65 + surf[i] + grain*17;
+      const sun = Math.max(0,light)*smoothstep(24,72,height);
+      pixels[p] = l*.91 + sun*23 + sand*139;
+      pixels[p+1] = l*1.04 + 15 + sand*88;
+      pixels[p+2] = l*.48 + 8 + sand*74;
+    }
+    pixels[p+3] = 255;
+  }
+  g.resetTransform(); g.putImageData(image,0,0);
+  return plate;
+}
+const plate = makeRelief();
+
+// Course stations are true distances along each spline. Both reference marks
+// cross the centre of the chart on the frame the minute rolls over.
+function course(points, speed, color) {
+  const spline = new CatmullRomCurve3(points.map(([x,y]) => new Vector3(x,y,0)));
+  spline.arcLengthDivisions = (points.length-1)*160;
+  const length = spline.getLength();
+  const zero = points.findIndex(([u]) => u === 0);
+  const origin = spline.getLengths()[zero*160];
+  function at(time, aft=0, side=0) {
+    const u = clamp((origin + (time-12)*speed - aft)/length);
+    const p = spline.getPointAt(u), v = spline.getTangentAt(u);
+    return { x:p.x-v.y*side, y:p.y+v.x*side, a:atan2(v.y,v.x) };
+  }
+  return { at, speed, color };
+}
+const air = course([[-1200,-232],[-830,-198],[-615,-134],[-420,-109],[-260,-129],
+                    [-100,-190],[0,-180],[216,-83],[361,-64],[542,-132],[782,-172],[1130,-90]], 47, red);
+const sea = course([[1160,90],[835,98],[609,93],[405,153],[219,165],[0,95],
+                    [-129,84],[-325,142],[-477,168],[-634,152],[-861,185],[-1180,219]], 41, blue);
+const north = 14 * deg;
+// Seconds, then centre and zoom for the wide and tall charts. Interpolate with
+// continuous tangents so the camera travels through the four-second fixes.
+const shots = [
+  [ 0,   48, -65,  .96,   -56,  -6, .92],
+  [ 4,   70, -45, 1.05,   -25,  19, 1.05],
+  [ 8,  -19, -40, 1.16,   -36, -21, 1.29],
+  [12,  -23, -72, 1.29,     0, -42, 1.59],
+  [16,   50, -51, 1.37,    44,  10, 1.41],
+  [20,  -34,   5, 1.15,    15,  38, 1.14],
+  [24,   14,  12, 1.00,    64,  12,  .96]
+];
+function camera(st, t) {
+  const p = st.isPortrait, base = p ? 4 : 1;
+  const a = p ? lerp(65,78,smoothstep(12,23,t))*deg : north;
+  const c = cos(a), s = sin(a);
+  const j = Math.min(shots.length-2, floor(t/4));
+  const k = (t-shots[j][0]) / (shots[j+1][0]-shots[j][0]);
+  function sample(i) {
+    const start = shots[j][i], end = shots[j+1][i];
+    const incoming = (end - shots[Math.max(0,j-1)][i])*.5;
+    const outgoing = (shots[Math.min(shots.length-1,j+2)][i] - start)*.5;
+    return lerp(start,end,k*k*(3-2*k)) + k*(1-k)*((1-k)*incoming-k*outgoing);
+  }
+  const u = sample(base), v = sample(base+1), zoom = sample(base+2);
+  const x = c*u-s*v, y = s*u+c*v;
+  function screen(X,Y) {
+    return { x:st.W/2+(c*X-s*Y-x)*zoom, y:st.H/2+(s*X+c*Y-y)*zoom };
+  }
+  return { a, x, y, zoom, screen };
+}
+
+const interval = 136;
+function graticule(g, zoom) {
+  g.save(); g.rotate(-north);
+  const d = interval;
+  for (let i = -10; i<=10; i++) {
+    const c = i%2 ? "#AAD8DC11" : "#BCEDE91C";
+    line(g,-1400,i*d,1400,i*d,c,1/zoom);
+    line(g,i*d,-1400,i*d,1400,c,1/zoom);
+    for (let j=-9;j<=9;j++) {
+      const u=i*d, v=j*d;
+      line(g,u-4,v,u+4,v,"#D5FFEE59",1/zoom);
+      line(g,u,v-4,u,v+4,"#D5FFEE59",1/zoom);
+    }
+  }
+  g.restore();
+}
+function rangePlot(g, t, zoom) {
+  g.save();
+  for (let ring=1;ring<=4;ring++) {
+    const r = ring*interval, strength = [0,.36,.51,.26,.13][ring];
+    if (ring%2) g.setLineDash([5/zoom,6/zoom]);
+    arc(g,0,0,r,withAlpha(mint,strength),1.5/zoom);
+    g.setLineDash([]);
+    if (ring===2 || ring===4) {
+      g.save(); g.rotate(-north);
+      for (let n=0;n<120;n++) {
+        const major = n%5 === 0, size = major ? 10 : 4;
+        line(g,r-size,0,r+(major?4:0),0,withAlpha(mint,strength), (major?2:1)/zoom);
+        g.rotate(TAU/120);
+      }
+      g.restore();
+    }
+  }
+  // A soft moving sector is printed below the route ink.
+  g.save(); g.rotate(TAU*(t/8-.28)-north);
+  const r = interval*3;
+  const wash = g.createRadialGradient(0,0,0,0,0,r);
+  wash.addColorStop(0,"#62F7B400"); wash.addColorStop(.45,"#62F7B42B");
+  wash.addColorStop(.88,"#62F7B43A"); wash.addColorStop(1,"#62F7B400");
+  g.fillStyle=wash;
+  for (let i=0;i<60;i++) {
+    g.globalAlpha = ((i+1)/60)**1.5;
+    g.beginPath(); g.moveTo(0,0); g.arc(0,0,r,(i-60)*.016,(i-58.9)*.016); g.fill();
+  }
+  line(g,0,0,r,0,gradient(g,[0,0,r,0],["#85FFCC33","#9AFFDAB0","#91EFD300"]),2/zoom);
+  g.restore();
+  const pulse = (t%4)/4;
+  arc(g,0,0,8+pulse*110,withAlpha(mint,(1-pulse)**3*.7),2.3/zoom);
+  arc(g,0,0,8,mint,1.5/zoom); disc(g,0,0,2.3,mint);
+  g.restore();
+}
+
+function route(g, track, t, zoom) {
+  const {at,color,speed} = track, width = 1/Math.sqrt(zoom);
+  g.save(); g.lineCap = "round";
+  function segment(from, until) {
+    g.beginPath();
+    const steps = Math.ceil((until-from)*speed/6);
+    for (let i=0;i<=steps;i++) {
+      const p = at(lerp(from,until,i/steps));
+      g.lineTo(p.x,p.y);
+    }
+  }
+  segment(t,38);
+  g.setLineDash([12*width,9*width]);
+  g.strokeStyle=withAlpha(ink,.75); g.lineWidth=6.6*width; g.stroke();
+  g.strokeStyle=withAlpha(color,.84); g.lineWidth=3.8*width; g.stroke();
+  g.setLineDash([]);
+  for (let dt=4;dt<=10;dt+=4) {
+    const p=at(t+dt);
+    g.save(); g.translate(p.x,p.y); g.rotate(p.a);
+    polygon(g,[[16,0],[-12,-9],[-7,0],[-12,9]], color,ink,2.2); g.restore();
+  }
+  segment(-15,t);
+  g.strokeStyle = withAlpha(ink,.78); g.lineWidth = 10*width; g.stroke();
+  g.strokeStyle = color; g.lineWidth=5.8*width; g.stroke();
+  g.strokeStyle = "#FFF6D583"; g.lineWidth=1.5*width; g.stroke();
+  for (let time=-14;time<t-1;time+=2) {
+    const p=at(time);
+    if (time%4 === 0) {
+      disc(g,p.x,p.y,6.8*width,ink);
+      arc(g,p.x,p.y,5*width,color,2.5*width);
+      disc(g,p.x,p.y,2*width,paper);
+    } else disc(g,p.x,p.y,2.6*width,paper);
+  }
+  g.restore();
+}
+
+// Original overhead miniatures. Local +X is forward. The light stays fixed to
+// the chart even as the portrait camera turns.
+const plane = new Path2D(
+  "M69 0 Q68 -8 62 -10 L29 -11 L20 -79 Q18 -93 7 -93 Q-2 -93 -6 -80 " +
+  "L-19 -18 Q-20 -12 -29 -10 L-51 -5 L-56 -25 Q-57 -31 -68 -31 L-70 -5 " +
+  "Q-81 0 -70 5 L-68 31 Q-57 31 -56 25 L-51 5 L-29 10 Q-20 12 -19 18 " +
+  "L-6 80 Q-2 93 7 93 Q18 93 20 79 L29 11 L62 10 Q68 8 69 0Z");
+const fuselage = new Path2D(
+  "M-75 0 Q-58 -5 -17 -10 Q9 -13 60 -10 Q71 -9 71 0 Q71 9 60 10 Q9 13 -17 10 Q-58 5 -75 0Z");
+const hull = new Path2D(
+  "M98 0 Q72 -18 36 -18 L-58 -18 Q-92 -16 -92 -6 L-92 6 Q-92 16 -58 18 L36 18 Q72 18 98 0Z");
+function outline(g, shape, color) {
+  g.lineJoin="round";
+  g.strokeStyle="#091017D9"; g.lineWidth=9; g.stroke(shape);
+  g.strokeStyle=color; g.lineWidth=6.6; g.stroke(shape);
+  g.strokeStyle="#FCFDEE"; g.lineWidth=1.9; g.stroke(shape);
+}
+
+// Sample a curved metal surface along the chord. A GGX highlight follows the
+// half-vector of the overhead view and the key light as the wings bank.
+function aluminium(g, heading, slope, side) {
+  const ramp = g.createLinearGradient(-19,0,29,0);
+  const lx = -.6*cos(heading)-.48*sin(heading);
+  const ly = .6*sin(heading)-.48*cos(heading);
+  const lz = Math.sqrt(1-lx*lx-ly*ly);
+  const halfLength = Math.sqrt(2+2*lz), rough4 = .41**4;
+  for (let i=0;i<=36;i++) {
+    const f=i/36, nx=(f-.42)*1.52, ny=slope+.085*side;
+    const nz=1/hypot(nx,ny,1);
+    const nl=(nx*lx+ny*ly+lz)*nz;
+    const nh=(nl+nz)/halfLength;
+    const spec=rough4 / (1+(rough4-1)*nh*nh)**2;
+    const value=61+165*Math.max(0,nl)+spec*4.2+42*(1-nz)**2;
+    ramp.addColorStop(f,`rgb(${value*.98},${value},${value+4})`);
+  }
+  return ramp;
+}
+
+function airplane(g, t, heading, bank) {
+  g.save(); g.scale(1,cos(bank));
+  outline(g,plane,red);
+  g.save(); g.clip(plane);
+  for (const d of [-1,1]) {
+    g.save(); g.scale(1,d);
+    g.fillStyle=aluminium(g,heading,sin(bank),d);
+    g.fillRect(-36,-1,70,96);
+    g.fillStyle=gradient(g,[-71,0,-51,0],["#48535C","#D3DDD9","#FFFFFF","#626A6C"]);
+    g.fillRect(-76,-1,40,36);
+    g.fillStyle=gradient(g,[0,6,0,93],["#060E1A8C","#24364A09","#FFFFFF2E","#FFFEEC66"]);
+    g.fillRect(-74,0,110,94);
+    // Narrow seams follow the tapered planform.
+    line(g,-12,17,0,86,"#1C2939A6",1.05);
+    line(g,-11,17,1,86,"#FFFFFFB0",.8);
+    line(g,23,13,16,85,"#2233405C",.7);
+    line(g,-66,6,-64,29,"#27374999",1);
+    for (let i=0;i<9;i++) {
+      const y=18+i*8;
+      line(g,-20,y,29,y+.55,"#15202B54",.65);
+      line(g,-20,y+.8,29,y+1.35,"#FFFFFF49",.53);
+    }
+    for (let i=0;i<19;i++) disc(g,-9+i*.54,19+i*3.3,.55,"#23313F87");
+    disc(g,7,65,10.3,"#FFF8E6");
+    disc(g,7,65,9.35,gradient(g,[-3,0,17,0],["#8D120F","#E02B19","#A51411"]));
+    line(g,-6,64,19,64,"#260D1036",.7);
+    line(g,4,91,12,91,"#FFFCEC",1.6);
+    g.restore();
+  }
+  g.restore();
+  g.fillStyle=gradient(g,[0,-11,0,11],
+    ["#202630","#D7DDD8","#737D80","#29303B","#131E27","#080D15","#505E67"]);
+  g.strokeStyle="#0C151E"; g.lineWidth=1.6; g.stroke(fuselage); g.fill(fuselage);
+  g.save(); g.clip(fuselage);
+  g.fillStyle=gradient(g,[0,-10,0,10],["#1C232E","#74808B","#101822","#060910","#2D3841"]);
+  g.fillRect(37,-11,35,22);
+  for(const x of [36,40,58,62]) line(g,x,-11,x,11,"#060A12",1);
+  for(const x of [37,59]) line(g,x,-10,x,10,"#D2E1DA80",.9);
+  line(g,-41,-10,-41,10,"#E04134",4);
+  line(g,-73,0,-51,0,"#D9DEDC",2.8);
+  line(g,-72,1,-50,1,"#020C19",1.4);
+  g.restore();
+  polygon(g,[[-20,0],[-8,-5.8],[12,-6.5],[20,-4],[24,0],[20,4],[12,6.5],[-8,5.8]],
+          gradient(g,[0,-6,0,6],["#285068","#B1E3F5","#314956","#0A1724","#162633"]),"#F9EEDA",1.35);
+  for (const x of [-7,2,12,18]) line(g,x,-5,x,5,"#DAE0D5",.95);
+  line(g,-10,-2.5,15,-3,"#F4FFFFAD",1.15);
+  // A translucent disc avoids strobing the narrow blades at 30 fps.
+  const radius=33+cos(t*TAU*3)*1.6;
+  g.scale(1,1/cos(bank));
+  g.beginPath(); g.ellipse(71,0,3.5,radius,0,0,TAU);
+  g.fillStyle=gradient(g,[0,-radius,0,radius],["#F8F9ED9E","#F6FEFF17","#F8F9ED9E"]); g.fill();
+  line(g,71,-radius,71,radius,"#FFFEF59C",1.15);
+  disc(g,70,0,4.1,ink); disc(g,71,-.8,3.1,"#D2D6CA"); disc(g,73,-1,1.8,paper);
+  g.restore();
+}
+
+const deck = new Path2D(
+  "M91 0 Q69 -14 36 -14 H-60 Q-88 -12 -88 -4 V4 Q-88 12 -60 14 H36 Q69 14 91 0Z");
+function vessel(g, lead) {
+  outline(g,hull,blue);
+  g.fillStyle=gradient(g,[0,-18,0,18],["#254761","#9CBAC4","#253D55","#6D8993","#FAFFF4"]);
+  g.fill(hull);
+  g.fillStyle=gradient(g,[0,-14,0,14],lead ?
+    ["#574638","#B59D79","#D5BE96","#977957"] : ["#3B5264","#849697","#AEB9AE","#657C81"]);
+  g.strokeStyle=ink; g.lineWidth=1.7; g.stroke(deck); g.fill(deck);
+  g.save(); g.clip(deck);
+  for (let y=-12;y<=12;y+=2) line(g,-90,y,91,y,"#251A153B",.65);
+  for(const d of [-1,1]) {
+    line(g,-63,d*13.3,45,d*13.3,"#F6FFFB",1.1);
+    for (let x=-56;x<45;x+=10) disc(g,x,d*15.4,.93,"#061526");
+    for (const x of [-42,-24,-6,12]) {
+      g.fillStyle="#122130"; g.beginPath(); g.ellipse(x,d*10,7,2.3,0,0,TAU); g.fill();
+      line(g,x-4,d*10+.5,x+4,d*10+.5,"#FFE3BB",2.1);
+    }
+    line(g,65,d*4,87,0,"#3E332B",1.2);
+  }
+  g.restore();
+  // Stepped superstructure with a cast shadow, glazed front and lit coaming.
+  function cabin(x,w,h) {
+    const roof = new Path2D();
+    roof.moveTo(x,-h); roof.lineTo(x+w-4,-h); roof.lineTo(x+w,-h*.59);
+    roof.lineTo(x+w,h*.59); roof.lineTo(x+w-4,h); roof.lineTo(x,h); roof.closePath();
+    g.save(); g.translate(-4,-4); g.fillStyle="#071624A8"; g.fill(roof); g.restore();
+    g.strokeStyle="#152334"; g.lineWidth=1.6; g.stroke(roof);
+    g.fillStyle=gradient(g,[0,-h,0,h],["#51616E","#BBC2B7","#F9F8DB"]);
+    g.fill(roof);
+    line(g,x+.4,h,x+w-4,h,"#FAFFF8",1.25);
+  }
+  cabin(-51,92,7.3); cabin(-74,16,5); cabin(48,13,5);
+  cabin(-47,16,6.5); cabin(17,20,11);
+  cabin(22,12,7);
+  line(g,30,-6,30,6,"#172F42",3.4);
+  for (const y of [-4,0,4]) line(g,29,y,32,y,"#CBE8DF",.85);
+  for (const x of lead ? [-17,3] : [-9]) {
+    disc(g,x-3,-3,7,"#0A1A27BA");
+    disc(g,x,0,6.9,"#243445"); disc(g,x+1,.7,5.9,"#EBE2CC");
+    disc(g,x,.3,4.6,"#7D705B"); disc(g,x-.5,-.4,3.8,"#0A1420");
+  }
+  line(g,15,-14,15,14,"#152536",1.8);
+  line(g,16,-14,16,14,"#FFFEEC",.85);
+  line(g,15,0,5,-14,"#0817278C",2);
+  disc(g,15,0,2.3,"#293C4D"); disc(g,16,1,1.55,paper);
+  for (const x of [-80,68,76]) disc(g,x,0,1.5,"#312C28");
+}
+
+// The bow wave follows the rigid hull, then flows into the curved track. Sample
+// each lane in distance so the foam stays attached through the tightest turn.
+function wake(g,t,aft,side,size,pos) {
+  g.save(); g.lineCap="round";
+  function point(distance,lateral) {
+    const x = pos.x - size*(distance*cos(pos.a)+lateral*sin(pos.a));
+    const y = pos.y + size*(lateral*cos(pos.a)-distance*sin(pos.a));
+    if (distance<24) return {x,y};
+    const k=smoothstep(24,138,distance);
+    const p=sea.at(t,aft+distance*size,side+lateral*size);
+    return {x:lerp(x,p.x,k),y:lerp(y,p.y,k)};
+  }
+  for (const d of [-1,1]) {
+    for (let j=0;j<8;j++) {
+      const stern=j>=4, start=stern?86:-96, end=stern?243:205;
+      g.beginPath();
+      for (let i=0;i<=50;i++) {
+        const v=i/50, distance=lerp(start,end,v);
+        const wave=noise2D(v*22-t*3.5,j*5.1+d,91);
+        const edge=stern ? 5+v*(j-4)*7 : 3+14*Math.min(1,Math.sqrt(v*4))+v*(46-j*10);
+        const p=point(distance,d*(edge+wave*(2+v*8)));
+        g.lineTo(p.x,p.y);
+      }
+      const a=point(start,0), b=point(end,0);
+      g.strokeStyle=gradient(g,[a.x,a.y,b.x,b.y],stern ?
+        ["#ECFFFF86","#AEF6FF23","#63CAD800"] : ["#EFFFFF83","#A6EBFF1F","#9FDDEF00"]);
+      g.lineWidth=[1.7,3,4,6,2,3,4,6][j]*size; g.stroke();
+    }
+    for (let i=0;i<90;i++) {
+      const v=(t*.31+i*.618034)%1, stern=i%3===0;
+      const l=stern?80+v*172:v*274-85;
+      const drift=noise2D(i*7.52,d,3)*(6+v*22);
+      const edge=stern?6+v*9:7+13*Math.min(1,Math.sqrt(v*5))+v*32;
+      const p=point(l,d*(edge+drift));
+      disc(g,p.x,p.y,(.56+(i%5)*.24+v)*size,withAlpha("#E4FFFF",.81*(1-v)**2));
+    }
+  }
+  g.restore();
+}
+
+const lanes = [
+  [sea,[[145,63,.56],[102,-58,.61],[-49,65,.55],[0,0,1.04]]],
+  [air,[[159,-76,.65],[143,85,.71],[0,0,1.16]]]
+];
+function formations(g,t,cam) {
+  const units=[];
+  for (const [track,group] of lanes) {
+    const flying=track===air;
+    for (const [aft,side,size] of group) {
+      const pos=track.at(t,aft,side);
+      const ahead=track.at(t+1.2,aft), behind=track.at(t-1.2,aft);
+      const turn=ahead.a-behind.a;
+      const bank=flying ? clamp(atan2(sin(turn),cos(turn))*1.18,-.57,.57) : 0;
+      if (!flying) wake(g,t,aft,side,size,pos);
+      units.push({ ...pos, size, flying, bank });
+    }
+  }
+  for (const shadow of [true,false]) for (const {x,y,a,size,flying,bank} of units) {
+    g.save(); g.translate(x,y); g.rotate(a); g.scale(size,size);
+    if (shadow) {
+      // The original silhouette is covered by the painted body. Shadow offsets
+      // are in screen pixels, independent of the current canvas transform.
+      const offset=(flying ? 36 : 6)*size*cam.zoom;
+      const angle=cam.a-north;
+      g.shadowOffsetX=offset*cos(angle+.82);
+      g.shadowOffsetY=offset*sin(angle+.82);
+      g.shadowBlur=(flying ? 11 : 4)*size*cam.zoom;
+      g.shadowColor=flying ? "#00050C9E" : "#01050DDE";
+      g.fillStyle=ink; g.scale(1,cos(bank)); g.fill(flying ? plane : hull);
+    } else if (flying) airplane(g,t,a+north,bank);
+    else vessel(g,size>1);
+    g.restore();
+  }
+  return units;
+}
+
+function label(st, text, x, y, size, options={}) {
+  return st.drawText(text,x,y,{
+    family:round, weight:800, size, color:paper, baseline:"middle",
+    strokeColor:"#030507",strokeWidth:Math.max(size*.16,4),
+    shadowColor:"#03080CD9",shadowBlur:4,...options
+  });
+}
+function vignette(st) {
+  const {ctx:g,W:w,H:h,safe:s,isPortrait:p}=st;
+  const wash=g.createLinearGradient(0,0,0,h);
+  const top=s.top+(p?133:67), bottom=s.bottom-110;
+  for (const [d,a] of [[0,.91],[top/h,.61],[(top+97)/h,0],
+                       [(bottom-86)/h,0],[bottom/h,.28],[1,.87]])
+    wash.addColorStop(d,withAlpha("#031219",a));
+  g.fillStyle=wash; g.fillRect(0,0,w,h);
+  const shade=g.createRadialGradient(w/2,h/2,280,w/2,h/2,1110);
+  shade.addColorStop(0,"#00000000"); shade.addColorStop(.61,"#0111190A");
+  shade.addColorStop(1,"#0109117D");
+  g.fillStyle=shade; g.fillRect(0,0,w,h);
+  // Fine chart registration marks outside the live type area.
+  for (const x of [s.left-26,s.right+26]) for (const y of [s.top-22,s.bottom+22]) {
+    const dx=x<w/2?1:-1, dy=y<h/2?1:-1;
+    line(g,x,y,x+dx*87,y,gradient(g,[x,y,x+dx*87,y],["#FFE6ABAD","#FFE6AB00"]),2);
+    line(g,x,y,x,y+dy*66,gradient(g,[x,y,x,y+dy*66],["#FFE6ABAD","#FFE6AB00"]),2);
+    line(g,x+dx*13,y-3,x+dx*13,y+3,"#FFE6AB8C",1.5);
+    line(g,x-3,y+dy*13,x+3,y+dy*13,"#FFE6AB8C",1.5);
+  }
+}
+
+function gmt(time) {
+  const n = 6*3600-12+floor(time+1e-7);
+  return [floor(n/3600),floor(n/60)%60,n%60].map(v=>String(v).padStart(2,"0")).join(":");
+}
+function masthead(st,t) {
+  const {safe:s, ctx:g, isPortrait:p}=st;
+  const opening=1-smoothstep(2,7,t);
+  label(st,"OPERATION WATCHTOWER",s.left+8,s.top+(p?39:41),p?66:70+12*opening,{
+    role:"title",maxWidth:p?s.w-16:1180,letterSpacing:1.1,strokeWidth:p?11:12+2*opening,
+    color:"#FFFEF9",shadowBlur:12,shadowColor:"#FFF6D46E"
+  });
+  const right=s.right-7, y=s.top+(p?116:39);
+  const timerX=right-(p?320:374), dial=p?24:29;
+  g.save(); g.translate(timerX,y);
+  const chime = smoothstep(12,12.9,t);
+  if (chime>0 && chime<1) arc(g,0,0,dial+3+chime*20,withAlpha(brass,1-chime),2.5);
+  disc(g,0,0,dial,"#06151FBC"); arc(g,0,0,dial,paper,2.1);
+  for (let i=0;i<12;i++) {
+    line(g,0,-dial+2,0,-dial+(i%3?6:10),i%3?paper:brass,i%3?1.3:2.6);
+    g.rotate(TAU/12);
+  }
+  g.rotate((t-12)*TAU/60);
+  line(g,0,5,0,-dial*.81,brass,3.2); disc(g,0,0,3.7,brass); g.restore();
+  label(st,gmt(t),timerX+dial+16,y,p?42:49,{
+    role:"clock",family:mono,weight:700,maxWidth:p?208:250,letterSpacing:1.1
+  });
+  label(st,"GMT",right,y+3,p?25:28,{role:"zone",color:brass,align:"right",maxWidth:68});
+  label(st,"SOLOMON ISLANDS  ·  AUG 1942",p?s.left+9:right,p?y:s.top+99,p?25:22,{
+    align:p?"left":"right",role:"region",family:"Arial, sans-serif",letterSpacing:2.6,
+    color:"#F0EACC",maxWidth:p?525:440,strokeWidth:4
+  });
+}
+function compass(st,cam) {
+  const {ctx:g,safe:s,isPortrait:p}=st;
+  const r=p?46:54, cx=s.right-r-29, cy=s.bottom-r-9;
+  const a=cam.a-north;
+  // Reduce the contrast of any old track that runs behind the compass.
+  g.save(); g.translate(cx-(p?0:90),cy); g.scale(p?1:1.95,1);
+  const veil=g.createRadialGradient(0,0,48,0,0,170);
+  veil.addColorStop(0,"#051823F2"); veil.addColorStop(1,"#05182300");
+  g.fillStyle=veil; g.fillRect(-170,-170,340,340); g.restore();
+  g.save(); g.translate(cx,cy); g.rotate(a);
+  disc(g,0,0,r,"#051823DF");
+  arc(g,0,0,r,withAlpha(paper,.75),1.3);
+  arc(g,0,0,r*.78,withAlpha(paper,.5));
+  for (let i=0;i<72;i++) {
+    line(g,0,r-1,0,r-(i%3?4:8),withAlpha(paper,.85),i%3?1:2);
+    g.rotate(TAU/72);
+  }
+  for (let i=0;i<8;i++) {
+    const outer = i%2 ? r*.61 : r*1.06;
+    polygon(g,[[0,-outer],[7,-7],[0,0]],ink,paper,.9);
+    polygon(g,[[0,-outer],[-7,-7],[0,0]],i===0?brass:paper,paper,.9);
+    g.rotate(TAU/8);
+  }
+  disc(g,0,0,4.5,brass);
+  g.restore();
+  label(st,"N",cx+(r+17)*sin(a),cy-(r+17)*cos(a),23,{align:"center",role:"compass"});
+  if (!p) {
+    const length=interval*cam.zoom, x=cx-106-length, y=cy+26;
+    label(st,"5 NM",x+length/2,y-31,25,{align:"center",family:mono,role:"scale"});
+    for (let i=0;i<4;i++) {
+      g.fillStyle=i%2?ink:paper; g.fillRect(x+length*i/4,y,length/4,9);
+    }
+    g.strokeStyle=paper; g.lineWidth=1.6; g.strokeRect(x,y,length,9);
+    for (let i=0;i<=4;i++) line(g,x+i*length/4,y-5,x+i*length/4,y+11,paper,1.6);
+  }
+}
+function logEntry(st,t) {
+  const {safe:s,isPortrait:p,ctx:g}=st;
+  const {scene,localT}=resolveScene(t,chapters);
+  const x=s.left+10, y=s.bottom-(p?98:90), pulse = 1-clamp(localT/.85);
+  arc(g,x+13,y,8+18*(1-pulse),withAlpha(brass,pulse),2.4);
+  polygon(g,[[x+2,y],[x+13,y-11],[x+24,y],[x+13,y+11]],brass,ink,2);
+  label(st,gmt(scene.start),x+39,y,31,{role:"fix",color:brass,family:mono,maxWidth:161});
+  // Six chart fixes, with a continuous fine rule to the current instant.
+  const start=x+218;
+  line(g,start,y,start+168,y,"#FFE6B960",1.8);
+  line(g,start,y,start+168*t/duration,y,brass,2.4);
+  for (const chapter of chapters) {
+    const cx=start+168*chapter.start/duration;
+    disc(g,cx,y,4.8,ink);
+    disc(g,cx,y,3.4,chapter.start<=t?brass:"#A3AD9C");
+  }
+  label(st,scene.title,x,s.bottom-31+pulse*4,p?47:42,{
+    role:"entry",maxWidth:p?s.w-173:680,strokeWidth:7
+  });
+}
+
+// Contact leaders stay in screen pixels. Keep the arch over aircraft and a
+// circular surface frame on the ships, independent of model heading.
+function contactLayout(st,cam,track,t) {
+  const {isPortrait:p,safe:s}=st;
+  const flying=track===air, d=flying?1:-1, {color}=track;
+  const unit=track.at(t), q=cam.screen(unit.x,unit.y);
+  let x=q.x+d*(104*cam.zoom+34), y=q.y-d*(65+cam.zoom*(flying?46:33));
+  // Leave the centre of the tall frame clear as the two tracks pass.
+  if (p) {
+    const passing=smoothstep(8,10,t)*(1-smoothstep(14,16,t));
+    x = q.x-(flying ? 65-44*passing : 128);
+    y = q.y+(flying ? cam.zoom*107+56-8*passing : 57-19*smoothstep(9,12,t));
+  }
+  const align = p ? -1 : d;
+  const span=flying?(p?201:227):(p?158:171);
+  x=clamp(x,s.left+8+(align<0?span:0),s.right-8-(align>0?span:0));
+  y=clamp(y,s.top+(p?190:155),s.bottom-(p?154:54));
+  return {q,x,y,align,span,color,flying};
+}
+function callout(st,{q,x,y,align,span,color,flying}) {
+  const g=st.ctx, tx=x+align*30, end=x+align*span;
+  g.save(); g.lineJoin="round"; g.lineCap="round";
+  // Paint before the miniatures so the silhouette always masks the leader.
+  g.beginPath(); g.moveTo(q.x,q.y);
+  g.lineTo(x,y); g.lineTo(end,y);
+  g.strokeStyle=ink; g.lineWidth=6.5; g.stroke();
+  g.strokeStyle=color; g.lineWidth=3.4; g.stroke();
+  disc(g,x,y,6,ink);disc(g,x,y,4,color);
+  const fy=y-31;
+  g.translate(tx,fy);
+  if (flying) {
+    g.beginPath(); g.moveTo(-19,12); g.lineTo(-19,-2);
+    g.arc(0,-2,19,Math.PI,TAU); g.lineTo(19,12);
+    g.fillStyle=ink; g.fill();
+    g.lineWidth=4; g.strokeStyle=color; g.stroke();
+    polygon(g,[[0,-12],[12,6],[0,1],[-12,6]],paper);
+  } else {
+    disc(g,0,0,20,ink); arc(g,0,0,19,color,3.5);
+    polygon(g,[[-13,-1],[13,-1],[7,7],[-7,7]],paper); g.fillStyle=paper; g.fillRect(-6,-7,12,6);
+  }
+  g.restore();
+  label(st,flying?"AIR WING":"TF 62",tx+align*32,fy,35,{
+    role:"unit",align:align>0?"left":"right",letterSpacing:.7,maxWidth:span-66,strokeWidth:6
+  });
+}
+
+function placeNames(st,cam,t) {
+  const {safe:s,isPortrait:p}=st;
+  const places=[];
+  function place(text,u,v,w,size=28) {
+    const {x,y}=cam.screen(u,v);
+    const space=Math.min(x-s.left-w/2,s.right-x-w/2,y-s.top-(p?160:142),s.bottom-y-114);
+    const alpha=smoothstep(4,32,space);
+    if (alpha>0) places.push({text,x,y,w,size,alpha});
+  }
+  if (!p) {
+    place("GUADALCANAL",-415,338,318);
+    place("FLORIDA ISLANDS",497,-415,348);
+    // During the close-up the island leaves the margin. Bring its name back
+    // on the west side so the closing formation has room below the coast.
+    const exit=smoothstep(12,16,t);
+    place("SAVO I.",lerp(-625,-711,exit),lerp(95,73,exit),146,24);
+  } else {
+    place("SAVO I.",-614,125,148,24);
+  }
+  return places;
+}
+function names(st,places) {
+  for (const {text,x,y,w,size,alpha} of places) {
+    label(st,text,x,y,size,{
+      role:"geography",color:"#FFF5CE",letterSpacing:3.2,weight:700,family:"Georgia, serif",
+      strokeWidth:5,shadowBlur:0,alpha,align:"center",maxWidth:w
+    });
+  }
+}
+
+// Fade only the track ink behind screen-space typography. Coastlines and
+// relief remain continuous when a moving label passes over a course.
+const tracks=document.createElement("canvas");
+function trackLayer(st,cam,t,contacts,places) {
+  const {ctx:g,W:w,H:h,safe:s,isPortrait:p}=st;
+  if (tracks.width!==w || tracks.height!==h) {
+    tracks.width=w; tracks.height=h;
+  }
+  const layer=tracks.getContext("2d");
+  layer.clearRect(0,0,w,h);
+  layer.save(); layer.setTransform(g.getTransform());
+  route(layer,air,t,cam.zoom); route(layer,sea,t,cam.zoom);
+  layer.restore();
+
+  layer.save();
+  layer.globalCompositeOperation="destination-out";
+  const fade=layer.createLinearGradient(0,0,0,h);
+  const top=s.top+(p?135:74), bottom=s.bottom-(p?125:72);
+  for (const [y,a] of [[top,.99],[top+105,0],[bottom-85,0],[bottom,.95]]) {
+    fade.addColorStop(y/h,withAlpha(ink,a));
+  }
+  layer.fillStyle=fade; layer.fillRect(0,0,w,h);
+  layer.fillStyle=ink; layer.shadowColor=ink; layer.shadowBlur=15;
+  for (const {x,y,align,span} of contacts) {
+    layer.beginPath();
+    layer.roundRect(Math.min(x,x+align*span)-7,y-63,span+14,73,14);
+    layer.fill();
+  }
+  for (const {x,y,w,size,alpha} of places) {
+    layer.globalAlpha=alpha;
+    layer.beginPath();
+    layer.roundRect(x-w/2,y-size,w,2*size,12);
+    layer.fill();
+  }
+  layer.restore();
+  g.save(); g.resetTransform(); g.drawImage(tracks,0,0); g.restore();
+}
+
+function chartLayer(st,cam,paint) {
+  st.useCamera(cam,g=>{
+    g.translate(st.W/2,st.H/2); g.rotate(cam.a);
+    paint(g);
+  });
+}
+stage.start((t,st)=>{
+  const cam=camera(st,t);
+  const contacts=[air,sea].map(track=>contactLayout(st,cam,track,t));
+  const places=placeNames(st,cam,t);
+  chartLayer(st,cam,g=>{
+    g.drawImage(plate,-halfW,-halfH,2*halfW,2*halfH);
+    graticule(g,cam.zoom); rangePlot(g,t,cam.zoom);
+    trackLayer(st,cam,t,contacts,places);
+  });
+  vignette(st);
+  names(st,places);
+  for (const contact of contacts) callout(st,contact);
+  chartLayer(st,cam,g=>formations(g,t,cam));
+  masthead(st,t);
+  compass(st,cam);
+  logEntry(st,t);
+});
+</script>
+</body>
+</html>
