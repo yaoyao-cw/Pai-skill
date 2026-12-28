@@ -22,6 +22,7 @@ PAI 的 agent skill 仓库。按领域分目录存放可被 Grok / Claude / 其�
   ux-ui-agent-skills/             UX/UI 指令层：DTCG token + 19 个 Claude skill（plugin87）
   emilkowalski-skills/            设计师/工程师 UI 与动画 skill 包（emilkowalski，13 个）
   stageshow/                      帮 agent 做出更像真产品的假 UI 静图/光标动画/bento（Benji Taylor，MIT）
+  animal-island-ui-style/         岛风 React UI 组件库的可安装风格 skill（guokaigdg，MIT，v4.0.2 @ 36096d91）
   animation-principles/           Disney 12 原则动画 skill 市场：144 个 Claude Code skill，分 12 类（dylantarre，MIT）
   gif-factory/                    GIF 工厂：表情包、光栅卡、动态海报、动态签名、电影片头（40 种字体）、动态绘本、品牌短片（WoYun520 / Levi 卧云，MIT）
 品牌IP与形象/
@@ -78,6 +79,7 @@ cp -R 设计和UI/huashu-design ~/.grok/skills/huashu-design
 cp -R 设计和UI/fantastic-posters ~/.grok/skills/fantastic-posters
 cp -R 设计和UI/motionsites-web-builder ~/.grok/skills/motionsites-web-builder
 cp -R 设计和UI/stageshow ~/.grok/skills/stageshow
+cp -R 设计和UI/animal-island-ui-style ~/.grok/skills/animal-island-ui-style
 cp -R 设计和UI/animation-principles ~/.grok/skills/animation-principles
 cp -R 设计和UI/gif-factory ~/.grok/skills/gif-factory
 cp -R 品牌IP与形象/pai-infinite-loop-ip ~/.grok/skills/pai-infinite-loop-ip
