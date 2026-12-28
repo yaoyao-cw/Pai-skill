@@ -1,0 +1,719 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Rise of Tesla in 2023 · Kinetic Data Poster</title>
+<script type="importmap">{"imports":{"three":"../../vendor/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from "three";
+import { ExplainerStage } from "../../runtime/stage.js";
+import { TAU, createRng, Easing, smoothstep, formatNumber, stagger, lerp } from "../../runtime/motion.js";
+
+const ink = "#100F19", paper = "#F9F7EF", gold = "#FFCF49", scarlet = "#EA2643";
+const steel = "#829BCD", ice = "#CFDDF5", sky = "#211E36";
+const quarters = [["Q4",484507],["Q2",466140],["Q3",435059],["Q1",422875]];
+const annual = quarters.reduce((sum,[,n])=>sum+n,0);
+const popular = 1739707, pace = quarters[0][1] * 4;
+const chapters = [
+  { start:0, end:4, title:"The rise of Tesla", text:"2023 IN NUMBERS" },
+  { start:4, end:9, title:"Quarterly deliveries", text:"Q4 LED THE YEAR" },
+  { start:9, end:14, title:"Model mix", text:"OF ALL 2023 DELIVERIES" },
+  { start:14, end:19, title:"Annualized pace", text:"IF Q4 REPEATED FOUR TIMES" },
+  { start:19, end:24, title:"The daily rhythm", text:"ON AVERAGE IN 2023" }
+];
+const events = [
+  {t:0, sfx:"impact"},
+  ...chapters.slice(1).map(c => ({t:c.start - 0.2, sfx:"whoosh"})),
+  ...[0.57, 4.23,4.54,4.85,5.16,5.56, 9.3,9.6,9.9,10.2,10.5,
+      14.28,14.62,15,15.38,15.8,19.3,19.6,19.9,20.2,20.5].map(t => ({t,sfx:"data_tick"})),
+  {t:20.85, sfx:"chime"}
+].sort((a,b) => a.t-b.t);
+const stage = new ExplainerStage({
+  id:"kinetic-data-poster", title:"The Rise of Tesla in 2023", duration:24.0, fps:30,
+  bg:sky, chapters, captions:chapters.map(({start,end,text}) => ({start,end,text})), events
+});
+const g = stage.ctx;
+function local(x,y,scale,draw) {
+  g.save(); g.translate(x,y); g.scale(scale,scale); draw(); g.restore();
+}
+function grad(x,y,X,Y,...colors) {
+  const fill = g.createLinearGradient(x,y,X,Y);
+  colors.forEach((c,i) => fill.addColorStop(i/(colors.length-1),c));
+  return fill;
+}
+function glow(x,y,r,...colors) {
+  const fill = g.createRadialGradient(x,y,0,x,y,r);
+  colors.forEach((c,i)=>fill.addColorStop(i/(colors.length-1),c));
+  return fill;
+}
+function rect(x,y,w,h,c) {
+  g.fillStyle = c; g.fillRect(x,y,w,h);
+}
+function paint(path,fill,stroke,width=1) {
+  if (fill) { g.fillStyle = fill; g.fill(path); }
+  if (stroke) { g.lineWidth = width; g.strokeStyle = stroke; g.stroke(path); }
+}
+function shape(d,...colors) {
+  paint(new Path2D(d),...colors);
+}
+function poly(points,...colors) {
+  const p = new Path2D();
+  points.forEach(([x,y],i) => i ? p.lineTo(x,y) : p.moveTo(x,y));
+  if (colors[0]) p.closePath();
+  paint(p,...colors);
+}
+function dot(x,y,r,fill,stroke,width=1,ry=r) {
+  const p = new Path2D();
+  p.ellipse(x,y,r,ry,0,0,TAU);
+  paint(p,fill,stroke,width);
+}
+function arc(r,a,b,color,width) {
+  const path = new Path2D();
+  path.arc(0,0,r,a,b);
+  paint(path,null,color,width);
+}
+
+// Cap-height sizing keeps the white and gold lines on the same optical axis.
+const display = 'Impact, "DIN Condensed", "Arial Narrow", sans-serif';
+const body = '"Arial", "Helvetica Neue", sans-serif';
+function type(str,x,y,w,h,color=paper,role="title",align="center",spacing=0) {
+  const face = role === "label" ? body : display;
+  const weight = face === body ? 800 : 700;
+  g.save();
+  g.font = weight+" 100px "+face;
+  const cap = g.measureText("H").actualBoundingBoxAscent || 74;
+  const size = Math.min(100*h/cap, 100*(w-spacing*str.length)/g.measureText(str).width);
+  const half = size*cap/200;
+  const stroke = role === "title" || role === "number" ? Math.min(7,h*.042) : 0;
+  if(color===gold) color=grad(x,y-half,x,y+half,"#FFDF73",gold,"#FFBB37");
+  g.shadowOffsetY = stroke*.86; g.shadowColor = "#0A0914EB";
+  stage.drawText(str,x,y+half,{
+    family:face,weight,size,color,align,role,letterSpacing:spacing,maxWidth:w,
+    strokeColor:ink,strokeWidth:stroke
+  });
+  g.restore();
+}
+function band(text,x,y,w,h) {
+  rect(x-w/2+6,y-h/2+8,w,h,"#260F22A3");
+  rect(x-w/2,y-h/2,w,h,ink);
+  rect(x-w/2,y-h/2,9,h,scarlet);
+  type(text,x+4,y,w-50,h*.62,paper,"caption","center",2);
+}
+
+// Stars, distant sandstone and foreground escarpments have separate tracking speeds.
+const rng = createRng(153);
+const stars = Array.from({length:1180},()=>[rng(),rng(),rng()**3]);
+const ridges = [0,1,2].map(i=>Array.from({length:32},(_,j)=>[
+  (j-3)*146+42*rng(), 54*i-122-117*rng()+43*Math.sin(j*1.6+i)
+]));
+function landscape(st,t,horizon,drive=false,sunset=false) {
+  const {W,H} = st;
+  const bleed = 112, width = W+bleed*2;
+  rect(-bleed,-bleed,width,H+2*bleed,grad(0,0,0,horizon,"#15142A",sky,"#372D49","#984250"));
+  const sx = W*(sunset ? .795 : drive ? .69 : .31), sy = horizon-112;
+  rect(-bleed,-bleed,width,H+2*bleed,glow(sx,sy,W*.47,"#FFAA65D9","#D042343D","#BA314000"));
+  for (const [u,v,s] of stars) {
+    const a = (.18+s*.46)*(1-v*v);
+    const x = (u*width+width-t*(1+3*s))%width-bleed;
+    g.globalAlpha = a;
+    dot(x,v*(horizon+bleed)-bleed,.65+1.12*s,paper);
+  }
+  g.globalAlpha = 1;
+  if (sunset) {
+    // Leave the plant behind. A low sun takes its place in the last spread.
+    local(sx,horizon-53,1,()=>{
+      dot(0,0,360,glow(0,0,360,"#FFCE59","#F8723866","#E7573500"));
+      dot(0,0,112,grad(0,-112,0,0,"#FFEFB2",gold,"#F8974A"));
+      g.beginPath(); g.arc(0,0,112,0,TAU); g.clip();
+      for(let i=0;i<6;i++) rect(-112,-70+14*i,224,2+i*.8,"#F47345");
+    });
+  }
+  const fills = [["#F28C60","#B33F47"],["#B93840","#72213B"],["#601D34","#25152D"]];
+  for (let i=0;i<3;i++) {
+    const offset = t*(drive?[12,36,85]:[3,8,16])[i];
+    const ridge = ridges[i].map(([x,y])=>{
+      const valley = sunset ? Math.max(0,1-Math.abs(x-offset-sx)/475) : 0;
+      return [x-offset,horizon+y*(1-.84*valley)];
+    });
+    const fill = grad(0,horizon-220+i*50,0,horizon+70,...fills[i]);
+    poly([[-bleed,H+bleed],...ridge,[W+bleed,H+bleed]],fill);
+    for(let j=1;j<ridge.length;j++) {
+      const [x,y] = ridge[j], [px,py] = ridge[j-1];
+      if (x < -bleed || px > W+bleed) continue;
+      if (y<py) {
+        poly([[px,py],[x,y],[x-45,y+102],[px-120,horizon+130]],
+          grad(0,y,0,horizon+25,["#FFBA75","#F9654C","#A93644"][i],"#A02D3900"));
+        poly([[px,py],[x,y],[x-24,y+13]],["#FFD48A","#F99863","#CE4848"][i]);
+      } else {
+        poly([[px,py],[x,y],[x-76,horizon+80],[px-65,py+157]],"#35152C3D");
+      }
+    }
+  }
+  rect(-bleed,horizon-180,width,H-horizon+300,grad(0,horizon-180,0,H,"#1B122900","#120F25BF"));
+  if (!drive) {
+    // Sink the backlit ridge behind the lowest row of figures.
+    const y = st.isPortrait ? 1230 : 563;
+    rect(-bleed,y,width,H-y+bleed,grad(0,y,0,H,"#1B102400","#1811285E","#1A1028B0"));
+  }
+}
+function road(st,t,y) {
+  const w = st.W, h = st.H-y;
+  rect(-112,y,w+224,h+112,grad(0,y,0,st.H,"#C9483D","#692138","#32182F",ink));
+  rect(-112,y,w+224,5,"#FFB078");
+  for (let i=0;i<19;i++) {
+    const p = (i/19)**2;
+    rect(-112,y+p*h,w+224,2+p*4,i%2 ? "#F064493D" : "#210F2933");
+  }
+  // The shoulder crawls in the distance. The near lane rushes past the lens.
+  for(const [level,speed] of [[.09,290],[.76,895]]) {
+    const spacing = 320+345*level;
+    for (let j=-1;j<8;j++) {
+      const x = j*spacing-(t*speed)%spacing, top = y+h*level;
+      const d = 8+23*level, length=spacing*.62;
+      poly([[x,top],[x+length,top],[x+length-3*d,top+d],[x-3*d,top+d]],
+        grad(0,top,0,top+d,"#FFB85D","#EC6145"));
+    }
+  }
+  for (let i=0;i<23;i++) {
+    const pos = (i*457+t*(415+i*22))%(w+650);
+    rect(w+128-pos,y-46+i*10,54+i*7,2+(i%3),i%4===0?gold:"#FF9D80A6");
+  }
+}
+
+// Longitude/latitude contours simplified for the map medallion.
+const coasts = [
+  [[-165,67],[-142,70],[-125,69],[-106,73],[-87,71],[-90,58],[-79,53],[-66,60],[-55,49],[-70,45],[-75,36],[-80,26],[-84,31],[-97,25],[-96,18],[-86,20],[-82,10],[-78,9],[-89,13],[-105,19],[-121,34],[-126,51],[-144,59],[-165,55]],
+  [[-80,9],[-72,12],[-52,4],[-48,-2],[-35,-6],[-40,-20],[-54,-33],[-67,-54],[-74,-49],[-72,-28],[-81,-5],[-76,1]],
+  [[-73,78],[-25,83],[-18,71],[-43,59],[-52,68]],
+  [[-17,15],[-9,29],[0,36],[12,37],[23,32],[33,31],[42,12],[51,12],[41,-2],[39,-16],[32,-28],[20,-35],[13,-24],[9,1],[0,6],[-11,5]],
+  [[-10,36],[-9,44],[-2,44],[-5,49],[9,55],[6,61],[22,70],[33,70],[30,60],[44,67],[59,69],[79,72],[104,76],[143,71],[177,64],[161,54],[139,49],[123,38],[121,23],[106,8],[96,18],[78,7],[68,24],[56,26],[49,15],[41,13],[34,30],[27,40],[21,37],[13,45],[15,38],[5,44]],
+  [[-8,51],[-5,59],[1,52]],[[49,-13],[50,-24],[45,-25]]
+];
+function spherePoint(lon,lat) {
+  const a = lon*TAU/360, b = lat*TAU/360;
+  return new THREE.Vector3(Math.sin(a)*Math.cos(b),-Math.sin(b),Math.cos(a)*Math.cos(b));
+}
+// Densify the coast before rotation so a hidden stretch follows the globe's rim.
+const land = coasts.map(loop=>loop.flatMap(([a,b],i)=>{
+  const [c,d] = loop[(i+1)%loop.length];
+  const n = Math.ceil(Math.hypot(c-a,d-b)/3);
+  return Array.from({length:n},(_,j)=>spherePoint(lerp(a,c,j/n),lerp(b,d,j/n)));
+}));
+const grid = [];
+for(let i=-75;i<=75;i+=15)
+  grid.push(Array.from({length:91},(_,j)=>spherePoint(j*4-180,i)));
+for(let i=-180;i<180;i+=15)
+  grid.push(Array.from({length:46},(_,j)=>spherePoint(i,j*4-90)));
+function globe(x,y,r,u) {
+  const spin = new THREE.Matrix4().makeRotationFromEuler(
+    new THREE.Euler(-.39,.98-.098*u,-.17,"ZXY"));
+  const project = v => v.clone().applyMatrix4(spin);
+  local(x,y,r/320,()=>{
+    dot(0,0,362,glow(0,0,362,"#98CCFF00","#98CCFF00","#86ADF51A","#75A0F000"));
+    dot(0,0,322,grad(-170,-270,130,233,"#768EB6","#384571","#19182E"),ice,3);
+    g.save();
+    const mask = new Path2D();
+    mask.arc(0,0,320,0,TAU); g.clip(mask);
+    const fill = grad(-95,-295,84,210,"#EBF1FA","#98B5DA","#4C5B93");
+    for(const outline of land) {
+      const pts = outline.map(project);
+      if (pts.every(p=>p.z<0)) continue;
+      poly(pts.map(p=>{
+        const k = p.z<0 ? 326/Math.hypot(p.x,p.y) : 320;
+        return [k*p.x,k*p.y];
+      }),fill,"#C6DBF5",1.7);
+    }
+    for (const line of grid) {
+      const p = new Path2D();
+      let visible = false;
+      for(const v of line) {
+        const q = project(v);
+        if(q.z>=0) {
+          if(visible) p.lineTo(q.x*320,q.y*320);
+          else p.moveTo(q.x*320,q.y*320);
+        }
+        visible = q.z>=0;
+      }
+      paint(p,null,"#DDEEFF45",1.25);
+    }
+    dot(0,0,321,glow(-134,-148,475,"#FFEFDE25","#1A194A05","#120F32B0"));
+    dot(0,0,320,glow(0,0,320,"#A8D7FF00","#A8D7FF00","#A8D7FF00","#A8D7FF00","#BADFFF54"));
+    arc(318,2.8,5.47,"#F3F6FC",5);
+    g.restore();
+    // Both route endpoints are attached to the rotating map. The light follows
+    // the same projected quadratic as the ink, including at arbitrary seeks.
+    const a = project(spherePoint(-98,30)).multiplyScalar(320);
+    const b = project(spherePoint(13,52)).multiplyScalar(320);
+    const path = new Path2D();
+    path.moveTo(a.x,a.y); path.quadraticCurveTo(-26,-301,b.x,b.y);
+    paint(path,null,"#342239A8",9); paint(path,null,gold,4);
+    const f = (u*.43)%1;
+    const route = (a,c,b)=>lerp(lerp(a,c,f),lerp(c,b,f),f);
+    for(const v of [a,b]) {
+      dot(v.x,v.y,15,ink,paper,2);
+      dot(v.x,v.y,9,scarlet);
+    }
+    const px = route(a.x,-26,b.x), py = route(a.y,-301,b.y);
+    dot(px,py,28,glow(px,py,28,"#FFCB4C","#FFCB4C00"));
+    dot(px,py,7,paper,gold,3);
+  });
+}
+
+// The camera orbits the plant. Project face details and cast shadows in the
+// same world coordinates as the walls so they stay locked through the move.
+const camera = new THREE.OrthographicCamera(-500,500,500,-500,1,3000);
+function factory(x,y,k,t,yaw,elevation) {
+  local(x,y,k,()=>{
+    camera.position.set(1000*Math.sin(yaw),1000*elevation,1000*Math.cos(yaw));
+    camera.lookAt(0,0,0); camera.updateMatrixWorld();
+    function xy(a,b,c) {
+      const q = new THREE.Vector3(a,b,c).project(camera);
+      return [q.x*500,-q.y*500];
+    }
+    function slab(a,b,c,w,h,d,front,side,top,edge=ink) {
+      const A=xy(a,b,c+d), B=xy(a+w,b,c+d), C=xy(a+w,b,c);
+      const D=xy(a,b+h,c+d), E=xy(a+w,b+h,c+d), F=xy(a+w,b+h,c), G=xy(a,b+h,c);
+      poly([A,B,E,D],front,edge,2);
+      poly([B,C,F,E],side,edge,2);
+      poly([D,E,F,G],top,edge,2);
+    }
+    const depth = Math.hypot(1,elevation);
+    const wall = grad(-260,-120,245,60,"#FFF1DB","#CDDBF5","#8A9BC6");
+    const side = grad(244,-180,300,55,"#6579A2","#344065","#20263C");
+    const offset = xy(0,0,0);
+    function onFace(a,b,c,draw) {
+      const [px,py]=xy(a,b,c), [dx,dy]=xy(1,0,0);
+      g.save();
+      g.transform(dx-offset[0],dy-offset[1],0,1/depth,px,py);
+      draw(); g.restore();
+    }
+
+    dot(0,54,408,glow(0,54,408,"#130C29C9","#180F3199","#21112C00"),null,0,112);
+    slab(-352,-17,-154,716,16,323,"#35233E",ink,"#535371");
+    poly([xy(-305,0,123),xy(306,0,123),xy(357,0,162),xy(-284,0,162)],"#1A112BA8");
+    slab(-305,0,-124,610,123,248,wall,side,paper);
+    for(let j=0;j<25;j++) poly([xy(24*j-295,4,125),xy(24*j-295,97,125)],null,"#48578155",2);
+    for(let j=0;j<7;j++) {
+      const c = -112+j*34;
+      slab(305,10,c,5,68,23,"#6278A6","#191B34",ice);
+      poly([xy(311,64,c),xy(311,64,c+23)],null,j%3 ? "#7997C1" : "#FFC070",6);
+    }
+    // Loading bays sit in a recessed, shaded apron.
+    onFace(-292,0,125,()=>{
+      rect(0,-67,229,67,"#485E88");
+      for(let j=0;j<5;j++) {
+        const a = 4+j*45;
+        rect(a,-56,40,56,ink);
+        rect(a+2,-53,36,49,grad(0,-53,0,0,"#334268","#8DA0C6"));
+        for(let n=0;n<5;n++) rect(a+2,-47+n*9,36,2,"#192443B3");
+        rect(a+3,-62,33,3,j===Math.floor(t*2)%5 ? paper : "#FFBC5A");
+      }
+      rect(0,-102,596,18,"#24234240");
+    });
+    for(let j=0;j<3;j++) {
+      onFace(150+j*54,44,126,()=>{
+        dot(0,0,22,ink,steel,4); g.rotate(2*t);
+        for(let i=0;i<5;i++) {
+          shape("M0 0 Q-10 -21 4 -16 L4 -6Z",steel); g.rotate(TAU/5);
+        }
+        dot(0,0,4,paper);
+      });
+    }
+    onFace(33,50,126,()=>{
+      shape("M-6 -37 H29 L7 -8 H26 L-22 39 L-9 5 H-28Z",scarlet,"#FFF8DD",2);
+    });
+    slab(-310,99,-129,620,15,258,scarlet,"#98162A","#FF8177");
+    slab(-317,114,-136,634,9,272,paper,steel,paper);
+    // Solar glass in four banks. Broader modules avoid a flickering white grid.
+    const reflection = 240*Math.sin(4*yaw);
+    const glass = grad(reflection-420,-250,reflection+260,-105,"#253052","#597BA4","#243156","#17203C");
+    for(let row=0;row<6;row++) for(let col=0;col<16;col++) {
+      const a = col*36-294+Math.floor(col/4)*5, c = row*37-110;
+      poly([xy(a,124,c),xy(a+34,124,c),xy(a+34,124,c+35),xy(a,124,c+35)],glass);
+    }
+    const strip = 90*Math.sin(t*.92);
+    poly([xy(strip-126,125,-110),xy(strip-56,125,-110),xy(strip+108,125,110),xy(strip+38,125,110)],"#CAEAFE30");
+    for(let i=0;i<3;i++) {
+      const a = 155+i*38;
+      poly([xy(a,125,-62),xy(a+25,125,-62),xy(a+65,125,-25),xy(a+33,125,-25)],"#10152FC9");
+      slab(a,125,-106,25,28,44,ice,steel,paper);
+    }
+
+    // Counterweighted welding arm, with a stationary footing and moving elbow.
+    const [bx,by] = xy(335,0,93);
+    local(bx,by,1,()=>{
+      rect(-33,-24,66,24,ink); rect(-26,-23,52,15,steel);
+      g.translate(0,-28);
+      for(const [length,angle] of [[139,.25+Math.sin(t*1.7)*.19],[114,-1.46+Math.cos(t*1.7)*.24]]) {
+        g.rotate(angle);
+        rect(-15,-length,30,length,ink);
+        rect(-11,-length,22,length,steel); rect(-11,-length,6,length,ice);
+        rect(4,-length+17,4,length-37,"#475884");
+        dot(0,0,23,steel,ink,4); dot(0,0,12,"#31406B",ice,2);
+        g.translate(0,-length);
+      }
+      dot(0,0,16,scarlet,ink,4);
+      shape("M-10 -5 L-33 -4 L-41 21 M10 -5 L31 -4 L39 21",null,ink,7);
+    });
+  });
+}
+
+function wheel(x,y,r,t) {
+  local(x,y,r/100,()=>{
+    g.scale(.78,1);
+    dot(22,0,101,ink);
+    dot(0,0,100,grad(-40,-100,40,87,"#161326","#443448","#161322"),ink,6);
+    dot(0,0,86,null,"#635465",3);
+    dot(0,0,73,"#101322",grad(-60,-60,60,75,paper,steel,"#C1D3DA"),5);
+    arc(94,1.91,3.84,"#F479554D",3);
+    arc(80,3.54,4.52,"#FCE7CE",2);
+    dot(0,0,56,"#485267","#232A3E",5);
+    shape("M33 -44 Q70 -7 44 34 L30 25 L20 -27Z",scarlet);
+    g.rotate(t*485/r);
+    for(let i=0;i<10;i++) {
+      g.rotate(TAU/10);
+      shape("M-12 -69 L5 -71 L11 -29 L4 -9 L-6 -13 L1 -33Z","#95ABC9");
+      shape("M-12 -69 L-6 -69 L5 -32 L-6 -13 L-2 -34Z",paper);
+      dot(0,-48,2.6,ink);
+    }
+    dot(0,0,20,"#3D4D67",ink,4); dot(0,0,9,ice);
+  });
+}
+
+// Original three-quarter fastback, 1000 × 450 design units. Highlights ride the fenders.
+function sedan(x,y,k,t) {
+  local(x,y,k,()=>{
+    dot(490,396,501,"#190F2199",null,0,44);
+    dot(545,405,413,"#130F1E",null,0,29);
+    dot(644,437,122,"#100F19E0",null,0,11);
+    dot(166,387,100,"#100F19E0",null,0,8);
+    shape("M96 280 L968 308 L915 403 L658 432 L137 378Z",ink);
+    wheel(882,335,87,t);
+    wheel(165,301,86,t);
+    wheel(644,333,106,t);
+    g.translate(0,1.7*Math.sin(t*8));
+    shape(`M40 163 L114 133 Q245 14 381 11 Q535 3 605 42 Q664 72 764 154
+      Q920 179 965 230 L986 269 L979 315 L990 341 L976 378
+      Q860 419 730 406 L725 353 C727 180 565 172 557 337 L556 398
+      L240 361 C257 177 110 137 97 333 L40 310 L18 255 L24 223Z`,
+      grad(0,11,0,400,"#FF7763","#FF3546","#C5092B","#6C0C27"),ink,8);
+    // Roof, front glass and the swept side window.
+    shape("M133 138 Q252 20 384 20 Q533 11 598 49 Q671 88 749 156 L471 171Z",ink);
+    const glass = new Path2D("M422 42 Q529 23 600 58 Q653 86 735 153 L495 158Z");
+    paint(glass,grad(550,30,565,151,"#1A2240","#6382AC","#FFB680"));
+    g.save(); g.clip(glass);
+    const drift = (t*45)%130;
+    for(let i=0;i<4;i++) {
+      local(420+i*130-drift,106,1,()=>{
+        shape("M0 22 L72 -2 L108 16 L130 22 V65 H0Z","#232443");
+        shape("M0 22 L72 -2 L54 15Z","#AD5860");
+      });
+    }
+    local(43*Math.sin(1.85*t),0,1,()=>{
+      shape("M429 17 L480 17 L632 161 L549 161Z M495 17 L510 17 L675 161 L652 161Z",
+        grad(520,32,569,159,"#EAF7FF15","#E9F8FF77","#FFE4B626"));
+    });
+    g.restore();
+    shape("M158 133 Q284 32 390 40 L457 155Z",grad(231,45,245,147,"#869ED0","#273449",ink));
+    shape("M198 125 Q293 53 360 51 L257 140Z","#BCD8FD55");
+    shape("M295 136 L317 46 L339 41 L321 146Z M221 137 L266 66 L274 68 L240 142Z",ink);
+    shape("M140 140 L463 164 L484 166 M411 34 Q345 16 261 49",null,"#FFD1A1",4);
+    shape("M155 110 Q288 -7 495 18 Q296 0 155 110Z","#FFCAA1");
+    // Lower sill, door seams and handles.
+    shape("M242 239 L536 278 L545 237 L556 364 L249 344Z","#AA092C");
+    shape("M242 249 L533 284 L271 283Z","#E42139");
+    shape("M241 357 L552 393 L553 373 L251 333Z",ink);
+    shape("M259 332 L547 367 L549 372 L255 340Z","#FF6359");
+    shape("M312 154 Q293 213 311 334 M471 170 Q501 243 488 355",null,"#690C24",3);
+    shape("M151 154 L467 183 L556 216 L449 197 L218 175Z","#FF806B");
+    shape("M239 183 l37 3 M348 194 l40 4",null,ink,6);
+    shape("M461 165 L481 193 L455 193 L417 170Z",ink);
+    shape("M469 159 Q441 141 411 148 L401 162 Q404 179 455 179Z",scarlet,ink,5);
+    shape("M410 155 L449 153 L418 160Z",paper);
+    shape("M41 171 L118 168 L95 197 L32 201Z","#7A051E",ink,4);
+    shape("M42 179 L106 174 L90 184 L39 191Z","#FFAE7B");
+    // Hood reflections and wheel-arch pinstripes.
+    shape("M498 176 L766 161 Q903 189 951 229 L779 251 Q653 201 498 176Z",
+      grad(698,161,707,254,"#FF8A69","#FF4741","#F62139"));
+    shape("M542 179 Q666 184 775 242 L656 202Z M773 166 L906 222 L859 193Z","#FFAC85");
+    shape("M535 308 C543 167 719 174 738 331 C720 215 586 158 535 308Z","#FF9E83");
+    shape("M92 249 Q137 119 231 237 Q154 130 92 249Z","#FF7565");
+    shape("M742 289 L877 309 L976 269 L963 329 L817 358 L751 339Z",
+      grad(742,309,964,305,"#9E102C","#E11734","#BA0929"));
+    shape("M765 301 L881 316 L947 289 L884 328Z","#FF614E79");
+    shape("M726 356 Q865 395 981 336 L975 376 Q842 418 735 402Z","#211624",ink,4);
+    shape("M750 376 Q846 404 968 355 Q854 417 744 390Z","#5D6377");
+    shape("M724 328 L798 360 L748 355Z M978 298 L946 340 L976 328Z",ink);
+    // Faceted headlamps, light pipes and the specular sweep.
+    shape("M674 226 Q734 227 817 269 L792 289 L728 275Z M965 232 L932 269 L931 285 L979 262Z",ink,ink,5);
+    shape("M691 233 Q744 240 800 269 L782 278 L735 265Z M965 242 L943 266 L971 255Z",ice);
+    shape("M703 240 L739 260 L793 272 M944 273 L968 260",null,"#FFFFFF",6);
+    shape("M837 267 L875 267 L856 276Z",paper);
+    const glint = 290+148*Math.sin(1.9*t);
+    shape("M"+glint+" "+(135+glint*.12)+" l86 12 l-66 -3Z","#FFF7C9BD");
+    dot(752,258,46,glow(752,258,46,"#EBF8FFA8","#EBF8FF00"));
+  });
+}
+
+// Accelerated stopwatch. One turn is 60 seconds and the needle lands on
+// the same 17.4-second interval as the printed takeaway at the chime.
+const interval = 365*86400/annual;
+function dial(x,y,r,u) {
+  local(x,y,r/320,()=>{
+    const crown = grad(-51,-365,52,-365,"#62739E",paper,"#7786AF","#32364F");
+    rect(-28,-364,56,49,ink); rect(-21,-364,42,45,steel);
+    rect(-54,-378,108,32,ink); rect(-49,-373,98,21,crown);
+    for(let i=-43;i<48;i+=9) rect(i,-373,3,21,"#18223E77");
+    dot(0,8,333,ink);
+    dot(0,0,328,grad(-177,-260,189,256,paper,steel,ink,ice),ink,6);
+    dot(0,0,309,grad(-207,-210,133,194,"#363853","#17172D","#30223A"),ink,9);
+    arc(297,0,TAU,steel,2);
+    arc(221,0,TAU,"#8199C77D",2);
+    arc(210,0,TAU,"#8497CE40",1.5);
+    const quarter = TAU/4;
+    const stop = interval*TAU/60;
+    const angle = stop*smoothstep(.04,1.85,u);
+    arc(288,-quarter,stop-quarter,"#76404A",13);
+    if(angle>0) arc(288,-quarter,angle-quarter,gold,13);
+    g.save();
+    for(let i=0;i<60;i++) {
+      const major = i%5===0;
+      rect(major?-4:-1.8,-271,major?8:3.6,major?39:17,major?paper:steel);
+      g.rotate(TAU/60);
+    }
+    g.restore();
+    g.save(); g.rotate(stop);
+    shape("M-12 -305 H12 L0 -283Z",scarlet,paper,2);
+    g.restore();
+    g.rotate(angle);
+    g.save(); g.translate(6,9);
+    shape("M-12 59 L-3 -284 L4 -284 L12 59Z","#090815A3");
+    g.restore();
+    shape("M-11 58 L-4 -289 L4 -289 L11 58Z",scarlet,ink,3);
+    shape("M-8 24 L-3 -282 L-2 -18Z","#FFAB83");
+    dot(0,0,27,crown,ink,6); dot(0,0,14,scarlet,ink,4);
+  });
+}
+
+// Give the illustration a local pivot. Scale and truck it independently of
+// the type, which stays on the much slower full-poster camera.
+function track(st,cx,cy,zoom,dx,dy,draw) {
+  const shift = 1-1/zoom;
+  st.useCamera({zoom,x:(cx-st.W/2)*shift-dx/zoom,y:(cy-st.H/2)*shift-dy/zoom},draw);
+}
+function cover(st,t,u,closing) {
+  const p = st.isPortrait, s = st.safe;
+  const x = p ? st.W/2 : s.right-442;
+  const w = p ? s.w-26 : 856;
+  const y = s.top+(p ? 79 : 78);
+  const roadY = p ? 1492 : 799;
+  const travel = u/(closing?5:4);
+  const roll = Easing.easeOutCubic(u/.94);
+  landscape(st,t,roadY,true,closing && !p);
+  road(st,t,roadY);
+  if (closing) {
+    // Drop the factory on the return shot so the second hand clears the car.
+    dial(p ? 540 : 418,p ? 1165 : 384,(p ? 312 : 278)*(1.05-.09*travel),u);
+  } else {
+    globe(p ? 363 : 453,p ? 1107 : 419,(p ? 302 : 357)*(1.04-.12*travel),u);
+    factory(p ? 743 : 1525,p ? 1172 : 858,(p ? .76 : .825)*(.91+.1*roll+.05*travel),
+      t,.67-.28*travel,.48-.19*travel);
+  }
+  const k = p ? .985 : closing ? 1.155 : 1.06;
+  const cx = p ? 540 : closing ? 625 : 565;
+  const cy = p ? 1510 : closing ? 735 : 719;
+  track(st,cx,cy,.92+.06*roll+.065*travel,
+    (roll-1)*(p?54:66)+(travel-.5)*(p?15:42),16*(1-roll),()=>{
+    sedan(cx-498*k,cy-216*k,k,t);
+  });
+  type(closing?"ONE TESLA EVERY":"THE RISE OF",x,y,w,p ? 108 : 110,paper,"title","center",closing?4:8);
+  const mainY = y+(p ? 243 : 204);
+  if (closing) {
+    type(interval.toFixed(1)+" SEC",x,mainY,w,p ? 244 : 216,gold,"number");
+  } else {
+    type("TESLA",x,mainY,w,p ? 281 : 238,gold,"title","center",9);
+  }
+  band(chapters[closing?4:0].text,x,y+(p ? 480 : 405),w,p ? 106 : 92);
+}
+
+function ranked(st,t,u) {
+  const p = st.isPortrait, s = st.safe;
+  const x = p?st.W/2:s.left+404, w = p?s.w-20:790;
+  const y = s.top+(p ? 70 : 81);
+  const d = u/5, enter = Easing.easeOutCubic(u/1.3);
+  landscape(st,t,p ? 1845 : 1065);
+  globe(p ? 309 : 376,p ? 790 : 755,p ? 182 : 226,u);
+  const cx = p ? 588 : 510, cy = p ? 829 : 819;
+  track(st,cx,cy,.86+.13*enter+.069*d,46*(1-enter)-19*d,36*(1-enter),()=>{
+    factory(cx,cy,p ? .91 : 1.09,t,.71-.36*d,.54-.23*d);
+  });
+  type("TESLA DELIVERIES",x,y,w,85,paper,"title","center",3);
+  // The lengths reveal in rank order. Print the final values from frame one
+  // so a still taken mid-animation never reports a fictitious annual total.
+  type(formatNumber(annual),x,y+(p ? 167 : 153),w,162,gold,"number");
+  band(chapters[1].text,x,y+(p ? 330 : 315),w,82);
+  const left = p?s.left+12:s.right-811, right = s.right-12;
+  const top = p ? 1056 : 168, step = p ? 140 : 181;
+  type("2023 BY QUARTER",left,top,right-left,50,ice,"label","left",2);
+  rect(left,top+50,right-left,2,"#DFE6FF87");
+  quarters.forEach(([label,n],i)=>{
+    const yy = top+(p ? 117 : 144)+step*i;
+    const color = i===0 ? gold : ice;
+    type(label,left,yy,127,62,color,"title","left");
+    type(formatNumber(n),right,yy,right-left-160,62,color,"number","right");
+    const y0 = yy+51, h = p ? 25 : 34;
+    const length = (right-left)*n/quarters[0][1];
+    const f = stagger(u,i,.03,.31,.86);
+    rect(left,y0,right-left,h+4,"#100F19B8");
+    rect(left,y0,length,h-6,i?"#424967":"#866437");
+    rect(left,y0,length*f,h,i ? "#44527D" : "#C3642B");
+    rect(left,y0,length*f,h-6,grad(left,y0,right,y0,i?steel:"#F9A439",color));
+    rect(left,y0,length*f,3,i?ice:"#FFF0A2");
+    rect(left+length-5,y0,5,h-6,color);
+  });
+}
+
+function mix(st,t,u) {
+  const p = st.isPortrait, s = st.safe;
+  const x = p?st.W/2:s.right-383, w = p?s.w-24:745;
+  const y = s.top+(p ? 76 : 83);
+  landscape(st,t,p ? 1820 : 1105);
+  const share = popular/annual;
+  const f = Easing.easeOutCubic(u/1.36);
+  const d = u/5;
+  // The sunset and the comparison symbol use exactly the same area scale.
+  const r = (p ? 334 : 369)*(.76+.22*f+.04*d);
+  const dx = p ? 418 : 445, dy = p ? 1051 : 531;
+  const otherX = p ? 890 : 941;
+  const smallR = r*Math.sqrt((annual-popular)/popular);
+  dot(dx,dy,r+14,null,"#FFD467BB",3);
+  dot(dx,dy,r,grad(dx,dy-r,dx,dy+r,"#FFEA93",gold,"#ED7438"),ink,6);
+  local(dx,dy,r/320,()=>{
+    g.beginPath(); g.arc(0,0,317,0,TAU); g.clip();
+    // Mountains recede within the gold disc. The roadway is cropped at the
+    // circle, so neither the car nor its contact shadow distorts the symbol.
+    const drift = 64*d;
+    local(-drift,0,1,()=>{
+      shape("M-380 -5 L-291 -85 L-239 -55 L-145 -90 L-23 -28 L160 -67 L234 -34 L321 -110 L414 -53 V98 H-380Z","#EF9139");
+      shape("M-380 -17 L-291 -85 L-313 -43 L-183 32 L-145 -90 L-88 23 L321 -110 L267 -41 L368 52 H-380Z","#FFB344");
+      shape("M-380 12 L-305 -21 L-177 27 L-56 -12 L82 10 L219 -43 L273 -3 L397 -41 V108 H-380Z","#C05637");
+    });
+    rect(-320,73,640,252,grad(0,73,0,320,"#9A3134","#EA6933","#FFAA44"));
+    for(let i=0;i<13;i++) rect(-320,76+i*19,640,2+i*.6,"#FFC452BA");
+    const lane = (215*u)%294;
+    for(let i=-1;i<=2;i++){
+      const x = i*294-lane;
+      poly([[x,173],[x+176,173],[x+139,185],[x-37,185]],"#FFDD79");
+    }
+    const k = .536+.043*f+.018*d;
+    sedan(-500*k-16*(1-f)+13*(d-.5),-208*k,k,t);
+  });
+  dot(otherX,dy,smallR+10,null,ice,2);
+  dot(otherX,dy,smallR,grad(otherX,dy-smallR,otherX,dy+smallR,paper,ice,steel),ink,4);
+  type(((1-share)*100).toFixed(1)+"%",otherX,dy,smallR*1.68,smallR*.7,ink,"caption");
+
+  type("MODEL 3 AND Y",x,y,w,91,paper,"title","center",3);
+  type((share*100).toFixed(1)+"%",x,y+(p ? 211 : 213),w,245,gold,"number");
+  band(chapters[2].text,x,y+(p ? 408 : 422),w,89);
+  const left = x-w/2, right = x+w/2;
+  [popular,annual-popular].forEach((n,i)=>{
+    const yy = (p?1496:750)+i*(p?127:135);
+    const color = i ? ice : gold;
+    dot(left+17,yy,16,color,ink,3);
+    type(i?"OTHERS":"MODEL 3 / Y",left+54,yy,w*.43,38,paper,"label","left");
+    type(formatNumber(n),right,yy,w*.48,67,color,"number","right");
+    if(!i) rect(left,yy+64,w,2,"#CEDDF47D");
+  });
+}
+
+function projection(st,t,u) {
+  const p = st.isPortrait, s = st.safe;
+  const x = p?st.W/2:s.left+425, w = p?s.w-24:833;
+  const y = s.top+(p ? 69 : 85);
+  const d = u/5, pull = Easing.easeOutCubic(u/1.66);
+  landscape(st,t,p ? 1855 : 1090);
+  // Crane up and away from the assembly line as the columns rise.
+  const cx = p ? 540 : 506, cy = p ? 822 : 804;
+  track(st,cx,cy,1.08-.12*pull-.05*d,24*d,18*(1-pull),()=>{
+    factory(cx,cy,p ? 1.05 : 1.1,t,.31+.47*d,.26+.26*d);
+  });
+  const k = p ? .45 : .665;
+  sedan((p?206:113)+68*pull+77*d,p?775:703,k,t);
+  type("ANNUAL PACE",x,y,w,95,paper,"title","center",3);
+  type(formatNumber(pace),x,y+168,w,163,gold,"number");
+  band(chapters[3].text,x,y+329,w,84);
+  const left = p?s.left+14:s.right-765, right = s.right-14;
+  const top = p ? 1093 : 232, base = p ? 1576 : 850;
+  const width = right-left;
+  const rise = Easing.easeOutCubic(u/1.05);
+  for(let i=1;i<4;i++) rect(left,lerp(top,base,i/4),width,2,"#B2C3EE44");
+  g.save(); g.setLineDash([15,10]);
+  poly([[left,top],[right,top]],null,ice,3); g.restore();
+  type("2 MILLION VEHICLES",left,top-54,width,35,ice,"label","left",1);
+  const bw = width*.374;
+  [annual,pace].forEach((v,i)=>{
+    const bx = left+width*(i ? .75 : .25)-6;
+    const target = (base-top)*v/2000000;
+    const height = target*rise;
+    const a = bx-bw/2, b = a+bw, y0 = base-height;
+    const c = i?gold:ice;
+    const lip = Math.min(9,height*.2);
+    if (rise<1) {
+      rect(a,base-target,bw,target,i?"#FFD05229":"#CAD9FF29");
+      rect(a,base-target,bw,3,c);
+    }
+    if (height>0) {
+      poly([[b,base],[b+16,base-lip],[b+16,y0-lip],[b,y0]],i?"#AF5429":"#515E8F");
+      poly([[a,y0],[b,y0],[b+16,y0-lip],[a+16,y0-lip]],paper);
+      rect(a,y0,bw,height,grad(a,y0,a,base,c,i?"#F49B30":"#829BCD"));
+      if (i && height>118) {
+        // Keep the forecast hatch clear of the dark value at the crown.
+        g.save();
+        g.beginPath(); g.rect(a,y0+118,bw,height-118); g.clip();
+        for(let j=0;j<height+bw;j+=25)
+          poly([[a,base-j],[b,base-j+bw]],null,"#AF49257D",7);
+        g.restore();
+      }
+      rect(a,y0,4,height,"#FFFADF8C");
+      if (rise>.96) {
+        g.save(); g.globalAlpha = smoothstep(.96,1,rise);
+        type((v/1e6).toFixed(2)+"M",bx,base-target+60,bw-28,55,ink,"label");
+        g.restore();
+      }
+    }
+    type(i?"Q4 × 4":"2023 ACTUAL",bx,base+62,bw+39,43,paper,"caption");
+  });
+  rect(left,base,width,5,paper);
+}
+
+const scenes = [cover,ranked,mix,projection,(st,t,u)=>cover(st,t,u,true)];
+stage.start((t,st)=>{
+  const i = chapters.findIndex(ch=>t<ch.end);
+  const index = i<0 ? chapters.length-1 : i;
+  const {start,end} = chapters[index];
+  const u = t-start;
+  g.lineJoin = "round";
+  const entry = 1-Easing.easeOutCubic(u/.53);
+  const exit = index<4 ? smoothstep(end-.38,end,t) : 0;
+  const travel = u/(end-start);
+  // Enter from the new reading column. Resolve to a centered 1:1 poster
+  // on the outgoing cut so its outside labels never cross the safe edge.
+  const zoom = .97+.015*travel+.015*exit-.042*entry;
+  const dx = st.isPortrait ? 0 : (index%2 ? -1 : 1)*entry*33;
+  st.useCamera({zoom,x:dx,y:st.isPortrait?26*entry:9*entry},()=>scenes[index](st,t,u));
+  // A continuous pass of reflected lane markings below the live type area.
+  const cut = index && u<.29 ? u : index<4 && end-t<.29 ? t-end : null;
+  if(cut!==null) {
+    const front = lerp(st.W+960,-820,(cut+.29)/.58);
+    for(let i=0;i<3;i++) {
+      const x = front+135*i, y = st.safe.bottom+43+i*17;
+      poly([[x,y],[x-800,y+13],[x-730,y+24],[x+170,y+9]],i===1?gold:scarlet);
+    }
+  }
+});
+</script>
+</body>
+</html>
