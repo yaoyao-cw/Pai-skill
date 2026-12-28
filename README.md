@@ -36,6 +36,7 @@ PAI 的 agent skill 仓库。按领域分目录存放可被 Grok / Claude / 其�
   nihaixia/                       倪海厦视角的中医经方 Skill（六经辨证；伤寒/金匮/内经/本草/针灸 + 医案；jangviktor-web；无 LICENSE 文件，README 标 MulanPSL-2.0）
 自媒体/
   Easel/                          OpenClaw 自媒体 skill 包（ZJU-REAL）
+  native-subtitle-quote-image/    原生字幕拼图：真实帧做成 3:4 社交长图（chengyi-ai）
   yichen-jianying-edit/           剪映无界面草稿生成/修改与可选原生导出（mcncarl/yichen-skills；私有核心另装）
   cy-carousel/                    AI 科技类小红书图文轮播（封面＋10 页，真实素材 + 手排；chengyi-ai）
   openzine/                       PDF 或图片文件夹转 3D 翻页电子书（独立 HTML，离线可用；JosssphZhou）
@@ -44,6 +45,7 @@ PAI 的 agent skill 仓库。按领域分目录存放可被 Grok / Claude / 其�
 Skills工具/
   luban/                          鲁班：打磨可传播的 Skill 资产（LearnPrompt）
   kitter/                         Kitter CLI skill 库管理（what1f）
+  haiming-app-monetization/       App 商业化：onboarding / 付费墙 / 套餐评估（HammingDev）
   browser-capture/                浏览器 CDP + Hook 抓包与逆向 skill / CLI（duwqijlk，MIT；能力为上游自称，未作运行验证）
 ```
 
@@ -78,6 +80,8 @@ cp -R 自媒体/openzine ~/.grok/skills/openzine
 cp -R 自媒体/handraw-style ~/.grok/skills/handraw-style
 cp -R Skills工具/luban ~/.grok/skills/luban
 cp -R Skills工具/kitter ~/.grok/skills/kitter
+cp -R Skills工具/haiming-app-monetization ~/.grok/skills/haiming-app-monetization
+cp -R 自媒体/native-subtitle-quote-image ~/.grok/skills/native-subtitle-quote-image
 cp -R Skills工具/browser-capture ~/.grok/skills/browser-capture
 ```
 
