@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Through the glass</title>
+</head>
+<body>
+<script type="module">
+import { ExplainerStage } from "../../runtime/stage.js";
+import { THREE, createPhysicalWorld, PhysicalMaterials, drawMonumentType, drawPhysicalCaption } from "../../runtime/physical-world.js";
+
+const acts = [
+  ["In register","Three sheets on one optical axis.","From the front, the three openings read as one."],
+  ["Pull apart","A view between the layers.","The outer frames slide along the desk rails."],
+  ["The core","A prism of cobalt glass.","Light catches each facet as the prism turns."],
+  ["Realign","Three apertures. One sightline.","The frames close around the still-lit core."],
+];
+const chapters = acts.map(([title], i) => ({ title, start: 5 * i, end: 5 * (i + 1) }));
+const captions = acts.map(([, , text], i) => ({ text, start: 5 * i + 0.25, end: 5 * i + 4.85 }));
+const st = new ExplainerStage({
+  id: "saas-spatial-tour", title: "Through the glass", duration: 20, fps: 30,
+  bg: "#FBF9F5", chapters, captions,
+  events: [[2,"ping"],[5.4,"whoosh"],[10.5,"ping"],[17.7,"click"]].map(([t, sfx]) => ({ t, sfx })),
+});
+st.meta.narration = captions.map(cue => cue.text).join(" ");
+st.meta.bgm = "cyber_grid";
+
+const world = createPhysicalWorld("gallery-daylight", { shadowSpan: 7 });
+const { camera, scene } = world;
+camera.zoom = 1.20;
+const M = PhysicalMaterials;
+const hero = new THREE.Group();
+scene.add(hero);
+const TAU = Math.PI * 2;
+const ease = (t, a, b) => THREE.MathUtils.smoothstep(t, a, b);
+
+function mesh(geometry, material, parent, x = 0, y = 0, z = 0) {
+  const part = new THREE.Mesh(geometry, material);
+  part.castShadow = true;
+  part.receiveShadow = true;
+  part.position.set(x, y, z);
+  parent.add(part);
+  return part;
+}
+
+function group(parent, x = 0, y = 0, z = 0) {
+  const assembly = new THREE.Group();
+  assembly.position.set(x, y, z);
+  parent.add(assembly);
+  return assembly;
+}
+
+function outline(w, h, r) {
+  const s = new THREE.Shape();
+  const x = w / 2, y = h / 2;
+  s.moveTo(-x + r, -y);
+  s.lineTo(x - r, -y);
+  s.quadraticCurveTo(x, -y, x, -y + r);
+  s.lineTo(x, y - r);
+  s.quadraticCurveTo(x, y, x - r, y);
+  s.lineTo(-x + r, y);
+  s.quadraticCurveTo(-x, y, -x, y - r);
+  s.lineTo(-x, -y + r);
+  s.quadraticCurveTo(-x, -y, -x + r, -y);
+  return s;
+}
+
+function milled(shape, depth, bevel = 0.035) {
+  const geometry = new THREE.ExtrudeGeometry(shape, {
+    depth, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel,
+    bevelSegments: 3, curveSegments: 20,
+  });
+  return geometry.translate(0, 0, -depth / 2);
+}
+
+function flat(w, d, h, radius, bevel = 0.035) {
+  return milled(outline(w, d, radius), h, bevel).rotateX(-Math.PI / 2);
+}
+
+const stone = M.stone("#DBD5C8");
+const frame = M.brushedMetal("#1E293B", 0.76, 0.30);
+const metal = M.brushedMetal("#9BA8B4", 0.86, 0.28);
+const blue = M.brushedMetal("#2459A7", 0.75, 0.29);
+const glass = M.glass("#3158BF", 0.90);
+glass.attenuationColor.set("#3730A3");
+glass.attenuationDistance = 1.5;
+const bright = M.brushedMetal("#E1E7E8");
+
+mesh(flat(4.85, 6.25, 0.35, 0.27), stone, hero, 0, 0.22, 0);
+for (const x of [-1.55, 1.55]) {
+  mesh(flat(0.19, 5.7, 0.1, 0.07, 0.012), metal, hero, x, 0.46, 0);
+  mesh(flat(0.045, 5.5, 0.02, 0.015, 0.004), blue, hero, x, 0.521, 0);
+}
+
+function paneProfile(inset) {
+  const w = 2.10 - inset, h = 1.68 - inset, cut = 0.46;
+  const shape = new THREE.Shape();
+  const corners = [[-w + cut,-h],[w - cut,-h],[w,-h + cut],[w,h - cut],
+    [w - cut,h],[-w + cut,h],[-w,h - cut],[-w,-h + cut]];
+  corners.forEach(([x, y], i) => i ? shape.lineTo(x, y) : shape.moveTo(x, y));
+  shape.closePath();
+  return shape;
+}
+
+const panes = Array.from({ length: 3 }, (_, i) => {
+  const pane = group(hero, 0, 2.58);
+  const flange = paneProfile(0);
+  flange.holes.push(new THREE.Path(paneProfile(0.11).getPoints()));
+  mesh(milled(flange, 0.14, 0.017), frame, pane);
+  const sheet = paneProfile(0.12);
+  const bore = new THREE.Path();
+  bore.absarc(0, 0, 0.87, 0, TAU, true);
+  sheet.holes.push(bore);
+  mesh(milled(sheet, 0.12, 0.018), glass, pane);
+  const bezel = mesh(new THREE.TorusGeometry(0.88, 0.038, 12, 96), blue, pane, 0, 0, 0.083);
+  // Concentric witness marks catch light on the front lip of each optical port.
+  for (let j = 0; j < 12; j++) {
+    const a = (j + i / 3) * TAU / 12;
+    const mark = mesh(new THREE.BoxGeometry(0.028, j % 3 === 0 ? 0.18 : 0.09, 0.012),
+      blue, bezel, -Math.sin(a) * 1.02, Math.cos(a) * 1.02, 0.012);
+    mark.rotation.z = a;
+  }
+  for (const x of [-1.55, 1.55]) {
+    mesh(flat(0.42, 0.46, 0.16, 0.07), metal, pane, x, -1.91, 0);
+    mesh(new THREE.CylinderGeometry(0.095, 0.13, 0.23, 20), bright, pane, x, -1.75, 0);
+  }
+  return pane;
+});
+
+const core = group(hero, 0, 2.58);
+const prismMaterial = M.glass("#2563EB", 1);
+prismMaterial.transmission = 0.36;
+prismMaterial.emissive.set("#103CDF");
+prismMaterial.emissiveIntensity = 0.45;
+const triangle = new THREE.Shape();
+triangle.moveTo(0, 0.71);
+triangle.lineTo(-0.615, -0.355);
+triangle.lineTo(0.615, -0.355);
+triangle.closePath();
+mesh(milled(triangle, 1.52, 0.045), prismMaterial, core);
+const filament = mesh(new THREE.CylinderGeometry(0.085, 0.085, 1.55, 3),
+  new THREE.MeshStandardMaterial({ color: "#BFE6FF", emissive: "#4B9BFF", emissiveIntensity: 1.5 }), core);
+filament.rotation.x = Math.PI / 2;
+const bounce = new THREE.PointLight("#2563EB", 3, 6);
+core.add(bounce);
+
+st.start(t => {
+  const open = ease(t, 4.8, 9.3) - ease(t, 15.8, 19.3);
+  panes.forEach((pane, i) => { pane.position.z = (i - 1) * (0.49 + 1.72 * open); });
+  core.rotation.z = 0.15 + 1.95 * ease(t, 8.2, 15.4);
+  core.position.z = 1.23 * (ease(t, 8.3, 11.2) - ease(t, 15.2, 17.2));
+  bounce.intensity = 2 + 5 * open;
+  prismMaterial.emissiveIntensity = 0.38 + 0.52 * open;
+
+  const angle = 0.29 + 0.67 * ease(t, 0, 10) - 0.52 * ease(t, 13.8, 20);
+  const distance = st.isPortrait ? 23.2 : 16.3;
+  camera.fov = st.isPortrait ? 39 : 34;
+  camera.position.set(distance * Math.sin(angle), 2.7 + distance * 0.46, distance * Math.cos(angle));
+  camera.lookAt(0, 1.9, 0);
+  camera.updateProjectionMatrix();
+
+  // The physical-world compositor uses logical width and height in both formats.
+  st.width = st.W;
+  st.height = st.H;
+  world.renderToStage(st);
+  const act = Math.min(3, Math.floor(t / 5));
+  const [text, subtext] = acts[act];
+  drawMonumentType(st, {
+    text, subtext, x: st.safe.left + 4, y: st.safe.top + 4, size: st.isPortrait ? 94 : 82,
+    subSize: st.isPortrait ? 32 : 29, color: "#14161C", subColor: "#383B40",
+    maxWidth: st.safe.w - 8, alpha: 1,
+  });
+  const cue = captions[act];
+  if (t >= cue.start && t < cue.end) drawPhysicalCaption(st, cue.text, world.preset);
+});
+</script>
+</body>
+</html>

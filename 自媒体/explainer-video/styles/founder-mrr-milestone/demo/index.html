@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fieldnote · The Ascent</title>
+  <script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import { ExplainerStage } from "/core/runtime/stage.js";
+import { THREE, createPhysicalWorld, PhysicalMaterials, drawMonumentType, drawPhysicalCaption } from "/core/runtime/physical-world.js";
+import { lerp, smoothstep } from "/core/runtime/motion.js";
+import { RoundedBoxGeometry } from "/node_modules/three/examples/jsm/geometries/RoundedBoxGeometry.js";
+
+const acts = [
+  ["First renewal", "Fieldnote’s subscription story", "One customer comes back for a second month."],
+  ["Month by month", "Recurring revenue", "Each new subscription lifts the monthly run rate."],
+  ["Twelve steps", "An annual run rate takes shape", "Twelve times monthly recurring revenue gives ARR."],
+  ["$100K ARR", "The annualized milestone", "About $8,333 a month carries Fieldnote to the arch."],
+];
+const captions = acts.map(([, , text], i) => ({ start: i * 5, end: (i + 1) * 5, text }));
+const st = new ExplainerStage({
+  id: "founder-mrr-milestone", title: document.title, duration: 20, fps: 30, bg: "#DCEAF7", captions,
+  chapters: acts.map(([title], i) => ({ title, start: i * 5, end: (i + 1) * 5 })),
+  events: [{ t: 0.15, sfx: "pop" }, { t: 5.15, sfx: "whoosh" }, { t: 10.15, sfx: "riser" }, { t: 15.15, sfx: "chime" }],
+});
+st.meta.narration = captions.map(cue => cue.text).join(" ");
+st.meta.bgm = "editorial_pulse";
+st.minimalHud = new URLSearchParams(location.search).get("hud") !== "1";
+Object.defineProperties(st, { width: { get: () => st.W }, height: { get: () => st.H } });
+
+const world = createPhysicalWorld("stratosphere-noon", { floorY: -1.55, shadowSpan: 13, fogDensity: 0.012 });
+const { scene, camera } = world;
+world.sun.position.set(-7, 14, 8);
+// Keep contact shadows beneath the clouds while the sky fills the frame.
+world.floor.material = new THREE.ShadowMaterial({ opacity: 0.18 });
+const hero = new THREE.Group();
+hero.rotation.y = -0.88;
+scene.add(hero);
+const marble = PhysicalMaterials.stone("#FFFFFF");
+const sideTrim = PhysicalMaterials.matteCeramic("#D97706");
+const coping = PhysicalMaterials.matteCeramic("#fbfaf3");
+const gold = PhysicalMaterials.brushedMetal("#D4AF37", 0.88, 0.25);
+const honey = PhysicalMaterials.brushedMetal("#bf8936", 0.82, 0.35);
+function mesh(parent, geometry, material, x = 0, y = 0, z = 0) {
+  const object = new THREE.Mesh(geometry, material);
+  object.position.set(x, y, z);
+  object.castShadow = true;
+  object.receiveShadow = true;
+  parent.add(object);
+  return object;
+}
+
+const cloudStone = new THREE.MeshStandardMaterial({ color: "#f6fbff", roughness: 1, flatShading: false });
+const cloudShape = new THREE.SphereGeometry(1, 26, 16);
+const clouds = new THREE.InstancedMesh(cloudShape, cloudStone, 34 * 4);
+clouds.castShadow = true;
+clouds.receiveShadow = true;
+scene.add(clouds);
+const puff = new THREE.Object3D();
+for (let i = 0; i < 34; i++) {
+  const a = i * 2.39996;
+  const r = 8.5 + (i % 6) * 2.8;
+  const x = r * Math.cos(a), z = r * Math.sin(a);
+  for (let j = 0; j < 4; j++) {
+    puff.position.set(x + j * 0.94, -1.88 + 0.21 * Math.sin(i * 2.2 + j), z + 0.64 * Math.cos(j * 2.4));
+    puff.scale.set(1.65 + 0.38 * Math.sin(i + j), 0.68 + 0.25 * Math.cos(i * 2 + j), 1.53);
+    puff.updateMatrix();
+    clouds.setMatrixAt(i * 4 + j, puff.matrix);
+  }
+}
+
+// Each narrow bay is open through its width; looking along the flank reveals
+// a rhythm of real apertures below the rising flight.
+const run = 0.75, rise = 0.37, width = 2.48;
+const steps = [];
+for (let i = 0; i < 12; i++) {
+  const z = (5.5 - i) * run;
+  const height = (i + 1) * rise;
+  const base = -1.38;
+  const capY = height - 0.36;
+  const side = new THREE.Shape();
+  const half = run / 2, opening = 0.24;
+  side.moveTo(-half, base);
+  side.lineTo(-opening, base);
+  side.lineTo(-opening, capY - 0.58);
+  side.absarc(0, capY - 0.58, opening, Math.PI, 0, true);
+  side.lineTo(opening, base);
+  side.lineTo(half, base);
+  side.lineTo(half, capY);
+  side.lineTo(-half, capY);
+  side.closePath();
+  const bay = mesh(hero, new THREE.ExtrudeGeometry(side, { depth: width - 0.20, bevelEnabled: false, curveSegments: 12 }),
+    [sideTrim, marble], -(width - 0.20) / 2, 0, z);
+  bay.rotation.y = Math.PI / 2;
+  const tread = mesh(hero, new RoundedBoxGeometry(width, 0.39, run - 0.008, 2, 0.035), coping);
+  tread.position.z = z;
+  steps.push({ tread, bay, height, base, capY });
+}
+
+const summit = new THREE.Group();
+summit.position.z = -4.125;
+hero.add(summit);
+const doorway = new THREE.Shape();
+const outer = 1.14, inner = 0.78, springLine = 1.50;
+doorway.moveTo(-outer, 0);
+doorway.lineTo(-outer, springLine);
+doorway.absarc(0, springLine, outer, Math.PI, 0, true);
+doorway.lineTo(outer, 0);
+doorway.lineTo(inner, 0);
+doorway.lineTo(inner, springLine);
+doorway.absarc(0, springLine, inner, 0, Math.PI, false);
+doorway.lineTo(-inner, 0);
+doorway.closePath();
+const portal = new THREE.ExtrudeGeometry(doorway, {
+  depth: 0.27, bevelEnabled: true, bevelSegments: 3, bevelSize: 0.045, bevelThickness: 0.045, curveSegments: 48,
+});
+mesh(summit, portal, gold, 0, 0, -0.14);
+for (const x of [-0.96, 0.96]) {
+  mesh(summit, new THREE.BoxGeometry(0.48, 0.15, 0.48), honey, x, 0.075);
+  mesh(summit, new THREE.BoxGeometry(0.47, 0.10, 0.42), honey, x, springLine);
+}
+// A small physical dedication curves with the crown of the arch.
+const dedication = document.createElement("canvas");
+dedication.width = 768;
+dedication.height = 640;
+const g = dedication.getContext("2d");
+g.font = "bold 54px Georgia, serif";
+g.fillStyle = "#362610";
+g.textAlign = "center";
+g.textBaseline = "middle";
+const letters = "$100K ARR";
+for (let i = 0; i < letters.length; i++) {
+  const a = (i - (letters.length - 1) / 2) * 0.132;
+  g.save();
+  g.translate(384 + Math.sin(a) * 302, 448 - Math.cos(a) * 302);
+  g.rotate(a);
+  g.fillText(letters[i], 0, 0);
+  g.restore();
+}
+const map = new THREE.CanvasTexture(dedication);
+map.colorSpace = THREE.SRGBColorSpace;
+const engraving = new THREE.Mesh(new THREE.PlaneGeometry(2.44, 2.44 * 640 / 768),
+  new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false }));
+engraving.position.set(0, springLine + 128 * 2.44 / 768, 0.18);
+summit.add(engraving);
+
+function stageSculpture(t) {
+  steps.forEach(({ tread, bay, height, base, capY }, i) => {
+    const start = 0.35 + i * 1.24;
+    const lift = smoothstep(start, start + 1.02, t);
+    const level = lerp(0.24 + 0.04 * i, height, lift);
+    tread.position.y = level - 0.195;
+    bay.scale.y = (level - 0.36 - base) / (capY - base);
+    bay.position.y = base * (1 - bay.scale.y);
+  });
+  // The arch rises with the twelfth tread, its feet always on the landing.
+  summit.position.y = steps[11].tread.position.y + 0.195;
+  clouds.position.x = -0.18 + 0.32 * smoothstep(0, 20, t);
+  const portrait = st.isPortrait;
+  const distance = portrait ? 28.5 : (16.5 + 4.1 * smoothstep(1, 14, t) + 2.5 * smoothstep(13.99, 15.02, t));
+  const bearing = (portrait ? -0.22 : -0.12) + smoothstep(0, 18, t) * 0.1;
+  camera.zoom = 1.22;
+  camera.fov = portrait ? 37 : 33;
+  camera.position.set(distance * Math.sin(bearing), 4.4 + distance * 0.19, distance * Math.cos(bearing));
+  camera.lookAt(0, portrait ? lerp(1.6, 3.15, smoothstep(2, 15, t)) : lerp(0.72, 2.46, smoothstep(2, 15, t)), 0);
+  // Leave room below the first tread throughout the landscape push-in.
+  camera.setViewOffset(st.W, st.H, 0, portrait ? 0 : st.H * 0.035, st.W, st.H);
+}
+
+
+st.start(t => {
+  stageSculpture(t);
+  world.renderToStage(st, { bgTop: "#0F2952", bgBottom: "#3B82F6" });
+  const [text, subtext, captionText] = acts[Math.min(3, Math.floor(t / 5))];
+  drawMonumentType(st, {
+    text, subtext, x: st.safe.left, y: st.safe.top, size: st.isPortrait ? 92 : 86,
+    subSize: st.isPortrait ? 34 : 30, maxWidth: st.safe.w, color: "#FFFFFF",
+    subColor: "#F1F5F9", alpha: 1,
+  });
+  drawPhysicalCaption(st, captionText, world.preset);
+});
+</script>
+</body>
+</html>

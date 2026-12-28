@@ -1,0 +1,909 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The Second Light</title>
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import * as T from "three";
+import { ExplainerStage } from "/core/runtime/stage.js";
+import { createRng, noise2D, lerp, smoothstep as ramp, TAU } from "/core/runtime/motion.js";
+
+const cuts = [0, 5, 9.5, 14, 19, 24];
+const stage = new ExplainerStage({
+  id: "macmave-3d-mystery", title: "The Second Light", duration: 24, fps: 30,
+  chapters: ["Lake crossing", "The sweep", "From the bank", "Contact", "Afterimage"]
+    .map((title,i) => ({title, start:cuts[i], end:cuts[i+1]})),
+  events: [{t:1.6,sfx:"sub_drop",gain:0.42}, {t:5,sfx:"whoosh",gain:0.4},
+           {t:12.6,sfx:"riser",gain:0.56}, {t:14,sfx:"sub_drop",gain:0.78},
+           {t:19,sfx:"whoosh",gain:0.36}]
+});
+stage.meta.bgm = "docu_drone";
+const renderer = new T.WebGLRenderer({powerPreference:"high-performance"});
+// The alpha channel carries shutter coverage where the rotor crosses sky.
+renderer.setClearAlpha(0);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = T.PCFSoftShadowMap;
+const scene = new T.Scene(), camera = new T.PerspectiveCamera(35,16/9,0.055,460);
+const V = (x=0,y=0,z=0) => new T.Vector3(x,y,z);
+const {sin,cos,PI,pow,abs} = Math;
+const rng = createRng(82153);
+const Y = V(0,1,0);
+const metal = (color,roughness=0.52,metalness=0.24) =>
+  new T.MeshStandardMaterial({color,roughness,metalness});
+const paint = metal(0x455a53), edge = metal(0x81929a,0.34), rubber = metal(0x131a20,0.72,0.05);
+const alloy = metal(0x28323a,0.35), stripe = metal(0xb79e68), dark = metal(0x10181d);
+const luminous = (r,g,b) => new T.MeshBasicMaterial({color:new T.Color(r,g,b)});
+const pearl = luminous(3.3,4,4.8), red = luminous(4,0.04,0.01);
+const sphere = new T.SphereGeometry(1,32,20), cube = new T.BoxGeometry();
+const cylinder = new T.CylinderGeometry(1,1,1,16);
+function place(parent,obj,x,y,z) {
+  parent.add(obj);
+  obj.position.set(x,y,z);
+  return obj;
+}
+const group = (parent,x=0,y=0,z=0) => place(parent,new T.Group(),x,y,z);
+function mesh(parent,geo,mat,x=0,y=0,z=0) {
+  const obj = place(parent,new T.Mesh(geo,mat),x,y,z);
+  obj.castShadow = obj.receiveShadow = mat.isMeshStandardMaterial === true;
+  return obj;
+}
+function shape(parent,geo,mat,x,y,z,w,h,d) {
+  const obj = mesh(parent,geo,mat,x,y,z);
+  obj.scale.set(w,h,d);
+  return obj;
+}
+const oval = (p,m,...a) => shape(p,sphere,m,...a);
+const box = (p,m,...a) => shape(p,cube,m,...a);
+function rod(p,m,a,b,r) {
+  const axis = b.clone().sub(a), c = a.clone().lerp(b,0.5);
+  const obj = shape(p,cylinder,m,c.x,c.y,c.z,r,axis.length(),r);
+  obj.quaternion.setFromUnitVectors(Y,axis.normalize());
+  return obj;
+}
+function line(p,m,points,r) {
+  return mesh(p,new T.TubeGeometry(new T.CatmullRomCurve3(points),points.length*3,r,7,false),m);
+}
+function surface(n,k,point,flip=false) {
+  const v=[],idx=[];
+  for (let i=0;i<=n;i++) for (let j=0;j<=k;j++) {
+    v.push(...point(i/n,j/k).toArray());
+    if(i===n || j===k) continue;
+    const a=i*(k+1)+j,b=a+k+1;
+    if(flip) idx.push(a,b,a+1,b,b+1,a+1);
+    else idx.push(a,a+1,b,a+1,b+1,b);
+  }
+  const geo = new T.BufferGeometry();
+  geo.setAttribute("position",new T.Float32BufferAttribute(v,3));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// Airframe stations run from the tail gearbox to the tip of the nose.
+// Windows and door seams follow the same mould line as the fuselage.
+const ship = group(scene);
+const green=luminous(.12,2.1,.77);
+const cabin=metal(0x284338,.28,.46);
+const stations = [
+  [-7.35,1.01,0.06,0.06],[-7.22,1,0.16,0.14],[-6.6,0.94,0.17,0.17],
+  [-3.1,0.52,0.32,0.34],[-2.45,0.38,0.43,0.52],[-1.75,0.16,0.75,0.82],
+  [-1.1,0.03,0.98,0.98],[0.25,0,1.04,1.03],[1.35,0,1.04,1.02],
+  [1.94,-0.025,0.985,0.96],[2.39,-0.105,0.86,0.84],[2.92,-0.23,0.64,0.635],
+  [3.27,-0.33,0.425,0.44],[3.49,-0.39,0.215,0.25],[3.55,-0.4,0.01,0.01]
+];
+const rounded = v => Math.sign(v)*pow(abs(v),0.79);
+function hull(x,a,lift=0) {
+  const i = stations.findIndex((s,i)=>i>0 && s[0]>=x-1e-6);
+  const l=stations[i-1], h=stations[i], u=(x-l[0])/(h[0]-l[0]);
+  const at = j => lerp(l[j],h[j],u);
+  return V(x,at(1)+(at(2)+lift)*rounded(cos(a)),(at(3)+lift)*rounded(sin(a)));
+}
+mesh(ship,surface(stations.length-1,64,(u,v)=>hull(stations[Math.round(u*(stations.length-1))][0],v*TAU)),paint);
+const glass = new T.ShaderMaterial({
+  side:T.DoubleSide,
+  vertexShader:`
+    varying vec3 n,eye;
+    void main(){
+      vec4 p=modelMatrix*vec4(position,1.);
+      n=mat3(modelMatrix)*normal;
+      eye=cameraPosition-p.xyz;
+      gl_Position=projectionMatrix*viewMatrix*p;
+    }`,
+  fragmentShader:`
+    varying vec3 n,eye;
+    void main(){
+      vec3 r=reflect(-normalize(eye),normalize(n));
+      float glint=pow(max(0.,dot(r,normalize(vec3(-0.5,0.55,-1.)))),14.);
+      float sky=smoothstep(-0.12,0.62,r.y);
+      float cloud=smoothstep(-.07,.09,r.y+.05*sin(20.*r.x)+.022*sin(44.*r.x));
+      float fresnel=pow(1.-abs(dot(normalize(n),normalize(eye))),3.);
+      float sheen=exp(-50.*abs(r.y-.28+.05*sin(r.x*6.)));
+      gl_FragColor=vec4(vec3(.002,.007,.011)+vec3(.061,.155,.18)*(sky*.36+cloud*.15+sheen*.095+glint*1.6+fresnel*.52),1.);
+    }`
+});
+function pane(sign,a,b,top,bottom) {
+  function point(u,v) {
+    const x=lerp(a,b,u);
+    return hull(x,sign*lerp(top,bottom,v),0.027);
+  }
+  mesh(ship,surface(18,12,point,sign<0),glass);
+  for (const side of [0,1]) {
+    const path = f=>Array.from({length:14},(_,i)=>f(i/13));
+    line(ship,rubber,path(v=>point(side,v)),0.031);
+    line(ship,alloy,path(u=>point(u,side)),0.028);
+  }
+}
+for (const s of [-1,1]) {
+  pane(s,-1.28,-0.43,0.85,1.72);
+  pane(s,-0.32,0.53,0.83,1.72);
+  pane(s,0.72,1.85,0.71,1.85);
+  pane(s,1.94,3.31,0.035,1.71);
+  pane(s,0.76,1.78,0.12,0.59);
+  for (const x of [-1.39,0.61,1.92]) {
+    line(ship,dark,Array.from({length:15},(_,i)=>hull(x,s*(0.66+i*.13),.015)),.012);
+  }
+  for (const a of [2.16,2.52]) {
+    line(ship,a===2.16?stripe:alloy,Array.from({length:36},(_,i)=>hull(-1.75+i*.132,a*s,.016)),a===2.16 ? .024:.012);
+  }
+  for (let i=0;i<28;i++) {
+    const p=hull(-1.58+i*.15,2.35*s,.019);
+    oval(ship,edge,p.x,p.y,p.z,.012,.012,.012);
+  }
+  for (const x of [0.2,1.04]) box(ship,edge,x,-.31,1.014*s,.22,.04,.05);
+  // Twin engine housings, inset intakes and louvres
+  oval(ship,alloy,-.51,1.01,s*.465,1.64,.45,.393);
+  oval(ship,rubber,.77,1.095,s*.465,.38,.29,.3);
+  rod(ship,edge,V(-2.25,1.12,s*.54),V(-1.42,1.08,s*.51),.233);
+  rod(ship,rubber,V(-2.27,1.12,s*.54),V(-2.25,1.12,s*.54),.20);
+  for(let i=0;i<9;i++) box(ship,dark,-.93+i*.105,1.055,s*.853,.055,.34,.028).rotation.z=-.23;
+  for(let i=0;i<6;i++) {
+    const a=i*TAU/6;
+    rod(ship,paint,V(.77,1.095,.465*s),V(1.02,1.095+.205*sin(a),s*(.465+.188*cos(a))),.017);
+  }
+  // Navigation pods and equipment blisters
+  oval(ship,cabin,-.79,-.68,.84*s,.87,.205,.247);
+  oval(ship,s>0?green:red,-.45,1.18,.86*s,.064,.046,.042);
+  line(ship,alloy,[V(-1.8,1.28,s*.55),V(-1.56,1.43,s*.5),V(-.61,1.48,s*.45)],.022);
+  // Bent skids and access step
+  for(const x of [-.94,1.72]) {
+    line(ship,alloy,[V(x,-.63,s*.65),V(x-.08,-.96,s),V(x-.24,-1.54,s*1.19)],.062);
+  }
+  line(ship,edge,[V(-2,-1.51,s*1.19),V(-1.6,-1.56,s*1.19),V(1.46,-1.56,s*1.19),
+    V(2.32,-1.53,s*1.19),V(2.75,-1.32,s*1.19)],.071);
+  rod(ship,alloy,V(-1.15,-1.19,s*1.11),V(1.56,-1.19,s*1.11),.04);
+  for(const x of [-5.91,-5.75]) {
+    rod(ship,stripe,V(x,.86,s*.189),V(x+.08,1.03,s*.163),.05);
+  }
+}
+oval(ship,paint,-.11,1.17,0,.94,.42,.61);
+box(ship,alloy,-6.68,.92,0,.56,.1,2.64);
+for (const s of [-1,1]) box(ship,paint,-6.71,1.04,1.28*s,.52,.38,.055).rotation.z=.19;
+const fin = new T.Shape();
+fin.moveTo(-6.53,.92);
+for(const [x,y] of [[-7.19,2.97],[-7.73,3.04],[-7.25,.86],[-7.34,.32],[-6.99,.36],[-6.53,.92]]) fin.lineTo(x,y);
+mesh(ship,new T.ExtrudeGeometry(fin,{depth:.115,bevelSize:.035,bevelThickness:.025,bevelSegments:2}),paint,0,0,-.057);
+rod(ship,alloy,V(-7.24,1.21,0),V(-7.24,1.21,.39),.13);
+rod(ship,edge,V(-.02,1.25,0),V(-.02,2.08,0),.11);
+for(const h of [1.63,1.91,2.04]) shape(ship,cylinder,alloy,-.02,h,0,.32,.095,.32);
+for(let i=0;i<4;i++) {
+  const a=i*PI/2;
+  rod(ship,edge,V(.5*cos(a),1.41,.5*sin(a)),V(.18*cos(a),1.94,.18*sin(a)),.033);
+}
+const mainRotor=group(ship,-.02,2.04), tailRotor=group(ship,-7.24,1.21,.4);
+function blades(p,count,radius,width) {
+  for(let i=0;i<count;i++) {
+    const hub=group(p);
+    hub.rotation.y=i*TAU/count;
+    box(hub,edge,.24,0,0,.48,.068,.065);
+    // Several sub-exposures share one shutter interval, including the tips.
+    for(let j=-4;j<=4;j++){
+      const sample=group(hub);
+      sample.rotation.y=j*(count===4 ? .054:.117);
+      const opacity=.36-.075*abs(j);
+      box(sample,new T.MeshBasicMaterial({color:0x0d1d28,transparent:true,opacity,depthWrite:false}),
+        (radius+.32)*.5,0,0,radius-.32,.034,width*(1+.25*abs(j)));
+    }
+  }
+}
+blades(mainRotor,4,6.14,.239);
+blades(tailRotor,3,1.09,.123);
+tailRotor.rotation.x=PI/2;
+const nav=oval(ship,red,-7.46,3.05,0,.086,.056,.065);
+rod(ship,dark,V(-3.3,.86,0),V(-3.69,1.61,0),.022);
+rod(ship,alloy,V(-2.76,.14,0),V(-3.48,-.18,0),.03);
+oval(ship,alloy,3.05,-.73,0,.249,.197,.205);
+oval(ship,glass,3.23,-.75,0,.092,.125,.134);
+rod(ship,dark,V(-1,-.8,0),V(-1.27,-1.41,0),.04);
+oval(ship,alloy,2.42,-.97,0,.247,.228,.245);
+const lamp=group(ship,2.42,-1.05,0);
+shape(lamp,cylinder,dark,0,-.11,0,.19,.2,.19);
+const bulb=shape(lamp,cylinder,pearl,0,-.224,0,.155,.04,.155);
+
+// A flooded valley. Close trees break the skyline, distant ridges dissolve in mist.
+function elevation(x,z) {
+  const distance=-z+9*sin(x*.051)+5*noise2D(x*.08,z*.054,54);
+  const banks = ramp(33,66,abs(x)+10*sin(z*.09));
+  const foothills=ramp(46,79,distance);
+  const high=ramp(78,160,distance);
+  return -2.4 + Math.max(foothills,banks)*(4.5+3.8*noise2D(x*.053,z*.069,21))
+    + high*(7+7*noise2D(x*.025,z*.032,57)+3*noise2D(x*.08,z*.085,77))
+    + 1.14*noise2D(x*.16,z*.16,177)+.43*noise2D(x*.46,z*.42,7);
+}
+const land = metal(0x0d2329,.97,0);
+mesh(scene,surface(300,210,(u,v)=>{
+  const x=u*430-215,z=v*265-236;
+  return V(x,elevation(x,z),z);
+}),land).castShadow=false;
+const treeShape=surface(7,12,(u,v)=>{
+  const k=Math.round(v*12),a=u*TAU+.75*v;
+  const w=(k%2===0 ? .035:.246)*(1-.94*v)*(.31+.98*rng());
+  return V(w*cos(a),v+(k%2===0 ? .07:-.018)+rng()*.035,w*sin(a));
+});
+const trees=new T.InstancedMesh(treeShape,metal(0x06161c,.98,0),3450);
+const dummy=new T.Object3D();
+let nt=0;
+for(let i=0;i<9200 && nt<3450;i++) {
+  const x=260*rng()-130,z=20-rng()*146,y=elevation(x,z);
+  if(y<-.17 || y>17) continue;
+  const h=.72+1.92*rng();
+  dummy.position.set(x,y-.42,z);
+  dummy.scale.set(h*.97,h,h*.97);
+  dummy.rotation.set(.15*rng()-.075,TAU*rng(),0);
+  dummy.updateMatrix();
+  trees.setMatrixAt(nt++,dummy.matrix);
+}
+trees.count=nt;
+scene.add(trees);
+const shore=group(scene);
+const stone=metal(0x303939,.72,.12);
+mesh(shore,surface(76,46,(u,v)=>{
+  const x=u*32-16,z=3.6+9*v;
+  const ground=.39+.24*noise2D(x*1.8,z*1.8,15)-.95*(1-ramp(3.7,6,z+sin(x)));
+  return V(x,lerp(.411,ground,ramp(.55,1.32,Math.hypot(x,z-6.65))),z);
+}),stone);
+const rockShape=new T.DodecahedronGeometry(1,0);
+for(let i=0;i<136;i++) {
+  const x=16*rng()-8,z=3+4*rng(),r=.08+pow(rng(),3)*.61;
+  if(abs(x)<.6 && z>5.4) continue;
+  shape(shore,rockShape,stone,x,.13,z,r,r*.74,r*.77).rotation.set(.31,rng()*6,.5*rng());
+}
+const grass=[];
+for(let i=0;i<3600;i++) {
+  const x=rng()*13-6.5,z=4.25+rng()*3.6,h=.13+rng()*.43;
+  if(abs(x)<.42 || sin(4*x+z)*.5+noise2D(x,z,45)<-.3) continue;
+  grass.push(x-.013,.22,z,x+.013,.22,z,x+h*(rng()-.15),.3+h,z+.12*rng());
+}
+const bladesGeo=new T.BufferGeometry();
+bladesGeo.setAttribute("position",new T.Float32BufferAttribute(grass,3));
+bladesGeo.computeVertexNormals();
+const reeds=metal(0x665837,.84,0);
+reeds.side=T.DoubleSide;
+mesh(shore,bladesGeo,reeds);
+
+// The witness is framed from both sides of the shoreline.
+const witness=group(scene,0,.405,6.65);
+const jacket=metal(0xbfa99a,.87,.02), seams=metal(0x78635b), trousers=metal(0x263039,.93,0);
+const hair=metal(0x40271d,.64,.04), skin=metal(0xd59573,.72,0);
+function cloth(p,m,rows,fold=.01) {
+  return mesh(p,surface(rows.length-1,52,(u,v)=>{
+    const [y,rx,rz,x=0,z=0]=rows[Math.round(u*(rows.length-1))];
+    const a=TAU*v, w=fold*(sin(11*a+u*5)+.6*sin(19*a-u*8));
+    return V(x+(rx+w)*sin(a),y,z+(rz+w)*cos(a));
+  }),m);
+}
+cloth(witness,jacket,[
+  [.685,.18,.13],[.7,.207,.149],[.738,.202,.15],[.76,.193,.133],[.79,.205,.145],
+  [.84,.188,.143],[.877,.184,.137],[.96,.163,.133],[1.04,.174,.133],
+  [1.125,.186,.147],[1.23,.204,.143],[1.312,.226,.121],[1.35,.197,.107],[1.37,.132,.094],
+  [1.382,.098,.078],[1.399,.079,.07],[1.406,.061,.058],[1.4,.041,.041]
+],.003);
+for(const s of [-1,1]) {
+  const leg=group(witness,.093*s,0,s*.022);
+  cloth(leg,trousers,[[.06,.061,.068],[.16,.063,.067],[.31,.078,.077],
+    [.41,.073,.077,0,-.024],[.45,.076,.081],[.65,.092,.101],[.76,.084,.086]],.004);
+  oval(leg,rubber,0,.064,-.044,.073,.075,.142);
+  const arm=group(witness,.206*s,1.295,0);
+  cloth(arm,jacket,[[-.59,.056,.052,.06*s,-.075],[-.56,.054,.054,.06*s,-.072],
+    [-.54,.069,.066,.061*s,-.061],[-.35,.073,.071,.06*s,.018],
+    [-.304,.063,.065,.055*s,.025],[-.28,.078,.079,.05*s,.02],[-.2,.078,.077,.042*s,0],
+    [-.09,.084,.083,.023*s,0],[0,.079,.083],[.044,.058,.059,-.017*s],[.064,.009,.008,-.036*s]],.005);
+  oval(arm,skin,.061*s,-.645,-.084,.04,.092,.048);
+  line(witness,seams,[V(.219*s,1.31,.065),V(.175*s,1.23,.102),V(.1*s,1.19,.13),V(0,1.18,.15)],.004);
+}
+const hood=group(witness);
+cloth(hood,seams,[[1.12,.039,.033,0,.146],[1.18,.129,.066,0,.128],[1.27,.18,.098,0,.101],
+  [1.312,.192,.096,0,.066],[1.34,.169,.104,0,.049],[1.38,.136,.098,0,.049],[1.41,.115,.081,0,.047]],.004);
+line(hood,jacket,[V(-.13,1.38,0),V(-.172,1.325,.106),V(0,1.29,.204),V(.172,1.325,.106),V(.13,1.38,0)],.021);
+// Rolled collar, piping and shaded throat.
+for(const [y,w,d,r,m] of [[1.384,.098,.079,.007,seams],[1.395,.087,.075,.01,jacket]]){
+  line(witness,m,Array.from({length:69},(_,i)=>{
+    const a=i*TAU/68;
+    return V(w*sin(a),y+.004*sin(a*3),d*cos(a));
+  }),r);
+}
+const throat=metal(0xffffff,.8,0);
+throat.vertexColors=true;
+const neck=cloth(witness,throat,[[1.362,.065,.057],[1.402,.052,.052],[1.442,.048,.051,0,.009],
+  [1.491,.055,.057,0,.014],[1.53,.047,.047]],0);
+const neckColors=[];
+for(let i=0;i<neck.geometry.attributes.position.count;i++){
+  const y=neck.geometry.attributes.position.getY(i);
+  neckColors.push(...new T.Color(0xd99371).multiplyScalar(.37+.34*bell(y-1.416,0,.028,1)));
+}
+neck.geometry.setAttribute("color",new T.Float32BufferAttribute(neckColors,3));
+// Head coordinates in metres. The facial planes, eyelid contours and lip
+// margins all sample the same surface, including the turn into the cheeks.
+const head=group(witness,0,1.46,0);
+const portrait=group(head);
+const contour=[
+  [-.026,.0001,.0001,-.065],[-.022,.024,.043,-.043],[-.010,.041,.061,-.031],
+  [.012,.056,.076,-.017],[.041,.068,.087,-.008],[.072,.075,.094,-.004],
+  [.098,.077,.099,-.001],[.123,.079,.098,0],[.152,.076,.093,.002],
+  [.177,.065,.081,.003],[.197,.043,.054,.005],[.209,.001,.001,.006]
+];
+function section(y){
+  const i=Math.max(1,contour.findIndex(p=>p[0]>=y));
+  const a=contour[i-1], b=contour[i], t=(y-a[0])/(b[0]-a[0]);
+  const l=contour[Math.max(i-2,0)], r=contour[Math.min(i+1,contour.length-1)];
+  return [1,2,3].map(j=>lerp(a[j],b[j],t*t*(3-2*t))+
+    .5*t*(1-t)*((1-t)*(b[j]-l[j])-t*(r[j]-a[j])));
+}
+function bell(x,y,w,h){return Math.exp(-((x/w)**2+(y/h)**2));}
+function relief(x,y){
+  const a=abs(x);
+  return .008*bell(a-.042,y-.064,.02,.016)
+    -.008*bell(a-.032,y-.091,.021,.012)
+    +.006*bell(a-.031,y-.108,.024,.009)
+    +.014*bell(x,y-.08,.009,.03)+.023*bell(x,y-.055,.011,.009)
+    +.01*bell(a-.011,y-.052,.006,.006)
+    +.006*bell(x,y-.03,.025,.018)+.007*bell(x,y+.009,.023,.01);
+}
+function front(x,y){
+  const [w,d,z]=section(y);
+  return z-d*Math.sqrt(Math.max(0,1-(x/w)**2))-relief(x,y);
+}
+const faceGeo=surface(154,224,(u,v)=>{
+  const y=lerp(-.026,.209,u),a=(v-.5)*TAU,[w,d,z]=section(y);
+  const x=w*sin(a);
+  return V(x,y,z-d*cos(a)-ramp(0,.5,cos(a))*relief(x,y));
+},true);
+const complexion=[];
+for(let i=0;i<faceGeo.attributes.position.count;i++){
+  const {x,y,z}=V().fromBufferAttribute(faceGeo.attributes.position,i);
+  const blush=bell(abs(x)-.047,y-.06,.021,.015);
+  const shadow=.43*bell(abs(x)-.032,y-.094,.022,.012)+.27*bell(x,y-.047,.016,.004);
+  const tone=new T.Color(0xe6a282).lerp(new T.Color(0xc45845),.52*blush);
+  complexion.push(...tone.multiplyScalar((1-shadow)*(.97+.06*rng())));
+}
+faceGeo.setAttribute("color",new T.Float32BufferAttribute(complexion,3));
+const satin=metal(0xffffff,.65,0);
+satin.vertexColors=true;
+mesh(portrait,faceGeo,satin);
+const lashes=metal(0x45241c,.92,0), iris=metal(0x44331e,.87,0);
+const sclera=metal(0xddd0bc,.65,0), pupil=metal(0x100e10,.93,0);
+const eyes=[];
+for(const s of [-1,1]){
+  oval(head,skin,.075*s,.071,-.003,.013,.026,.015);
+  oval(head,metal(0x985441),.083*s,.073,-.009,.005,.015,.008);
+  oval(head,edge,.081*s,.053,-.013,.003,.003,.003);
+  oval(portrait,lashes,.009*s,.050,-.113,.0036,.00135,.0021);
+  const eye=group(portrait,.032*s,.091,0);
+  eyes.push(eye);
+  const dome=(x,y)=>front(x,y)-.0006-.004*bell(x-.032*s,y-.091,.013,.006);
+  const curve=u=>.091+.002*(u-.5);
+  function margin(u,top){
+    const x=(.016+u*.032)*s,y=curve(u)+(top ? .0058:-.0038)*pow(Math.max(0,sin(PI*u)),.8);
+    return V(x-.032*s,y-.091,dome(x,y)-.0005);
+  }
+  const white=surface(32,10,(u,v)=>{
+    const p=margin(u,false).lerp(margin(u,true),v);
+    p.z=dome(p.x+.032*s,p.y+.091);
+    return p;
+  });
+  sclera.side=T.DoubleSide;
+  mesh(eye,white,sclera);
+  for(const top of [false,true]){
+    const edgePoints=Array.from({length:27},(_,i)=>margin(i/26,top));
+    line(eye,top?lashes:skin,edgePoints,top ? .00091:.00065);
+    if(top) {
+      const fold=edgePoints.map(p=>{
+        const y=p.y+.095;
+        return V(p.x,y-.091,front(p.x+.032*s,y)-.0003);
+      });
+      line(eye,metal(0xa35f49),fold,.00052);
+    }
+  }
+  // Clip the irises to the eye opening and curve them over the cornea.
+  for(const [r,m,lift] of [[.0058,pupil,.00023],[.0051,iris,.00036],[.0028,pupil,.00049]]){
+    m.side=T.DoubleSide;
+    mesh(eye,surface(22,12,(u,v)=>{
+      const dx=(2*u-1)*r,x=.032*s+dx;
+      const dy=Math.sqrt(Math.max(0,r*r-dx*dx));
+      const y=.091+lerp(Math.max(-.0034,.0016-dy),Math.min(.005,.0016+dy),v);
+      return V(dx,y-.091,dome(x,y)-lift);
+    }),m);
+  }
+  oval(eye,luminous(.92,.84,.71),.0016,.0032,dome(.032*s+.0016,.0942)-.00066,.00086,.00078,.0005);
+  const brow=surface(36,5,(u,v)=>{
+    const x=s*(.012+.046*u),y=.107+.006*sin(PI*u)-.0009*u+.005*(v-.5)*(1-u*u)*(.65+.35*ramp(0,.19,u));
+    return V(x,y,front(x,y)-.00065);
+  });
+  lashes.side=T.DoubleSide;
+  mesh(portrait,brow,lashes);
+}
+for(const half of [-1,0,1]){
+  const lip=metal([0xc46b5f,0x502021,0xa34a42][half+1],.51,0);
+  lip.side=T.DoubleSide;
+  mesh(portrait,surface(46,10,(u,v)=>{
+    const a=2*u-1,x=.025*a,w=1-a*a;
+    const gap=.024+.00135*a*a-.00045*cos(a*TAU);
+    const h=half>0 ? .004+.0015*bell(abs(a)-.29,0,.2,1):.0064;
+    const y=gap+(half===0?(v-.5)*.003:half*(.0014+v*h))*w;
+    return V(x,y,front(x,y)-.00038-w*(half===0 ? .0018:.0026+.001*sin(v*PI)-.0022*v*v));
+  }),lip);
+}
+// Swept hair follows the skull to a low knot. Fine ridges catch rim light.
+function hairline(a,u,offset=0){
+  const b=u*(1.082+1.43*pow((1-cos(a))*.5,.83)+.022*cos(7*a));
+  const r=sin(b),q=a+.21*(1-u)*sin(a)+.056*cos(b*3.);
+  return V((.089+offset)*r*sin(q),.093+(.129+offset)*cos(b),.003-(.118+offset)*r*cos(q));
+}
+hair.side=T.DoubleSide;
+mesh(head,surface(38,128,(u,v)=>hairline(TAU*v,u)),hair);
+const locks=[];
+const strands=[0x271817,0x44251a,0x593021,0x6f3e29].map(c=>metal(c,.66,.02));
+for(let i=0;i<128;i++){
+  const a=TAU*(i+rng()*.65)/128;
+  line(head,strands[i%4],Array.from({length:13},(_,j)=>hairline(a,.025+.081*j,.00045)),.00075+.00065*rng());
+}
+oval(head,hair,0,.045,.115,.063,.056,.054);
+for(let i=0;i<42;i++){
+  const a=TAU*i/42;
+  line(head,strands[i%4],Array.from({length:13},(_,j)=>{
+    const b=PI*j/12,q=a+.95*sin(b);
+    return V(.063*cos(q)*sin(b),.045+.056*sin(q)*sin(b),.115+.054*cos(b));
+  }),.00155);
+}
+for(const s of [-1,1]){
+  for(let i=0;i<8;i++){
+    const q=.0016*i;
+    locks.push(line(head,strands[i%4],[V(.061*s,.151,-.042),V((.073+q)*s,.106,-.042+q),
+      V((.079+q)*s,.06,-.036+q),V((.072+q)*s,.016-q*2,-.044+q+.007*sin(i*1.6)),
+      V((.066+q)*s,-.008-q*3,-.034+q)],.00057));
+  }
+  line(witness,seams,[V(.077*s,1.381,-.046),V(.154*s,1.346,-.074),
+    V(.181*s,1.31,-.087),V(.164*s,1.235,-.096),V(.161*s,1.14,-.091),V(.141*s,1.04,-.079),V(.14*s,.93,-.064),V(.142*s,.8,-.033)],.0016);
+}
+line(witness,seams,[V(0,1.389,-.081),V(0,1.35,-.111),V(0,1.312,-.126),
+  V(0,1.23,-.149),V(0,1.124,-.153),V(0,.97,-.14)],.003);
+box(witness,edge,0,1.358,-.114,.009,.026,.005).rotation.x=.57;
+
+// A dark lenticular hull. The luminous aperture and concentric ribs are
+// separate meshes, so the near rim occludes the far rim during the crane.
+const disc=group(scene), ring=group(disc);
+const brass=metal(0x977f61,.32,.47), plate=metal(0x495454,.29,.54);
+const amber=luminous(4,1.33,.29);
+const profile=[[.01,-2.45],[2.1,-2.42],[3.45,-2.23],[3.56,-2.01],[5.9,-1.59],
+  [6.11,-1.44],[8.31,-1.14],[8.65,-.81],[10.28,-.66],[10.91,-.38],
+  [11.14,-.17],[11.14,.01],[10.98,.16],[9.6,.51],[5.2,1.08],[3.3,1.95],[.01,2.28]];
+mesh(disc,new T.LatheGeometry(profile.map(p=>new T.Vector2(...p)),160),plate);
+function band(parent,r,y,w,m) {
+  const obj=mesh(parent,new T.TorusGeometry(r,w,8,160),m,0,y,0);
+  obj.rotation.x=PI/2;
+}
+for(const [r,y,w,m] of [[11.14,-.085,.049,edge],[10.94,-.38,.069,alloy],[10.25,-.66,.065,brass],
+  [8.5,-1.01,.082,alloy],[8.28,-1.14,.046,brass],[6,-1.57,.115,dark],[4.24,-1.97,.082,brass],
+  [3.52,-2.2,.14,amber],[2.1,-2.42,.065,brass]]) band(disc,r,y,w,m);
+oval(disc,amber,0,-2.43,0,1.93,.172,1.93);
+for(let i=0;i<96;i++){
+  const sector=group(ring);
+  sector.rotation.y=TAU*i/96;
+  box(sector,alloy,0,-1.39,7.12,.243,.101,2.08).rotation.x=-.149;
+  box(sector,i%12===0?pearl:alloy,0,-.655,10.46,i%12===0 ? .68:.15,.086,.23);
+  if(i%4===0) box(sector,plate,0,-.66,9.61,1.68,.196,.71).rotation.x=-.088;
+  if(i%8===0) oval(sector,pearl,0,-1.69,5.72,.136,.084,.136);
+}
+
+// Linear scene colour and depth are captured together. All mist, lens scatter
+// and grain are evaluated for the requested frame, with no history buffer.
+const target = new T.WebGLRenderTarget(1,1,{
+  type:T.HalfFloatType, depthTexture:new T.DepthTexture(1,1,T.UnsignedIntType)
+});
+const data = new Uint8Array(256*256);
+for(let i=0;i<data.length;i++) data[i]=rng()*256;
+const field=new T.DataTexture(data,256,256,T.RedFormat);
+field.wrapS=field.wrapT=T.RepeatWrapping;
+field.minFilter=field.magFilter=T.LinearFilter;
+field.needsUpdate=true;
+const uniform=value=>({value});
+const U={
+  field:uniform(field), frameTex:uniform(target.texture), zTex:uniform(target.depthTexture),
+  clockT:uniform(0), lens:uniform(new T.Vector2()), basis:uniform(new T.Matrix3()),
+  eye:uniform(V()), moon:uniform(V()), source:uniform(V()), axis:uniform(V()),
+  ember:uniform(V()), pulse:uniform(0), beam:uniform(1), focus:uniform(0),
+  beacon:uniform(V()), blink:uniform(0), clipRange:uniform(new T.Vector2(camera.near,camera.far))
+};
+const atmosphere = `
+  uniform sampler2D field;
+  uniform vec3 moon,eye,source,axis,ember,beacon;
+  uniform float clockT,pulse,beam,blink;
+  float n(vec2 p){return texture2D(field,(p+.5)/256.).r;}
+  float fbm(vec2 p){
+    return n(p)*.51+n(p*2.11)*.252+n(p*4.32)*.132+n(p*9.2)*.07+n(p*18.8)*.036;
+  }
+  float sq(float x){return x*x;}
+  const vec3 gold=vec3(1.,.42,.145);
+  const vec3 cold=vec3(.69,.86,1.);
+`;
+const water = new T.ShaderMaterial({
+  uniforms:{field:U.field,moon:U.moon,eye:U.eye,ember:U.ember,pulse:U.pulse,clockT:U.clockT},
+  vertexShader:`
+    varying vec3 pos;
+    void main(){
+      vec4 p=modelMatrix*vec4(position,1.);
+      pos=p.xyz;
+      gl_Position=projectionMatrix*viewMatrix*p;
+    }`,
+  fragmentShader:atmosphere+`
+    varying vec3 pos;
+    void main(){
+      vec3 viewDir=normalize(eye-pos);
+      vec2 v=pos.xz*vec2(1.6,6.8);
+      float t=clockT*.65;
+      float waves=fbm(v+vec2(t,t*.3))-.5;
+      float chop=n(v*vec2(3.,5.)-t)-.5;
+      float ripples=waves+.27*chop;
+      vec3 r=reflect(-viewDir,normalize(vec3(.19*waves,1.,ripples*.48)));
+      float path=exp(-32.*sq(r.x-moon.x)-14.*sq(r.y-moon.y));
+      vec3 l=normalize(ember-pos);
+      float copper=exp(-38.*sq(r.x-l.x)-5.*sq(r.y-l.y));
+      vec3 base=vec3(.005,.016,.028)*(.55+waves+.45*(1.-viewDir.y));
+      base+=vec3(.16,.29,.44)*path*(.18+1.1*smoothstep(.03,.39,ripples));
+      base+=gold*vec3(.92,.64,.37)*pulse*copper*(.13+1.6*smoothstep(.04,.33,ripples));
+      gl_FragColor=vec4(max(base,vec3(0.)),1.);
+    }`
+});
+mesh(scene,new T.PlaneGeometry(340,260),water,0,0,-92).rotation.x=-PI/2;
+
+const post = new T.Scene(), ortho = new T.OrthographicCamera(-1,1,1,-1,0,2);
+const film=new T.ShaderMaterial({
+  depthTest:false,depthWrite:false,uniforms:U,
+  vertexShader:`
+    varying vec2 coord;
+    void main(){
+      coord=uv;
+      gl_Position=vec4(position.xy,0.,1.);
+    }`,
+  fragmentShader:atmosphere+`
+    varying vec2 coord;
+    uniform sampler2D frameTex,zTex;
+    uniform vec2 lens,clipRange;
+    uniform mat3 basis;
+    uniform float focus;
+
+    // Work in display tones for the cloud plate and lunar albedo.
+    vec3 sky(vec3 d){
+      float h=max(0.,d.y);
+      vec2 plane=d.xy/max(.28,-d.z);
+      float dist=length(d-moon);
+      float halo=exp(-dist*5.3);
+      vec3 c=mix(vec3(.30,.455,.594),vec3(.018,.078,.158),smoothstep(.035,.435,h));
+      c+=vec3(.53,.544,.547)*halo;
+      vec2 air=plane*vec2(5.,19.)+vec2(clockT*.035,0.);
+      float veil=fbm(air);
+      float cells=fbm(air*vec2(3.7,5.)+veil*2.);
+      float clouds=smoothstep(.53,.715,cells+.31*(veil-.5))*(1.-smoothstep(.032,.165,h)*.91);
+      float stars=step(.997,n(floor(plane*1210.)))*smoothstep(.09,.35,h);
+      c+=stars*.145*smoothstep(.06,.34,dist);
+      c+=.044*(veil-.5);
+      float radius=.024;
+      if(dist<radius+.002){
+        float maria=fbm((d.xy-moon.xy)*170.);
+        float rim=smoothstep(.65,1.,dist/radius);
+        c=mix(c,vec3(.975,.982,1.)-.29*(1.-maria)-.089*rim,
+              1.-smoothstep(radius-.0015,radius+.0014,dist));
+      }
+      c=mix(c,vec3(.065,.126,.18)+halo*.36+.08*veil,clouds*.89);
+      c+=.105*exp(-dist*32.);
+      return c;
+    }
+    float glare(vec3 v,vec3 ray,float depth,float size){
+      float z=dot(v,ray);
+      if(z<=0. || z>depth+.34) return 0.;
+      float r=length(z*ray-v)/size;
+      return exp(-r*1.4)+.185*exp(-r*.31);
+    }
+    // Step along the viewing ray only inside a sphere enclosing the beam.
+    // Depth truncates the interval at the first opaque surface.
+    vec3 shaft(vec3 ray,float depth,float jitter){
+      vec3 origin=source-eye;
+      vec3 center=origin+axis*13.;
+      float mid=dot(center,ray);
+      float halfChord2=225.-dot(center,center)+mid*mid;
+      if(halfChord2<0. || beam<.001) return vec3(0.);
+      float halfChord=sqrt(halfChord2);
+      float a=max(0.,mid-halfChord), b=min(depth,mid+halfChord);
+      if(a>=b) return vec3(0.);
+      // Tighten the sampling interval about the closest point on the beam.
+      float ca=dot(ray,axis),den=max(.001,1.-ca*ca);
+      float nearest=(dot(origin,ray)-ca*dot(axis,origin))/den;
+      float axial=clamp(nearest*ca-dot(axis,origin),0.,27.);
+      float extent=(.48+.49*axial)/sqrt(den);
+      if(den>.12){
+        a=max(a,nearest-extent);
+        b=min(b,nearest+extent);
+        if(b<=a) return vec3(0.);
+      }
+      float stepLen=(b-a)/24.;
+      float density=0.;
+      for(int i=0;i<24;i++){
+        vec3 delta=ray*(a+stepLen*(float(i)+jitter))-origin;
+        float along=dot(delta,axis);
+        float w=.15+.147*along;
+        if(along>0. && along<27.){
+          float r2=dot(delta,delta)-along*along;
+          float core=exp(-1.8*max(0.,r2)/(w*w));
+          density+=core*(1.-smoothstep(17.,27.,along))/
+                   (1.+.073*along*along);
+        }
+      }
+      vec3 hit=depth*ray-origin;
+      float fd=dot(hit,axis);
+      float pool=0.;
+      if(fd>0. && fd<27.){
+        pool=exp(-1.3*dot(hit-axis*fd,hit-axis*fd)/sq(.15+.147*fd));
+      }
+      return cold*beam*(.14*density*stepLen+.49*pool);
+    }
+    void main(){
+      vec2 uv=coord*2.-1.;
+      vec3 local=normalize(vec3(uv*lens,-1.));
+      vec3 ray=basis*local;
+      float raw=texture2D(zTex,coord).x;
+      float depth=clipRange.x*clipRange.y/
+        ((clipRange.y-raw*(clipRange.y-clipRange.x))*(-local.z));
+      float seed=n(gl_FragCoord.xy+floor(clockT*30.)*vec2(17.,29.));
+      vec3 c;
+      if(raw>=1.){
+        vec4 shutter=texture2D(frameTex,coord);
+        c=sky(ray)*(1.-shutter.a)+sqrt(max(vec3(0.),shutter.rgb*shutter.a));
+      }else{
+        vec3 sampleColor=texture2D(frameTex,coord).rgb;
+        // A small optical footprint softens subpixel strands and stitches.
+        if(ray.z>0. && depth<2.){
+          vec2 px=vec2(.72)/vec2(textureSize(frameTex,0));
+          vec3 nearby=texture2D(frameTex,coord+px).rgb+texture2D(frameTex,coord-px).rgb
+                     +texture2D(frameTex,coord+vec2(px.x,-px.y)).rgb
+                     +texture2D(frameTex,coord+vec2(-px.x,px.y)).rgb;
+          sampleColor=.52*sampleColor+.12*nearby;
+        }
+        // Defocus the distant shore without bleeding over the aircraft.
+        if(focus>0. && depth>72.){
+          vec2 blur=focus*vec2(.00088)/lens;
+          sampleColor*=.2;
+          for(int i=0;i<8;i++){
+            float a=.785398*float(i);
+            sampleColor+=.1*texture2D(frameTex,coord+blur*vec2(cos(a),sin(a))).rgb;
+          }
+        }
+        c=sqrt(1.-exp(-max(vec3(0.),sampleColor)*1.22));
+        float rim=exp(-length(ray-moon)*4.);
+        vec3 fog=mix(vec3(.057,.153,.238),vec3(.203,.353,.504),rim);
+        float air=1.-exp(-depth*.0041);
+        c=mix(c,fog,air);
+      }
+      // The reverse angle looks into the dark forest. Lights along the
+      // far road resolve into soft circles as the camera moves past her.
+      if(ray.z>0.){
+        if(depth>2.){
+          vec2 p=ray.xy/ray.z;
+          float moss=fbm(p*vec2(9.,6.));
+          float crowns=fbm(p*vec2(42.,18.)+moss);
+          c=vec3(.006,.037,.049)+vec3(.048,.123,.145)*moss*crowns*2.;
+          for(int i=0;i<14;i++){
+            float k=float(i);
+            vec2 loc=vec2(k*.093-.6,.035*sin(k*3.31)-.09);
+            float r=length(p-loc)/(.005+.013*fract(k*.735));
+            vec3 tint=mix(vec3(.92,.49,.27),vec3(.49,.85,1.),step(.42,fract(k*.43)));
+            c+=tint*(.46*(1.-smoothstep(.68,1.26,r))+.24*exp(-.65*r))*(.4+.6*sin(k)*sin(k));
+          }
+          c=mix(c,vec3(.49,.104,.032)*(.26+1.83*moss*crowns)+.092*gold,pulse*.94);
+        }
+        c*=1.-.29*dot(uv,uv);
+        gl_FragColor=vec4(clamp(c+.023*(seed-.5),0.,1.),1.);
+        return;
+      }
+      // Low drifting banks break up the distant tree line.
+      float farD=min(depth,113.);
+      vec3 p=eye+ray*farD;
+      vec2 drift=vec2(clockT*.21,0.);
+      float haze=fbm(p.xz*.078+vec2(0.,p.y*.29)+drift);
+      float low=exp(-.077*abs(p.y-3.2))*(1.-exp(-farD*.037));
+      c=mix(c,vec3(.234,.397,.524),low*(.012+.23*smoothstep(.37,.79,haze)));
+      vec3 hot=ember-eye;
+      float hotZ=clamp(dot(hot,ray),0.,depth);
+      vec3 offset=hotZ*ray-hot;
+      // Keep the metal silhouette in front of the illuminated vapour.
+      float inFront=1.-smoothstep(0.,2.,dot(hot,ray)-depth);
+      float mist=exp(-dot(offset,offset)*.0043)*pulse*mix(.21,1.,inFront);
+      c=mix(c,vec3(.345,.062,.021),min(.82,mist*(.82+.23*haze)));
+      c+=gold*mist*(.052+.19*haze);
+      c+=gold*glare(hot,ray,depth,2.46)*pulse*.91;
+      c+=shaft(ray,depth,.39+.22*seed)*(.74+.4*haze);
+      c+=cold*beam*glare(source-eye,ray,depth,.28)*.76;
+      c+=vec3(1.,.105,.034)*glare(beacon-eye,ray,depth,.46)*blink;
+      c*=1.-.224*dot(uv,uv);
+      c=max(vec3(0.),c-vec3(.018,.011,.001));
+      c+=.026*(seed-.5);
+      gl_FragColor=vec4(clamp(c,0.,1.),1.);
+    }`
+});
+mesh(post,new T.PlaneGeometry(2,2),film).frustumCulled=false;
+const ambient=new T.HemisphereLight(0xa8c9ef,0x687584,.91);
+const key=place(scene,new T.DirectionalLight(0xc5e4ff,3.4),-31,36,-30);
+const fill=place(scene,new T.DirectionalLight(0x9fc8e7,1.2),30,14,13);
+key.castShadow=true;
+Object.assign(key.shadow.camera,{left:-26,right:26,top:26,bottom:-26,near:.5,far:110});
+key.shadow.camera.updateProjectionMatrix();
+key.shadow.mapSize.set(1024,1024);
+key.shadow.bias=-.00038;
+key.shadow.normalBias=.023;
+const spill=new T.PointLight(0xff853c,0,78,2);
+const kick=new T.DirectionalLight(0xff9142,0);
+kick.position.set(8,6,-15);
+scene.add(ambient,spill,kick);
+
+
+// Each shot has its own lens and track. Positions are metres, angles radians.
+function compose(t,st) {
+  const tall=st.isPortrait;
+  const shot=cuts.slice(1,-1).filter(c=>t>=c).length;
+  const u=(t-cuts[shot])/(cuts[shot+1]-cuts[shot]);
+  const e=ramp(0,1,u);
+  const pulse=shot===2?ramp(.055,.66,u)*(.96+.04*cos(t*6)):shot===3 ? .92+.08*cos(8*u):0;
+  const pos=ship.position;
+  const aim=V();
+  let moonX,moonY;
+  ship.visible=shot!==3 && shot!==2;
+  shore.visible=shot===3;
+  witness.visible=shot===2 || shot===3;
+  portrait.visible=shot===2;
+  hood.visible=shot===3;
+  disc.visible=shot===3;
+  U.focus.value=shot===1?1.5:shot===3 ? .72:.42;
+  U.pulse.value=pulse;
+  U.clockT.value=t;
+  U.beam.value=ship.visible ? 1-ramp(19.5,20.06,t) : 0;
+  bulb.visible=U.beam.value>.08;
+  U.blink.value=ship.visible ? .12+.88*pow(Math.max(0,cos(t*TAU*.93)),16):0;
+  nav.scale.setScalar(.045+.061*U.blink.value);
+  disc.position.set(.6-1.1*u,13.35-.97*e+.13*cos(5*u),tall?-34:-24.5);
+  disc.rotation.z=.033-.061*u;
+  ring.rotation.y=-.27*t;
+  U.ember.value.copy(disc.position).y-=2.72;
+  amber.color.setRGB(4*pulse,1.49*pulse,.56*pulse);
+  spill.position.copy(U.ember.value);
+  spill.intensity=pulse*810;
+  kick.intensity=6.5*pulse;
+  ambient.intensity=shot===3 ? .45:.92;
+  key.intensity=shot===2?1.36:3.4;
+  fill.intensity=shot===2?2.4:1.2;
+  key.position.set(-31,36,-30);
+  if(shot===2){
+    // Lights from the search aircraft pass the shore before the warm flash.
+    key.position.set(32-68*u,16,-33);
+    key.intensity=.62+2.65*bell(u-.18,0,.15,1);
+    kick.intensity=8.7*pulse;
+    spill.position.set(-3+5*u,4.5,1);
+    spill.intensity=316*pulse;
+  }
+  head.rotation.set(.077+.29*ramp(9.78,13.68,t),.44-.55*ramp(9.75,13.7,t),.038*sin(t));
+  const extent=shot===2 ? .87:26;
+  key.target.position.set(0,shot===2?1.9:0,shot===2?6.65:0);
+  key.target.updateMatrixWorld();
+  Object.assign(key.shadow.camera,{left:-extent,right:extent,top:extent,bottom:-extent});
+  key.shadow.camera.updateProjectionMatrix();
+  key.shadow.normalBias=shot===2 ? .001:.023;
+  key.shadow.bias=shot===2?-.000015:-.00038;
+  const squint=1-.89*bell(t-11.8,0,.073,1)-.12*ramp(11.9,12.5,t);
+  for(const eye of eyes) eye.scale.y=squint;
+  for(let i=0;i<locks.length;i++) locks[i].rotation.z=.026*sin(4*t+i*.29);
+  mainRotor.rotation.y=t*TAU*5.48;
+  tailRotor.rotation.y=-t*TAU*13.7;
+  if(shot===0) {
+    pos.set(-19+39*u,19.4-3*u+.19*sin(5*u),-23-5*u);
+    ship.rotation.set(.15*sin(4*u),.59-.52*e,-.19+.116*e,"YXZ");
+    camera.position.set(pos.x-11+11*u,pos.y-2.85-.36*u,pos.z+(tall?51:68)-16*u);
+    aim.set(pos.x-1.4-(tall?1:4.1)*(u-.44),pos.y+1.34-1.8*u,pos.z);
+    camera.fov=tall?53:27;
+    moonX=tall ? .026:-.091;
+    moonY=tall ? .393:.244;
+  } else if(shot===1) {
+    pos.set(-5+10*u,13.45+1.4*u,-11+6*u);
+    ship.rotation.set(-.12+.19*e,-.51-.69*e,-.08+.124*u,"YXZ");
+    camera.position.set(pos.x+2.8-3.8*u,pos.y-1.98+.75*u,pos.z+(tall?30:20)-2.4*u);
+    aim.set(pos.x-.78+.78*u,pos.y+.58,pos.z);
+    camera.fov=tall?51:31;
+    moonX=tall ? .035:.194;
+    moonY=tall ? .416:.307;
+  } else if(shot===2) {
+    pos.set(80,20,-10);
+    ship.rotation.set(0,0,0,"YXZ");
+    camera.position.set(.18-.33*u,1.963+.085*e,5.53+.205*u);
+    aim.set((tall ? .021:.088)*(1-.72*e),1.887+.026*e,6.65);
+    camera.fov=tall?34:26;
+    moonX=-.6;
+    moonY=.33;
+  } else if(shot===3) {
+    pos.set(80,20,-10);
+    ship.rotation.set(0,0,0,"YXZ");
+    camera.position.set((tall ? .38:1.05)-.57*u,1.21+.19*u,(tall?11.82:11.07)-.58*u);
+    aim.copy(camera.position).add(V(0,(tall ? .188:.248)-.03*e,-1));
+    camera.fov=tall?58:31;
+    moonX=-.68;
+    moonY=.43;
+  } else {
+    pos.set((tall ? .05:4.52)-(tall?6.1:12.2)*u,13.8+2.4*u,-15-21*u);
+    ship.rotation.set(.084+.045*sin(6*u),-3.56-.57*e,.012+.11*e,"YXZ");
+    camera.position.set(-2.3+4.2*u,12.6+1.2*u,(tall?26:20)+6*u);
+    aim.set(tall?0:-.6*u,14.05+.64*u,-20);
+    camera.fov=tall?48:28;
+    moonX=tall?-.081:-.179;
+    moonY=tall ? .344:.196;
+  }
+  const direction=U.axis.value.set(.18+.39*sin(t*1.23),-1,.22+.21*cos(.84*t));
+  if(shot===2) direction.x=-.12-.18*sin(t);
+  if(shot===4) direction.x=.48+.12*sin(t);
+  direction.normalize();
+  lamp.quaternion.setFromUnitVectors(V(0,-1,0),direction.clone().applyQuaternion(ship.quaternion.clone().invert()));
+  lamp.localToWorld(U.source.value.set(0,-.258,0));
+  nav.getWorldPosition(U.beacon.value);
+  camera.aspect=st.W/st.H;
+  camera.lookAt(aim);
+  camera.rotateZ(.004*sin(2.37*t)+(shot===1 ? .042*sin(4*u):0));
+  camera.updateProjectionMatrix();
+  camera.updateMatrixWorld();
+  U.eye.value.copy(camera.position);
+  U.moon.value.set(moonX,moonY,-1).normalize();
+  U.basis.value.setFromMatrix4(camera.matrixWorld);
+  const slope=Math.tan(camera.fov*PI/360);
+  U.lens.value.set(camera.aspect*slope,slope);
+}
+
+const noType=new URLSearchParams(window.location.search).get("nocap")==="1";
+function lettering(t,st) {
+  if(noType) return;
+  const {safe,isPortrait:tall}=st;
+  const title=t>=19;
+  const opacity=title?ramp(20.06,20.9,t):ramp(.6,1.22,t)*(1-ramp(3.66,4.46,t));
+  if(opacity<=0) return;
+  st.drawText(title?"THE SECOND LIGHT":"02:17 AM",tall?st.W/2:safe.left+26,
+    safe.bottom-(tall?112:44),{
+      family:"'Helvetica Neue', Arial, sans-serif",size:title?(tall?50:44):(tall?34:28),
+      weight:400,letterSpacing:title?(tall?7:8):4,
+      maxWidth:safe.w*.92,align:tall?"center":"left",baseline:"middle",
+      color:"#cfdee5",shadowColor:"rgba(0,6,11,.72)",shadowBlur:9,
+      alpha:opacity*(title ? .95:.83),role:title?"title":"time"
+    });
+}
+stage.start((t,st)=>{
+  const {W,H}=st;
+  if(target.width!==W || target.height!==H){
+    target.setSize(W,H);
+    renderer.setSize(W,H,false);
+  }
+  compose(t,st);
+  renderer.setRenderTarget(target);
+  renderer.render(scene,camera);
+  renderer.setRenderTarget(null);
+  renderer.render(post,ortho);
+  st.ctx.drawImage(renderer.domElement,0,0,W,H);
+  lettering(t,st);
+});
+</script>
+</body>
+</html>

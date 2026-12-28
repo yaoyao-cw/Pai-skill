@@ -1,0 +1,1085 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How Compound Decisions Wire a Habit Loop</title>
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import { Vector2, CubicBezierCurve, CurvePath } from "three";
+import { ExplainerStage } from "/core/runtime/stage.js";
+import { resolveScene } from "/core/runtime/cinema.js";
+import { TAU, clamp, lerp, smoothstep, spring, Easing, withAlpha, createRng, noise2D } from "/core/runtime/motion.js";
+
+const scenes = [
+  [0, 3.6, "DAY ONE", "Getting started takes a push."],
+  [3.6, 7, "THE CUE", "Your alarm rings at seven."],
+  [7, 10.4, "THE ACTION", "You run one lap."],
+  [10.4, 14, "THE REWARD", "You get a burst of energy."],
+  [14, 20.4, "THE HABIT LOOP", "Each run ties the alarm to your first step."],
+  [20.4, 24, "WEEKS LATER", "You hear the alarm and just go."],
+].map(([start, end, title, line]) => ({ start, end, title, line }));
+const laps = [14.5, 16.9, 18.6, 19.9];
+const events = [
+  [0.9, "click", 0.35],
+  [2.4, "click", 0.85],
+  [3.5, "whoosh", 0.36],
+  [4.6, "chime", 0.66],
+  [5.4, "chime", 0.46],
+  [6.3, "pop", 0.45],
+  [10.6, "whoosh", 0.38],
+  [11.8, "stamp", 0.35],
+  [11.9, "chime", 0.65],
+  [14, "paper_flip", 0.46],
+  [20.9, "chime", 0.52],
+  [21.1, "click", 0.7],
+];
+for (let i = 0; i < 10; i++) events.push([7 + i / 3, "data_tick", 0.29]);
+for (let i = 0; i < laps.length - 1; i++) {
+  const beat = (f) => lerp(laps[i], laps[i + 1], f);
+  events.push([beat(0.26), "click", 0.4], [beat(0.54), "pop", 0.43], [beat(0.77), "click", 0.48]);
+}
+const st = new ExplainerStage({
+  id: "clean-vector-explainer",
+  title: document.title,
+  duration: 24,
+  fps: 30,
+  bg: "#04070E",
+  chapters: scenes,
+  events: events.sort((a, b) => a[0] - b[0]).map(([t, sfx, gain]) => ({ t, sfx, gain })),
+});
+st.meta.bgm = "bento_warm";
+st.meta.narration = scenes.map((s) => s.line).join(" ");
+
+const c = st.ctx;
+const ink = "#080B12",
+  cream = "#FFF3D7",
+  white = "#FFFFFF",
+  orange = "#FF914F",
+  blue = "#69B4FF",
+  mint = "#59E8B5";
+const { cos, sin, PI } = Math;
+const captionsOff = new URLSearchParams(location.search).get("nocap") === "1";
+const v = (x, y) => new Vector2(x, y);
+const wave = (time, start, length) => sin(PI * clamp((time - start) / length));
+const snap = (dt) => spring(dt, { stiffness: 335, damping: 23 });
+
+function place(x, y, s, draw, angle = 0) {
+  c.save();
+  c.translate(x, y);
+  c.rotate(angle);
+  c.scale(s, s);
+  draw();
+  c.restore();
+}
+function fade(a, draw) {
+  if (a <= 0) return;
+  c.save();
+  c.globalAlpha *= clamp(a);
+  draw();
+  c.restore();
+}
+function paint(fill, stroke, width) {
+  if (fill) {
+    c.fillStyle = fill;
+    c.fill();
+  }
+  if (stroke) {
+    c.strokeStyle = stroke;
+    c.lineWidth = width;
+    c.stroke();
+  }
+}
+function rect(x, y, w, h, r, fill, stroke, width = 2) {
+  c.beginPath();
+  c.roundRect(x, y, w, h, r);
+  paint(fill, stroke, width);
+}
+function oval(x, y, rx, ry, fill, stroke, width = 2) {
+  c.beginPath();
+  c.ellipse(x, y, rx, ry, 0, 0, TAU);
+  paint(fill, stroke, width);
+}
+function dot(x, y, r, fill, stroke, width) {
+  oval(x, y, r, r, fill, stroke, width);
+}
+function line(color, width, ...pts) {
+  c.beginPath();
+  for (let i = 0; i < pts.length; i += 2) c.lineTo(pts[i], pts[i + 1]);
+  paint(null, color, width);
+}
+function poly(fill, ...pts) {
+  c.beginPath();
+  for (let i = 0; i < pts.length; i += 2) c.lineTo(pts[i], pts[i + 1]);
+  c.closePath();
+  paint(fill);
+}
+function arc(x, y, r, a, b, color, width) {
+  c.beginPath();
+  c.arc(x, y, r, a, b);
+  paint(null, color, width);
+}
+function gradient(y0, y1, ...colors) {
+  const g = c.createLinearGradient(0, y0, 0, y1);
+  colors.forEach((color, i) => g.addColorStop(i / (colors.length - 1), color));
+  return g;
+}
+function shade(x, y, w, h, a = 0.25) {
+  place(x, y, 1, () => {
+    c.scale(w, h);
+    const g = c.createRadialGradient(0, 0, 0, 0, 0, 1);
+    g.addColorStop(0, withAlpha(ink, a));
+    g.addColorStop(0.72, withAlpha(ink, a * 0.55));
+    g.addColorStop(1, withAlpha(ink, 0));
+    dot(0, 0, 1, g);
+  });
+}
+function glint(x, y, r, color = white) {
+  poly(
+    color,
+    x - r,
+    y,
+    x - r * 0.22,
+    y - r * 0.2,
+    x,
+    y - r * 1.4,
+    x + r * 0.22,
+    y - r * 0.2,
+    x + r,
+    y,
+    x + r * 0.22,
+    y + r * 0.2,
+    x,
+    y + r * 1.4,
+    x - r * 0.22,
+    y + r * 0.2
+  );
+}
+
+// Soft lights are expressed in world units so that spill and occlusion track the lens.
+function glow(x, y, rx, ry, color, strength) {
+  if (strength <= 0) return;
+  place(x, y, 1, () => {
+    c.scale(rx, ry);
+    const g = c.createRadialGradient(0, 0, 0, 0, 0, 1);
+    g.addColorStop(0, withAlpha(color, strength));
+    g.addColorStop(0.42, withAlpha(color, strength * 0.38));
+    g.addColorStop(1, withAlpha(color, 0));
+    dot(0, 0, 1, g);
+  });
+}
+
+const rng = createRng(1977);
+const stars = Array.from({ length: 190 }, () => [rng(), rng(), 0.5 + 1.2 * rng() ** 3]);
+const ripples = Array.from({ length: 145 }, () => [rng(), rng(), 6 + 62 * rng() ** 2]);
+
+// A broken ridge follows a slower camera plane than the treeline beneath it.
+// Fold the lit facets down from the actual silhouette, keeping their seams joined.
+function ridge(lake, offset, base, height, seed, colors, rim) {
+  const step = 24, points = [];
+  for (let i = Math.floor((offset - 160) / step); i * step < st.W + offset + 190; i++) {
+    const x = i * step;
+    const rock = noise2D(x / 231, seed) * 0.68 + noise2D(x / 90, seed) * 0.27 + noise2D(x / 28, seed) * 0.13;
+    points.push([x - offset, lake - base - height * rock]);
+  }
+  poly(gradient(lake - base - height, lake, ...colors), -180, lake, ...points.flat(), st.W + 180, lake);
+  for (let i = 1; i < points.length; i++) {
+    const [a, b] = points[i - 1], [x, y] = points[i];
+    const slope = (y - b) / step;
+    const foot = Math.min(lake, y + (0.39 + 0.22 * sin(x + offset)) * height);
+    poly(withAlpha(rim, clamp(slope * 0.15, 0, 0.21)), a, b, x, y, x - 17, foot);
+    if (slope > 0.12) line(withAlpha(rim, 0.52), 1.6, a, b, x, y);
+  }
+}
+
+function fir(x, y, h, fill) {
+  place(x, y, h / 100, () => {
+    c.beginPath();
+    c.moveTo(0, -100);
+    for (const s of [1, -1]) {
+      for (let j = 0; j < 6; j++) {
+        const k = s > 0 ? j : 5 - j;
+        const w = 6 + 2.9 * k, dy = -81 + k * 14;
+        if (s < 0) c.lineTo(s * w * 0.55, dy - 3);
+        c.lineTo(s * w, dy);
+        if (s > 0) c.lineTo(s * w * 0.55, dy - 3);
+      }
+      c.lineTo(s > 0 ? 2 : 0, s > 0 ? 0 : -100);
+      if (s > 0) c.lineTo(-2, 0);
+    }
+    paint(fill);
+  });
+}
+function scenery(t, index, distance, ground) {
+  const { W, H, isPortrait: p } = st;
+  const lake = ground - (p ? 241 : 167);
+  const dawn = index === 3 || index === 5, loop = index === 4;
+  const sx = index === 3
+    ? W / 2 + (p ? -42 : 55) * (1 - smoothstep(10.9, 11.7, t))
+    : W * (p && dawn ? 0.21 : p ? 0.79 : 0.827) - distance * 0.011;
+  const sy = lake - (p ? 511 : 294) + (index === 3 ? (p ? 108 : 81) : dawn ? (p ? -47 : 37) : 0);
+  const radius = index === 3 ? (p ? 193 : 161) : p ? 78 : dawn ? 83 : 65;
+  const light = dawn ? "#FFB05F" : "#CEDFFE";
+  rect(-140, -140, W + 280, H + 280, 0, gradient(0, lake,
+    "#03050B", "#0A1020", dawn ? "#57415B" : "#223452", dawn ? "#FFA460" : "#838FA9"));
+  glow(sx, sy + 95, W * 0.64, lake * 0.74, light, dawn ? 0.4 : 0.17);
+  for (const [u, f, size] of stars) {
+    const x = u * (W + 260) - 110 - distance * 0.006, y = f * lake * 0.77;
+    const edge = Math.abs(x - W / 2);
+    const clear = Math.max(smoothstep(465, 521, edge), smoothstep(0, 50, y - st.safe.top - (p ? 310 : 178)));
+    const luma = (0.43 + 0.18 * sin(t * 1.61 + u * 400)) * (1 - f * f) * clear;
+    if (luma <= 0) continue;
+    dot(x, y, size, withAlpha("#DEEAFF", luma));
+    if (size > 1.45) glow(x, y, 8, 8, "#ABCFFC", luma * 0.54);
+  }
+  if (!loop && !(p && index === 1)) {
+    glow(sx, sy, radius * 3.4, radius * 3.4, light, 0.42);
+    glow(sx, sy, radius * 1.45, radius * 1.45, light, 0.88);
+    dot(sx, sy, radius, gradient(sy - radius, sy + radius, "#FFFCED", dawn ? "#FFD594" : "#B5C6DF"));
+    if (!dawn) {
+      for (let j = 0; j < 73; j++) {
+        const [u, f] = stars[j];
+        const d = radius * 0.76 * Math.sqrt(f);
+        dot(sx + cos(TAU * u) * d, sy + sin(TAU * u) * d, radius * (0.02 + u * 0.1), "#778EA317");
+      }
+    }
+    for (let i = 0; i < 12; i++) {
+      const [u, f] = stars[i];
+      glow(W * u + t * (3 + f) - distance * 0.045, lake - (0.18 + f * 0.24) * lake,
+        150 + 300 * f, 4 + i * 1.3, light, 0.17);
+    }
+  }
+
+  const k = p ? 1.48 : 1;
+  ridge(lake, distance * 0.064, 177 * k, 135 * k, 3, dawn ? ["#835260", "#DC9375"] : ["#243450", "#687794"], light);
+  ridge(lake, distance * 0.126, 116 * k, 111 * k, 17, dawn ? ["#312F49", "#86576A"] : ["#0F192E", "#404E69"], light);
+  const bank = dawn ? "#211F33" : "#0A1424";
+  ridge(lake, distance * 0.19, 40 * k, 36 * k, 9, [bank, bank], "#63738F");
+  for (let i = -16; i < W / 12 + 66; i++) {
+    const x = i * 12 - distance * 0.19;
+    const y = lake - (19 + 10 * sin(i * 0.08)) * k;
+    rect(x - 7, y - 1, 14, lake - y + 1, 0, bank);
+    fir(x, y, k * (35 + 19 * sin(i * 0.073) + 13 * sin(53 * i)), bank);
+  }
+  rect(-140, lake, W + 280, H - lake + 150, 0, gradient(lake, ground,
+    dawn ? "#975F61" : "#425875", dawn ? "#453749" : "#182A44", "#0B101C"));
+  glow(sx, lake, radius * 2.4, 185, light, 0.52);
+  for (const [u, f, width] of ripples) {
+    const x = u * (W + 310) - 155 + 6 * sin(t + u * 71) - distance * 0.03;
+    const y = lake + 3 + f * (ground - lake);
+    const shine = Math.abs(x - sx) < radius * (0.53 + f);
+    line(shine ? "#FFF1CE83" : "#A3BDDC30", 1 + 2 * f, x, y, x + width * (1 + 0.22 * cos(t * 2 + f * 59)), y);
+  }
+  // Cabin lights and their reflections share a waterline.
+  for (let i = 0; i < 32; i++) {
+    const x = W * stars[i][0] * 1.4 - distance * 0.19;
+    const y = lake - 5 - 12 * stars[i][1];
+    glow(x, y, 14, 12, "#FF9A4C", 0.52);
+    rect(x, y, 4, 3, 1, "#FFE5A5");
+    glow(x, lake + 16, 5, 22, "#FFC478", 0.39);
+  }
+  boardwalk(distance, ground, dawn);
+  if (loop) rect(-140, -140, W + 280, H + 280, 0, gradient(0, H, "#02040B42", "#05070EEF", "#030508CD"));
+}
+
+function boardwalk(distance, ground, dawn) {
+  const { W, H, isPortrait: p } = st;
+  const depth = p ? 156 : 94, far = ground - depth * 0.62, lip = ground + depth;
+  for (let i = -3; i < 33; i++) {
+    const x = 136 * i - distance * 0.51;
+    const h = (104 + 45 * cos(i * 13) + 26 * sin(i * 7.2)) * (p ? 1.6 : 1);
+    fir(x, far + 25, h, "#080F1C");
+    fir(x + 46, far + 21, h * 0.63, "#080F1C");
+  }
+  rect(-160, far, W + 320, H - far + 150, 0, gradient(far, lip, "#3B4151", "#222937", "#161B29"));
+  glow(W / 2, ground, W * 0.54, depth * 0.81, dawn ? "#FFC08A" : "#AAC9FF", 0.37);
+  line("#ADBACA", 2, -150, far, W + 150, far);
+  for (let i = -2; i < 14; i++) {
+    const x = i * 195 - (distance % 195), end = x + (x - W / 2) * 0.14;
+    line("#101422A8", 3, x, far + 2, end, lip);
+    line("#CCDFFF26", 1.5, x + 3, far + 2, end + 3, lip);
+    dot(end + 11, lip - 15, 2.4, "#10131D");
+  }
+  rect(-160, lip, W + 320, H - lip + 160, 0, gradient(lip, H, "#0F1421", "#030509"));
+  line("#788197", 3, -150, lip - 2, W + 150, lip - 2);
+  for (let i = -1; i < 9; i++) {
+    const x = i * 420 - ((distance * 1.14) % 420);
+    rect(x, lip + 12, 89, 7, 3, "#0A0D13");
+    rect(x + 2, lip + 14, 85, 3, 1.5, "#FFD196");
+    glow(x + 45, lip + 16, 106, 25, "#FF9C52", 0.38);
+  }
+}
+
+function vignette() {
+  const { W, H } = st;
+  place(W / 2, H * 0.54, 1, () => {
+    c.scale(W, H);
+    const g = c.createRadialGradient(0, 0, 0.26, 0, 0, 0.71);
+    g.addColorStop(0, "#01020700");
+    g.addColorStop(0.67, "#01020755");
+    g.addColorStop(1, "#010207DC");
+    rect(-0.5, -0.54, 1, 1, 0, g);
+  });
+}
+
+// The joint is the intersection of two circles. Use the other intersection for an elbow.
+function joint(a, b, upper, lower, side) {
+  const d = b.clone().sub(a),
+    len = Math.max(0.01, d.length());
+  const along = (upper * upper - lower * lower + len * len) / (2 * len);
+  const bend = side * Math.sqrt(Math.max(0, upper * upper - along * along));
+  d.normalize();
+  return a.clone().addScaledVector(d, along).addScaledVector(v(-d.y, d.x), bend);
+}
+function limb(a, b, end, w, far) {
+  const points = [a.x, a.y, b.x, b.y, end.x, end.y];
+  line(ink, w + 7, ...points);
+  line(far ? "#A5B5C5" : "#D7E2ED", w, ...points);
+  if (!far) line("#FFFFFF", w - 5, ...points.map((z, i) => z - (i % 2 ? 2 : 1)));
+}
+function shoe(ankle, angle, far) {
+  place(
+    ankle.x,
+    ankle.y,
+    1,
+    () => {
+      c.beginPath();
+      c.moveTo(-12, 9);
+      c.lineTo(-11, -6);
+      c.quadraticCurveTo(-10, -10, -5, -7);
+      c.lineTo(8, -6);
+      c.lineTo(24, 0);
+      c.quadraticCurveTo(36, 2, 35, 10);
+      c.lineTo(34, 14);
+      c.lineTo(-10, 14);
+      c.closePath();
+      paint(far ? "#ADC1D4" : white, ink, 3.5);
+      line("#F55534", 5, -9, 10, 32, 10);
+      line(ink, 2.5, 11, -2, 9, 2, 15, 1);
+    },
+    angle
+  );
+}
+function scarf(t, neck, speed) {
+  place(neck.x, neck.y, 1, () => {
+    const h = sin(t * 12) * 9,
+      len = 84 + speed * 50;
+    c.beginPath();
+    c.moveTo(5, -3);
+    c.bezierCurveTo(-36, -12, -len * 0.67, -28 + h, -len, -8 - h);
+    c.lineTo(-len + 14, 0 - h);
+    c.lineTo(-len + 4, 13 - h);
+    c.bezierCurveTo(-len * 0.54, -9 + h, -42, 6, 0, 13);
+    paint(gradient(-18, 16, "#FF7A49", "#F5452B", "#B9241C"), "#831A19", 2.2);
+    c.beginPath();
+    c.moveTo(-10, 1);
+    c.quadraticCurveTo(-42, -4, -80, 16 + h);
+    c.lineTo(-69, 19 + h);
+    c.lineTo(-77, 29 + h);
+    c.quadraticCurveTo(-35, 12, 0, 12);
+    paint("#D9392E");
+  });
+}
+// A stride is measured heel strike to heel strike of the same foot.
+// Targets are relative to the hip. Contact, toe-off, recovery, and reach have different timing.
+const stride = [
+  [62, 129, -0.16],
+  [-4, 127, 0],
+  [-73, 115, 0.46],
+  [-122, 66, 1.22],
+  [-110, 12, 1.68],
+  [-57, 26, 1.41],
+  [16, 47, 0.91],
+  [75, 71, 0.29],
+  [62, 129, -0.16],
+];
+function footAt(phase) {
+  const u = (phase % 1) * 8,
+    i = Math.floor(u);
+  return stride[i].map((n, j) => {
+    const a = stride[(i + 7) % 8][j],
+      b = stride[i + 1][j],
+      d = stride[(i + 2) % 8][j],
+      f = u - i;
+    return n + 0.5 * f * (b - a + f * (2 * a - 5 * n + 4 * b - d + f * (3 * (n - b) + d - a)));
+  });
+}
+function runner(
+  t,
+  { run = 0, phase = 0, push = 0, hand, jump = 0, cheer = 0, crouch = 0, lean = 0, step = 0, strideLength = 0 } = {}
+) {
+  const bob = sin(TAU * phase * 2);
+  const hip = v(0, -157 + push * 20 + run * (3 + 13 * bob) + crouch * 31 + 2.4 * sin(5 * t) * (1 - run));
+  const angle = 0.04 + lean + (0.24 + 0.021 * bob) * run + 0.39 * push - 0.16 * cheer + 0.18 * crouch;
+  const shoulder = hip.clone().add(v(97 * sin(angle), -97 * cos(angle)));
+  const neck = shoulder.clone().add(v(12 * sin(angle), -12 * cos(angle)));
+  const head = neck.clone().add(v(6 + 23 * sin(angle), -39));
+  function leg(side) {
+    const far = side === -1;
+    const cycle = (phase + (far ? 0.5 : 0)) % 1;
+    const [x, y, r] = footAt(cycle);
+    const progress = step % 1;
+    const footMove = clamp(progress * 2 - (far ? 1 : 0));
+    const lift = sin(PI * footMove);
+    const planted = v(side * (29 + 34 * push) - push * 19 + strideLength * (footMove - progress), -14 - 19 * lift);
+    const ankle = planted.lerp(v(x, y).add(hip), run);
+    ankle.lerp(hip.clone().add(far ? v(-104, 45) : v(85, 74)), jump);
+    // Pin the lower end of the tilted sole during stance, then release the toe.
+    const pitch = r * run + (far ? 1.2 : -0.19) * jump + 0.3 * lift;
+    const sole = 14 * cos(pitch) + (pitch < 0 ? -10 : 34) * sin(pitch);
+    const stance = smoothstep(0, 0.045, cycle) * (1 - smoothstep(0.204, 0.29, cycle));
+    ankle.y = Math.min(-sole, lerp(ankle.y, -sole, run * (1 - jump) * stance));
+    limb(hip, joint(hip, ankle, 77, 76, -1), ankle, 21, far);
+    shoe(ankle, pitch, far);
+  }
+  function arm(side) {
+    const far = side === -1;
+    const swing = -0.33 - 1.18 * cos(TAU * (phase - 0.035)) * side;
+    const wrist = shoulder.clone().add(v(27 + side * 17, 117));
+    // Swing the upper arm from the shoulder, with the forearm bent through recovery.
+    const reach = v(64 * sin(swing) + 65 * sin(swing + 1.72), 64 * cos(swing) + 65 * cos(swing + 1.72));
+    wrist.lerp(shoulder.clone().add(reach), run);
+    if (hand) wrist.lerp(hand.target.clone().add(v(far ? 4 : 0, far ? -14 : 9)), hand.pressure);
+    const elbow = joint(shoulder, wrist, 64, 65, 1);
+    if (cheer > 0) {
+      // Spread both arms outwards before lifting, keeping the elbows clear of the face.
+      const raise = lerp(0.13, 0.64 + sin(t * 6 + side) * 0.06, cheer);
+      const target = shoulder.clone().add(v(side * 128 * cos(raise), -128 * sin(raise)));
+      elbow.lerp(joint(shoulder, target, 64, 65, side), cheer);
+      wrist.lerp(target, cheer);
+    }
+    limb(shoulder, elbow, wrist, 18, far);
+    dot(wrist.x, wrist.y, 10, far ? "#B5CCDC" : white, ink, 3);
+  }
+  leg(-1);
+  arm(-1);
+  limb(hip, shoulder, neck, 34, false);
+  leg(1);
+  arm(1);
+  scarf(t, neck, run);
+  dot(head.x, head.y, 36, "#CDDBE6", ink, 4);
+  arc(head.x, head.y, 34, 3.6, 5.4, cream, 2);
+  dot(head.x + 2, head.y - 3, 32, white);
+  place(
+    neck.x,
+    neck.y,
+    1,
+    () => {
+      rect(-24, -5, 50, 16, 8, "#FC5331", "#9F2D29", 2.5);
+      line("#FF9B5F", 3, -17, 0, 16, 0);
+    },
+    angle * 0.6
+  );
+}
+
+// Orthographic metalwork. Sweep a circular section around either a dial or a
+// straight rail with round ends. Bake its fixed studio lighting only once per shape.
+const rims = new Map();
+const copper = [0.84, 0.255, 0.085], steel = [0.52, 0.62, 0.78];
+const lights = [
+  [-0.4, -0.83, 0.39, [2.9, 3.2, 3.7]],
+  [0.88, -0.22, -0.42, [6.4, 4.3, 2.8]],
+  [0.24, 0.93, 0.28, [0.84, 1.06, 1.5]],
+].map(([x, y, z, energy]) => {
+  const l = Math.hypot(x, y, z), h = Math.hypot(x, y, l + z);
+  return { x: x / l, y: y / l, z: z / l, hx: x / h, hy: y / h, hz: (l + z) / h, energy };
+});
+
+function metalRim(radius, band, material, straight = 0) {
+  const key = [radius, band, material, straight].join("/");
+  const w = 2 * radius + straight, h = 2 * radius;
+  if (!rims.has(key)) {
+    const sheet = document.createElement("canvas");
+    const density = 2.5;
+    sheet.width = Math.round(w * density);
+    sheet.height = Math.round(h * density);
+    const ctx = sheet.getContext("2d"), pixels = ctx.createImageData(sheet.width, sheet.height);
+    const rough = material === copper ? 0.41 : 0.34;
+    const a2 = rough ** 4, k = (rough + 1) ** 2 / 8;
+    const mask = (n) => n / (n * (1 - k) + k);
+    for (let j = 0; j < sheet.height; j++) {
+      const y = (j + 0.5) / density - radius;
+      for (let i = 0; i < sheet.width; i++) {
+        const x = (i + 0.5) / density - w / 2;
+        const dx = x - clamp(x, -straight / 2, straight / 2);
+        const r = Math.sqrt(dx * dx + y * y);
+        if (r < radius - band || r > radius) continue;
+        const slope = (r - radius + 0.5 * band) * 2 / band;
+        const nx = (dx / r) * slope, ny = (y / r) * slope, nz = Math.sqrt(1 - slope * slope);
+        const sky = 0.075 + 0.36 * Math.max(0, -ny) + 0.08 * nz;
+        const rgb = material.map((albedo) => sky * albedo + 0.14 * (1 - nz) ** 4);
+        for (const light of lights) {
+          const nl = nx * light.x + ny * light.y + nz * light.z;
+          if (nl <= 0) continue;
+          // Cook–Torrance, GGX distribution with Smith masking and Schlick Fresnel.
+          const nh = Math.max(0, nx * light.hx + ny * light.hy + nz * light.hz);
+          const D = a2 / (PI * (nh * nh * (a2 - 1) + 1) ** 2);
+          const specular = D * mask(nl) * mask(nz) / Math.max(4 * nz, 0.0001);
+          for (let ch = 0; ch < 3; ch++) {
+            const f0 = material[ch];
+            const F = f0 + (1 - f0) * (1 - light.hz) ** 5;
+            rgb[ch] += light.energy[ch] * (specular * F + 0.07 * nl * f0);
+          }
+        }
+        const q = (j * sheet.width + i) * 4;
+        for (let ch = 0; ch < 3; ch++) pixels.data[q + ch] = 255 * (rgb[ch] / (1 + rgb[ch])) ** (1 / 2.2);
+        pixels.data[q + 3] = 255 * clamp((1 - Math.abs(slope)) * band * 0.7);
+      }
+    }
+    ctx.putImageData(pixels, 0, 0);
+    rims.set(key, sheet);
+  }
+  c.drawImage(rims.get(key), -w / 2, -radius, w, h);
+}
+
+// The same lit dial leaves the switch and gains bells in the second shot.
+function dial(radius, minutes, seconds) {
+  place(0, 0, radius / 100, () => {
+    dot(0, 5, 101, "#273042", ink, 3);
+    dot(0, 0, 100, ink, ink, 3);
+    metalRim(100, 10, steel);
+    dot(0, 0, 87, gradient(-87, 87, "#A7A6A6", "#F9EFDB", "#FFF8E6", "#DBDBD9"));
+    arc(0, 0, 87, 0.23, PI - 0.23, "#FFFCF3", 1.6);
+    for (let i = 0; i < 60; i++) {
+      const major = i % 5 === 0;
+      place(0, 0, 1, () => {
+        line(major ? "#24242C" : "#88847D", major ? 3.9 : 1.1, 0, -78, 0, major ? -68 : -75);
+        if (i % 15 === 0) dot(0, -60, 2, "#BF532C");
+      }, i * TAU / 60);
+    }
+    const h = TAU * minutes / 720, m = TAU * minutes / 60;
+    for (const [angle, len, weight] of [[h, 44, 9], [m, 60, 6]]) {
+      place(0, 0, 1, () => {
+        line("#1616223A", weight + 1, 2, 6, 2, 3 - len);
+        line("#181B26", weight, 0, 4, 0, -len);
+      }, angle);
+    }
+    place(0, 0, 1, () => line("#DD4830", 2.7, 0, 16, 0, -72), seconds * TAU / 60);
+    dot(0, 0, 8, ink);
+    dot(0, -1, 4.4, orange);
+    arc(0, 0, 92, PI * 1.05, PI * 1.38, "#FFF9ECAF", 1.5);
+  });
+}
+
+function alarm(t, ring, minutes) {
+  const swing = ring * sin(t * 43);
+  for (const side of [-1, 1]) {
+    place(0, 0, 1, () => {
+      c.scale(side, 1);
+      line(ink, 18, 63, 90, 93, 153);
+      line("#9BA4B6", 11, 63, 90, 93, 153);
+      rect(77, 153, 35, 12, 6, "#444B5E", ink, 3);
+      line(ink, 15, 65, -100, 99, -155);
+      line("#B8BACC", 8, 65, -100, 99, -155);
+      place(97, -137, 1, () => {
+        dot(0, -56, 8, "#BBC1C7", ink, 3);
+        c.beginPath();
+        c.arc(0, 0, 54, PI, TAU);
+        c.closePath();
+        paint(gradient(-54, 0, "#FFD7A1", "#FF9757", "#A83923", "#61211B"), ink, 3.5);
+        arc(0, 0, 48, PI * 1.1, PI * 1.39, "#FFEACA", 3);
+        rect(-58, -6, 116, 12, 5, gradient(-6, 6, "#FFCF8E", "#AC4527", "#471917"), ink);
+      }, 0.52 + 0.16 * swing * side);
+      fade(ring, () => {
+        for (let j = 0; j < 2; j++) {
+          arc(97, -137, 72 + 19 * j + 4 * sin(t * 25), -1.06, -0.32, cream, 5 - j);
+        }
+      });
+    });
+  }
+  line("#C0C3CC", 7, 0, -118, swing * 29, -166);
+  dot(swing * 29, -166, 12, "#CCCFDB", ink, 3);
+  dot(0, 7, 136, "#53251D", ink, 4);
+  dot(0, 0, 136, "#351617", ink, 3.5);
+  metalRim(136, 24, copper);
+  arc(0, 0, 134, 3.37, 4.68, "#FFE2BC", 1.7);
+  dial(112, minutes, t + 7);
+}
+// A sprung landing pad depresses under the feet, closing the green contact.
+function podium(t, charge, compression, blink) {
+  glow(0, -53, 313, 168, mint, 0.14 + charge * 0.26);
+  contact(0, 432);
+  rect(-194, -58, 388, 56, 16, gradient(-58, 0, "#273239", ink, "#303943", ink), ink, 4);
+  rect(-168, -62, 336, 36, 7, "#0C544B", ink, 2);
+  fade(charge, () => rect(-168, -57, 336, 28, 7, mint));
+  place(0, -126 + 13 * compression, 1, () => {
+    rect(-191, -82, 382, 164, 55, gradient(-82, 82, "#347968", "#0A4B43", "#052B2A"), ink, 5);
+    rect(-201, -90, 402, 24, 11, gradient(-90, -66, "#C1FFED", "#45AE98", "#105B53"), ink, 3);
+    line("#CAFFED", 2, -188, -87, 188, -87);
+    for (const side of [-1, 1]) {
+      for (let j = 0; j < 3; j++) {
+        const x = side * (108 + 18 * j), h = 14 + 9 * j;
+        line("#031D1C", 9, x, 8 - h, x, 8 + h);
+        if (charge > j * 0.27) line(mint, 5, x, 8 - h, x, 8 + h);
+      }
+    }
+    glow(0, 6, 120, 71, mint, 0.12 + charge * 0.41);
+    const color = charge < 0.1 ? "#96E4C8" : "#DBFFF5";
+    for (const side of [-1, 1]) oval(side * 39, -13, 8, Math.max(3, 15 * (1 - blink)), color);
+    arc(0, 3, 43, 0.14 * PI, 0.86 * PI, color, 7);
+    fade(charge, () => glint(76, -32, 8 + 3 * cos(t * 6), cream));
+  });
+}
+function chevron(x, y, r, fill) {
+  place(x, y, r / 40, () => poly(fill, -32, -40, -3, -40, 32, 0, -3, 40, -32, 40, 1, 0));
+}
+function contact(x, w) {
+  shade(x, 6, w * 0.75, 34, 0.72);
+  shade(x, 1, w * 0.54, 10, 0.91);
+}
+function powerSwitch(t, w, k, lit, minutes) {
+  const a = w / 2 - 164, dx = lerp(-a, a, k);
+  const accent = lit > 0.5 ? mint : orange;
+  glow(0, 3, w * 0.76, 47, accent, 0.32);
+  contact(0, w);
+  for (const side of [-1, 1]) {
+    rect(side * a - 50, -58, 100, 58, 10, gradient(-32, 0, ink, "#333A4A", ink), ink, 3);
+  }
+  place(0, -184, 1, () => {
+    rect(-w / 2, -149, w, 322, 161, "#252A36", ink, 4);
+    rect(-w / 2, -161, w, 322, 161, ink, ink, 4);
+    metalRim(161, 17, copper, w - 322);
+    rect(-w / 2 + 22, -139, w - 44, 278, 139, gradient(-139, 139, "#050609", "#131723", "#394150"), "#636674", 2);
+    rect(-a - 57, -12, 2 * a + 114, 24, 12, "#060810", "#414857", 2);
+    for (let i = -5; i <= 5; i++) {
+      const x = a * i / 5;
+      line("#657084", 2, x, 84, x, 84 - (i % 5 ? 6 : 13));
+    }
+    fade(lit * smoothstep(2.6, 2.98, t), () => {
+      glow(-a, 0, 157, 132, mint, 0.32);
+      line(mint, 6, -a, 0, dx, 0);
+      dot(-a, 0, 49, "#143831", mint, 3);
+      line(white, 9, -a - 24, 0, -a - 6, 17, -a + 26, -19);
+    });
+    fade(1 - lit, () => {
+      for (let i = 0; i < 3; i++) {
+        const x = a + 56 - i * 41;
+        fade(smoothstep(125, 151, x - dx) * (1 - 0.25 * i), () => chevron(x, 0, 24, orange));
+      }
+    });
+    shade(dx, 18, 156, 141, 0.87);
+    place(dx, -4, 1, () => dial(121, minutes, t + 4), -0.045 * (1 - k));
+    fade(wave(t, 2.34, 0.49), () => {
+      for (let j = -1; j <= 1; j++) place(dx, 0, 1, () => line(cream, 6, 167, 0, 194, 0), j * 0.36 - 0.57);
+    });
+  });
+  return dx;
+}
+
+// Parameterize in distance along the wires, including their round bends.
+function cable(start, ...segments) {
+  const path = new CurvePath();
+  let a = v(...start);
+  for (const [x1, y1, x2, y2, x, y] of segments) {
+    const b = v(x, y);
+    path.add(new CubicBezierCurve(a, v(x1, y1), v(x2, y2), b));
+    a = b;
+  }
+  return path;
+}
+function trace(path, color, width, amount = 1) {
+  if (amount <= 0) return;
+  c.beginPath();
+  const start = path.curves[0].v0;
+  c.moveTo(start.x, start.y);
+  for (const curve of path.curves) {
+    c.bezierCurveTo(curve.v1.x, curve.v1.y, curve.v2.x, curve.v2.y, curve.v3.x, curve.v3.y);
+  }
+  c.save();
+  if (amount < 1) {
+    const d = path.getLength();
+    c.setLineDash([d * amount, d + 4]);
+  }
+  paint(null, color, width);
+  c.restore();
+}
+function wire(path, progress, color, strength = 0) {
+  const width = 12 + 7 * strength;
+  trace(path, "#05070CCF", width + 7);
+  trace(path, "#808C9C", width + 2);
+  trace(path, "#263143", width);
+  if (strength > 0) trace(path, color, 2 + strength * 5);
+  trace(path, color, width, clamp(progress));
+  trace(path, "#FFFFFF60", 2, clamp(progress));
+  if (progress <= 0 || progress >= 1) return;
+  const pt = path.getPoint(progress);
+  glow(pt.x, pt.y, 63, 63, color, 0.82);
+  dot(pt.x, pt.y, width + 2, color, ink, 3);
+  dot(pt.x, pt.y, width * 0.61, white);
+}
+function switchShot(u, p, final) {
+  const w = p ? 542 : 688,
+    a = w / 2 - 164;
+  const strain = wave(u, 0.23, 1.18);
+  const k = final ? snap(u - 0.49) : 0.17 * strain + smoothstep(1.48, 2.4, u);
+  const lit = final ? smoothstep(0.49, 0.68, u) : smoothstep(2.18, 2.4, u);
+  const raceTime = Math.max(0, u - 0.56);
+  // Give the heel room to clear the rim as the automatic switch starts the run.
+  const pan = (p ? 110 : 44) * smoothstep(0.49, 0.79, u) + Math.max(0, raceTime - 0.12) * 735;
+  const offset = final ? (p ? -158 : -315) - pan : (p ? 124 : 140) - k * (p ? 72 : 96);
+  const scale = final ? (p ? 1.02 : 1.23) : p ? 1.14 : 1.33;
+  place(offset, 0, scale, () => {
+    const path = cable([a + 35, -117], [a + 327, -118, a + 180, -7, a + 465, -7], [a + 540, -7, a + 650, -7, 3000, -7]);
+    wire(path, final ? (u - 0.63) / 1.19 : (u - 2.37) / 1.46, "#FFAE39");
+    const dx = powerSwitch(final ? 4 : u, w, k, lit, final ? 419 + smoothstep(0.1, 0.5, u) : 420);
+    if (!final) {
+      const press = 0.57 + 0.39 * strain + 0.4 * wave(u, 1.4, 1);
+      const release = smoothstep(2.39, 2.96, u);
+      const base = dx - 259 - 6 * press - (p ? 82 : 14) * release;
+      const steps = p ? 2 : 3;
+      const strideLength = (2 * a - (p ? 72 : 96) / scale) / (steps * 1.02);
+      shade(base - 20, 1, 130, 15, 0.63);
+      place(base, 0, 1.02, () => {
+        runner(u, {
+          push: press * (1 - release),
+          hand: { target: v((dx - 117 - base) / 1.02, -191), pressure: 1 - release },
+          lean: 0.13 * (1 - release),
+          step: k * steps,
+          strideLength,
+        });
+      });
+    }
+  });
+  if (final) {
+    const go = smoothstep(0.45, 0.81, u);
+    const x = lerp(p ? 233 - 23 * go : 233, 0, smoothstep(0.68, 2.3, u)) + 95 * smoothstep(2.45, 3.6, u);
+    const s = p ? 1.74 + 0.62 * smoothstep(0.9, 2.85, u) : 1.5 + 0.1 * smoothstep(0.9, 2.85, u);
+    shade(x, 3, 128 * s, 21, 0.64);
+    place(x, 0, s, () => runner(u, { phase: raceTime * 1.5 + 0.085, run: go, crouch: wave(u, 0.12, 0.6) }));
+  }
+}
+function cueShot(u) {
+  const ring = wave(u, 0.9, 0.77) + wave(u, 1.71, 0.77);
+  const j = ring * sin(u * 43);
+  const wireY = -163 - 14 * ring;
+  const path = cable([80, wireY], [345, wireY, 211, -29, 426, -29], [636, -29, 680, -92, 1080, -92]);
+  wire(path, (u - 2.55) / 0.72, orange);
+  contact(0, 340);
+  place(
+    -3 * j,
+    -164 - 16 * ring,
+    1,
+    () => {
+      alarm(u, ring, 418.9 + 1.1 * smoothstep(0.07, 0.99, u));
+    },
+    0.066 * j
+  );
+}
+
+function belt(x, impact, travel) {
+  glow(0, -30, 451, 109, "#4389FF", 0.24 + 0.12 * impact);
+  contact(0, 700);
+  for (const s of [-1, 1]) rect(s * 237 - 41, -61, 82, 60, 8, "#1A2130", ink, 3);
+  place(0, -85 + impact * 4, 1, () => {
+    rect(-335, -66, 670, 132, 66, gradient(-66, 66, "#8695AC", "#2E3B55", "#101623", "#2D3F56"), ink, 4);
+    rect(-323, -54, 646, 108, 54, "#12233C", ink, 4);
+    rect(-319, -50, 638, 100, 50, null, "#4273A7", 3);
+    for (const s of [-1, 1]) {
+      place(s * 268, 0, 1, () => {
+        dot(0, 0, 41, "#0C1320", ink, 3);
+        metalRim(41, 11, steel);
+        for (let j = 0; j < 5; j++) {
+          const a = j * TAU / 5 - travel / 41;
+          dot(21 * cos(a), 21 * sin(a), 4.5, "#7991B1");
+        }
+        dot(0, 0, 9, blue);
+      });
+    }
+    for (let i = -3; i <= 3; i++) {
+      const lit = clamp(1 - Math.abs(i * 60 - x) / 141) * (0.76 + impact * 0.24);
+      glow(i * 60, 0, 63, 49, blue, lit * 0.54);
+      chevron(i * 60, 0, 22, "#407CBF");
+      fade(lit, () => chevron(i * 60, 0, 22, white));
+    }
+    for (let j = -14; j <= 15; j++) {
+      const q = j * 18 - (travel % 18);
+      line("#131D2A", 3, q, -64, q - 2, -57);
+    }
+  });
+}
+function trackShot(u, p) {
+  const y = -151,
+    phase = 0.125 + u * 1.5;
+  const impact = wave((u + 0.01) % (1 / 3), 0, 0.16);
+  const x = lerp(-127, 112, smoothstep(0, 3.4, u));
+  for (const sign of [-1, 1]) {
+    wire(
+      cable(
+        [sign * 313, -78],
+        [sign * 438, -78, sign * 365, -18, sign * 540, -18],
+        [sign * 700, -18, sign * 820, -98, sign * 1100, -98]
+      ),
+      sign < 0 ? 1 : (u - 2.66) / 0.85,
+      blue
+    );
+  }
+  belt(x, impact, u * (p ? 1098 : 869) - (x + 127));
+  const actorScale = p ? 1.34 : 1.06;
+  shade(x, y, 156, 11);
+  place(x, y + 4 * impact, actorScale, () => {
+    for (let i = 0; i < 6; i++) {
+      const q = (i * 0.37 + u * 1.8) % 1;
+      fade(sin(q * PI) * (p ? smoothstep(-125, 29, x) : 0.75), () =>
+        line("#D6E7FFB0", 2 + (i % 2), -108 - 71 * q, -266 + 31 * i, -159 - 97 * q, -266 + 31 * i)
+      );
+    }
+    fade(impact, () => {
+      line(cream, 5, -21, -7, -48, -24);
+      line(cream, 4, -43, -4, -79, -8);
+    });
+    runner(u, { phase, run: 1 });
+  });
+}
+function rewardShot(u) {
+  const lift = wave(u, 0.07, 1.33);
+  const land = wave(u, 1.4, 0.48);
+  const happy = smoothstep(1.37, 1.56, u);
+  const x = lerp(-449, 0, Easing.easeOutQuad(u / 1.4));
+  const y = -215 - 91 * lift + land * 13 + 64 * (1 - smoothstep(0, 0.52, u));
+  const edge = -290 - 1020 * smoothstep(0.3, 1.67, u);
+  const mid = (edge - 196) / 2,
+    bend = Math.min((mid - edge) * 0.43, 124);
+  const path = cable(
+    [edge - 17, -78],
+    [edge + bend, -78, mid - bend, -33, mid, -33],
+    [mid + bend, -33, -196 - bend, -96, -174, -96]
+  );
+  wire(path, (u - 0.17) / 1.23, mint);
+  place(edge - 335, 0, 1, () => belt(208, 0, u * 600));
+  podium(u, happy, land, wave(u, 1.4, 0.28) + wave(u, 2.63, 0.19));
+  if (happy > 0) {
+    const f = clamp((u - 1.4) / 1.03);
+    for (let i = 0; i < 14; i++) {
+      const dir = i % 2 === 0 ? 1 : -1;
+      const dx = dir * (98 + (76 + ((i * 103) % 195)) * Easing.easeOutCubic(f));
+      const dy = -216 - (162 + 91 * cos(i * 4.83)) * sin(f * 2.6) + f * 41;
+      fade(wave(f, 0, 1), () =>
+        place(
+          dx,
+          dy,
+          1,
+          () => {
+            if (i % 3 === 0) glint(0, 0, 14);
+            else rect(-5, -13, 10, 26, 4, [mint, orange, cream, blue][i % 4]);
+          },
+          i + dir * f * 5
+        )
+      );
+    }
+  }
+  fade(smoothstep(0.39, 0.71, u), () => shade(x, -214 + land * 13, 122 - 63 * lift, 11));
+  place(x, y, 1, () =>
+    runner(u, {
+      phase: u * 1.5 + 0.225,
+      run: 1 - smoothstep(0.08, 0.51, u),
+      jump: lift,
+      cheer: smoothstep(0.15, 0.59, u),
+      crouch: land,
+      lean: 0.07 * sin(u * 4),
+    })
+  );
+}
+
+// The return wire runs below the modules in landscape and climbs their left edge in portrait.
+function circuit(p) {
+  const nodes = p
+    ? [
+        [0, -355],
+        [242, 214],
+        [-242, 214],
+      ]
+    : [
+        [-544, -35],
+        [0, -35],
+        [544, -35],
+      ];
+  const [a, b, d] = nodes;
+  // Lead into the rollers and the green pad from the side, clear of the running pose.
+  const axle = [b[0], b[1] + 91], pad = [d[0], d[1] + 34];
+  const paths = p
+    ? [
+        cable(a, [375, -355, 418, -168, 418, 104], [418, 238, 431, 305, ...axle]),
+        cable(axle, [242, 553, -242, 553, ...pad]),
+        cable(pad, [-410, 248, -418, 197, -418, 73], [-418, -160, -371, -355, ...a]),
+      ]
+    : [
+        cable(a, [-245, -35, -306, 56, ...axle]),
+        cable(axle, [321, 56, 252, -1, ...pad]),
+        cable(pad, [834, -1, 847, 234, 585, 234], [330, 234, -328, 234, -585, 234], [-847, 234, -834, -35, ...a]),
+      ];
+  return { nodes, paths };
+}
+const circuits = [circuit(false), circuit(true)];
+function loopShot(t, p) {
+  const { nodes, paths } = circuits[Number(p)];
+  const lap = t < laps[1] ? 0 : t < laps[2] ? 1 : 2;
+  const frac = clamp((t - laps[lap]) / (laps[lap + 1] - laps[lap]));
+  const strength = (lap + frac) / 3;
+  const times = [0, 0.26, 0.54, 1];
+  const at = (f) => lerp(laps[lap], laps[lap + 1], f);
+  paths.forEach((path, i) => {
+    const f = (frac - times[i]) / (times[i + 1] - times[i]);
+    const col = [orange, blue, mint][i];
+    wire(path, f, col, strength);
+    const marks = i === 2 ? (p ? [0.27] : [0.275, 0.725]) : [0.5];
+    for (const k of marks) {
+      const q = path.getPoint(k),
+        tangent = path.getTangent(k);
+      place(
+        q.x,
+        q.y,
+        1,
+        () => {
+          chevron(0, 0, 31, ink);
+          chevron(0, 0, 22, f >= k ? cream : col);
+        },
+        tangent.angle()
+      );
+    }
+  });
+  const last = paths[2];
+  const center = last.getPoint(0.5);
+  // The switch is tangent to the rising wire in the tall frame.
+  const flip = lap === 2 ? clamp(snap(t - at(0.73))) : clamp(snap(t - at(0.73))) - smoothstep(0.9, 1, frac);
+  place(
+    center.x,
+    center.y,
+    p ? 0.9 : 1,
+    () => {
+      rect(-90, -44, 180, 88, 44, ink, ink, 3);
+      metalRim(44, 9, steel, 92);
+      fade(flip, () => rect(-77, -31, 154, 62, 31, "#0B996E"));
+      dot(lerp(-44, 44, flip), 2, 28, "#81A1B6", ink, 3);
+      dot(lerp(-44, 44, flip), -3, 28, white, ink, 3);
+    },
+    p ? last.getTangent(0.5).angle() : PI
+  );
+
+  nodes.forEach(([x, y], i) => {
+    const arrival = at(times[i]);
+    const age = t - arrival;
+    const hit = wave(age, 0, 0.38);
+    const up = snap(t - 13.93 - i * 0.092);
+    const size = (0.8 + 0.2 * up) * (1 + hit * 0.08) * (p ? 0.97 : 1.035);
+    place(
+      x,
+      y + (1 - up) * 36,
+      size,
+      () => {
+        const color = [orange, blue, mint][i];
+        glow(0, 4, 279, 254, color, 0.09 + 0.25 * hit + strength * 0.075);
+        if (i === 0) {
+          contact(0, 295);
+          alarm(t, hit, 420);
+        }
+        if (i === 1) {
+          const phase = (t - 14) * 1.25;
+          const impact = wave(phase % 0.5, 0, 0.23);
+          place(0, 138, 0.53, () => belt(65 * sin(phase * TAU), impact, phase * 879));
+          place(6, 58 + 2 * impact, 0.856, () => runner(t, { run: 1, phase }));
+        }
+        if (i === 2) place(0, 139, 0.86, () => podium(t, 0.37 + 0.63 * hit, hit, hit));
+      },
+      (i === 0 ? 0.051 * sin(t * 49) : -0.04) * hit
+    );
+  });
+}
+
+function heading(scene, u, index) {
+  const { safe, isPortrait: p } = st;
+  const cx = safe.left + safe.w / 2;
+  const y = safe.top + (p ? 158 : 67);
+  const family = '"Avenir Next", "Helvetica Neue", Arial, sans-serif';
+  const lift = 11 * (1 - Easing.easeOutQuart(u / 0.29));
+  const title = st.drawText(scene.title, cx, y + lift, {
+    family,
+    size: p ? 65 : 60,
+    weight: 700,
+    color: "#FFFDFA",
+    letterSpacing: p ? 6 : 7,
+    shadowColor: "#B0D1FF4A",
+    shadowBlur: 16,
+    align: "center",
+    baseline: "middle",
+    role: "title",
+    maxWidth: safe.w * 0.78,
+  });
+  const accent = [orange, orange, blue, mint, mint, orange][index];
+  for (const side of [-1, 1]) {
+    const x = cx + side * (title.width * 0.5 + 26);
+    const length = (p ? 54 : 84) * Easing.easeOutCubic(u / 0.38);
+    line("#C4D3E36B", 1.7, x, y + lift, x + side * length, y + lift);
+    dot(x, y + lift, 3.4, accent);
+  }
+  if (captionsOff) return;
+  st.drawText(scene.line, cx, y + (p ? 94 : 76) + lift, {
+    family,
+    size: p ? 44 : 39,
+    weight: 400,
+    color: "#DFE6F2",
+    shadowBlur: 6,
+    shadowColor: ink,
+    align: "center",
+    baseline: "middle",
+    role: "caption",
+    maxWidth: safe.w * 0.94,
+  });
+}
+
+st.start((t) => {
+  const { index, scene, localT: u, progress: f } = resolveScene(t, scenes);
+  const { W, H, isPortrait: p, safe } = st;
+  const ground = safe.bottom - (p ? (index === 0 ? 385 : 330) : 144);
+  const shove = smoothstep(1.48, 2.4, u);
+  const takeoff = smoothstep(0.08, 0.79, u);
+  const settle = smoothstep(0.84, 1.54, u);
+  const sprint = smoothstep(0.56, 2.25, u);
+  const distance = [
+    27 * f + 90 * shove,
+    117 + 67 * f,
+    184 + u * 548,
+    2047 + 307 * Easing.easeOutCubic(u / 1.62),
+    2354 + 50 * f,
+    2404 + 103 * u + 133 * u * u,
+  ][index];
+  // Follow effort, apex and impact; leave the type locked to the safe area.
+  const zoom = [
+    1 + 0.038 * f + 0.033 * shove,
+    1 + 0.09 * Easing.easeInOutCubic(f) + 0.019 * wave(u, 0.91, 0.64),
+    1 + 0.043 * sin(f * PI),
+    1 + 0.052 * settle + 0.046 * smoothstep(1.55, 3.6, u),
+    1.034 - 0.034 * smoothstep(0, 0.78, u) + 0.026 * f,
+    1.044 - 0.044 * sprint,
+  ][index];
+  const x = [
+    lerp(-29, 36, shove), -22 * smoothstep(2.48, 3.4, u),
+    lerp(-46, 40, f), 32 * (1 - settle), 0, 38 * sprint,
+  ][index] * (p ? 0.22 : 1);
+  const y = index === 3 ? -22 * (takeoff - settle) + 7 * wave(u, 1.4, 0.33) : 0;
+  c.save();
+  c.lineCap = "round";
+  c.lineJoin = "round";
+  st.useCamera({ zoom, x, y, t }, () => {
+    scenery(t, index, distance, ground);
+    place(W / 2, ground, 1, () => {
+      if (index === 0 || index === 5) switchShot(u, p, index === 5);
+      if (index === 1) place(0, 0, p ? 1.97 : 1.32, () => cueShot(u));
+      if (index === 2) place(0, 0, p ? 1.24 : 1.06, () => trackShot(u, p));
+      if (index === 3) {
+        // Start wide enough for the trailing scarf and the far lip of the landing pad.
+        const follow = smoothstep(0, 1.28, u);
+        const scale = p ? lerp(1.13, 1.31, follow) : 0.85;
+        place((p ? 202 : 410) * (1 - follow), 0, scale, () => rewardShot(u));
+      }
+    });
+    if (index === 4) place(W / 2, p ? H * 0.57 : ground - 205, p ? 0.955 : 1, () => loopShot(t, p));
+  });
+  vignette();
+  heading(scene, u, index);
+  c.restore();
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,1039 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cannae 216 BC: Anatomy of a Perfect Double Envelopment</title>
+  <script type="importmap">{"imports":{"three":"../../vendor/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from "three";
+import { ExplainerStage } from "../../runtime/stage.js";
+import { createPhysicalWorld } from "../../runtime/physical-world.js";
+import { TAU, clamp, lerp, smoothstep as ease, createRng, noise2D } from "../../runtime/motion.js";
+
+const stage = new ExplainerStage({
+  id: "battle-map-tactics",
+  title: "Cannae 216 BC: Anatomy of a Perfect Double Envelopment",
+  duration: 24, fps: 30,
+  chapters: [
+    { start: 0, end: 5, title: "The battle lines" },
+    { start: 5, end: 11.5, title: "The yielding center" },
+    { start: 11.5, end: 18, title: "The wings turn" },
+    { start: 18, end: 24, title: "Double envelopment" }
+  ],
+  events: [
+    { t: 0.1, sfx: "paper_flip", gain: 0.38 },
+    { t: 4.6, sfx: "whoosh", gain: 0.45 },
+    { t: 6.3, sfx: "sub_drop", gain: 0.56 },
+    { t: 11.45, sfx: "whoosh", gain: 0.45 },
+    { t: 13.3, sfx: "riser", gain: 0.28 },
+    { t: 16.65, sfx: "stamp", gain: 0.4 },
+    { t: 18.15, sfx: "sub_drop", gain: 0.5 },
+    { t: 20.1, sfx: "data_tick", gain: 0.5 }
+  ]
+});
+stage.meta.bgm = "docu_drone";
+stage.meta.narration = "At Cannae, Rome massed its legions beside the Aufidus. Hannibal’s center gave ground. The Romans pressed deeper. African infantry turned in on both sides. Cavalry swept behind the legions. Rome was surrounded. Livy reports roughly six Roman and allied deaths for every soldier Hannibal lost.";
+
+const world = createPhysicalWorld("desert-monument", { floor: false, fogDensity: 0, shadowSpan: 13, exposure: 1.04 });
+const { scene, camera, sun, hemi, rim } = world;
+sun.position.set(-13, 16, -8);
+sun.color.set("#fff1d9");
+sun.intensity = 2.94;
+sun.shadow.normalBias = 0.009;
+sun.shadow.bias = -0.00016;
+hemi.color.set("#fffaf3");
+hemi.groundColor.set("#c59e83");
+hemi.intensity = 1.05;
+rim.position.set(12, 5, 5);
+rim.color.set("#d6ebff");
+rim.intensity = 0.84;
+scene.environmentIntensity = 0.46;
+
+const { sin, cos, PI, abs, sqrt, exp, hypot } = Math;
+const sides = [-1, 1];
+const paper = "#fff1ce", gold = "#f8cb70", ink = "#382211";
+const serif = 'Georgia, "Times New Roman", serif';
+const sans = 'Arial, Helvetica, sans-serif';
+const hideCaptions = new URLSearchParams(location.search).get("nocap") === "1";
+
+function layer(w, h = w) {
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  return c.getContext("2d");
+}
+function colorMap(g) {
+  const map = new THREE.CanvasTexture(g.canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+  return map;
+}
+function line(g, points, color, width, fill = false) {
+  g.beginPath();
+  points.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y));
+  if (fill) {
+    g.closePath();
+    g.fillStyle = color;
+    g.fill();
+  } else {
+    g.strokeStyle = color;
+    g.lineWidth = width;
+    g.stroke();
+  }
+}
+function dot(g, x, y, r, color) {
+  g.fillStyle = color;
+  g.beginPath();
+  g.arc(x, y, r, 0, TAU);
+  g.fill();
+}
+
+// The river follows Rome's right. The same channel cuts the mesh, stains the
+// banks, locates the water glints and keeps the small groves off the floodplain.
+function channel(z) {
+  return 8.62 + 0.62 * sin(z * 0.84 + 0.35) + 0.24 * cos(z * 1.61)
+    + ease(4, 9, abs(z)) * (1.25 * sin(z * 0.64) - 1.85);
+}
+const halfWidth = z => 0.39 + 0.075 * cos(1.3 * z) + 0.047 * sin(3.4 * z);
+const hills = [
+  [-10, -3.8, 2.6, 6, 1.7], [-8.9, 4.8, 3.2, 3.4, 1.35],
+  [-5.5, -7.6, 4.6, 1.8, 1.65], [2, -8.5, 5, 2.7, 1.6],
+  [11, -3.5, 2.6, 6.2, 1.95], [10.5, 6.7, 3, 3, 1.45],
+  [-1, 9, 6, 2.7, 1.5], [-6, 14, 3, 4, 1.65], [6, -15, 5, 3.2, 1.5]
+];
+function height(x, z) {
+  const n = noise2D(x * 0.56, z * 0.56, 178);
+  const f = noise2D(x * 1.3, z * 1.3, 113);
+  const d = abs(x - channel(z)) - halfWidth(z);
+  let h = 0;
+  for (const [u, v, w, l, a] of hills) {
+    const dx = (x - u + 0.56 * n) / w, dz = (z - v + 0.48 * f) / l;
+    h += a * exp(-dx * dx - dz * dz);
+  }
+  const rise = ease(0.9, 1.32, Math.max(abs(x) / 7.55, abs(z) / 6.6));
+  h = rise * (h * (0.91 + 0.24 * n + 0.12 * f) + 0.07 * f + 0.12 * n);
+  return lerp(-0.135, h, ease(-0.13, 0.47, d));
+}
+
+// A hand-tinted plate. Only the ink and paper are baked. The relief itself
+// catches real raking light and receives the marching units' shadows.
+const span = 52, divisions = 384;
+const ground = new THREE.PlaneGeometry(span, span, divisions, divisions).rotateX(-PI / 2);
+const verts = ground.attributes.position;
+for (let i = 0; i < verts.count; i++) verts.setY(i, height(verts.getX(i), verts.getZ(i)));
+ground.computeVertexNormals();
+
+function engrave(g) {
+  // Intersect the actual terrain triangles with horizontal contour planes.
+  // Batch the fine and index contours into two strokes.
+  const { array } = ground.index;
+  const paths = [new Path2D(), new Path2D()];
+  function crossing(path, a, b, first, y) {
+    const f = (y - verts.getY(a)) / (verts.getY(b) - verts.getY(a));
+    const x = lerp(verts.getX(a), verts.getX(b), f);
+    const z = lerp(verts.getZ(a), verts.getZ(b), f);
+    if (first) path.moveTo(x, z);
+    else path.lineTo(x, z);
+  }
+  for (let i = 0; i < array.length; i += 3) {
+    const a = array[i], b = array[i+1], c = array[i+2];
+    const u = verts.getY(a), v = verts.getY(b), w = verts.getY(c);
+    const low = Math.max(1, Math.ceil(Math.min(u,v,w) / 0.135));
+    const high = Math.floor(Math.max(u,v,w) / 0.135);
+    for (let k = low; k <= high; k++) {
+      const y = k * 0.135, path = paths[+(k % 4 === 0)];
+      const ab = (u < y) !== (v < y);
+      if (ab) crossing(path, a, b, true, y);
+      if ((v < y) !== (w < y)) crossing(path, b, c, !ab, y);
+      if ((w < y) !== (u < y)) crossing(path, c, a, false, y);
+    }
+  }
+  g.lineCap = "round";
+  paths.forEach((path, i) => {
+    g.lineWidth = i ? 0.028 : 0.017;
+    g.strokeStyle = i ? "#713f23a0" : "#7746276b";
+    g.stroke(path);
+  });
+}
+
+function parchment() {
+  const rng = createRng(216), small = layer(1024);
+  const img = small.createImageData(1024, 1024);
+  for (let i = 0; i < 1024 * 1024; i++) {
+    const x = ((i % 1024) / 1024 - 0.5)*span, z = ((i >> 10) / 1024 - 0.5)*span;
+    const wash = noise2D(x * 0.47, z * 0.47, 36);
+    const grain = wash * 12 + noise2D(x * 2.3, z * 2.3) * 8 + (rng() - 0.5) * 11;
+    const bank = abs(x - channel(z));
+    const moss = ease(-0.32, 0.81, wash + 0.4 * sin(z * 0.81 + x * 0.54))
+      * (0.31 + 0.69 * ease(4, 8, hypot(x, z))) + 0.65 * (1 - ease(0.45, 1.7, bank));
+    const h = Math.max(0, height(x,z));
+    const off = i * 4, t = grain - 10 * h;
+    img.data[off] = 229 + t - 63 * moss;
+    img.data[off+1] = 206 + t - 33 * moss - 7 * h;
+    img.data[off+2] = 161 + t - 43 * moss - 12 * h;
+    img.data[off+3] = 255;
+  }
+  small.putImageData(img, 0, 0);
+  const g = layer(3072);
+  g.drawImage(small.canvas, 0, 0, 3072, 3072);
+  g.scale(g.canvas.width/span, g.canvas.height/span);
+  g.translate(span/2,span/2);
+  // Field boundaries and two dusty tracks passing under the formation.
+  g.save();
+  g.rotate(-0.39);
+  for (let row = -16; row < 16; row++) {
+    for (let x = -17; x < 16;) {
+      const w = 0.48 + rng() * 1.5, z = row * 0.84;
+      g.fillStyle = rng() < 0.5 ? "#7b59350c" : "#fff8c615";
+      g.fillRect(x, z, w, 0.8);
+      if (rng() < 0.3) {
+        g.fillStyle = "#61422b10";
+        for (let j = 0; j < 8; j++) g.fillRect(x, z + j * 0.1, w, 0.025);
+      }
+      x += w + 0.03;
+    }
+  }
+  g.restore();
+  for (let i = 0; i < 2; i++) {
+    g.beginPath();
+    g.moveTo(-14, i ? 6 : -4);
+    g.bezierCurveTo(-3, i ? 5 : -1, 5, i ? -6 : 2, 7.1, i ? -12 : 14);
+    g.strokeStyle = "#72431b45"; g.lineWidth = 0.095; g.stroke();
+    g.strokeStyle = "#efd6a3"; g.lineWidth = 0.067; g.stroke();
+    g.setLineDash([0.08,0.057]);
+    g.strokeStyle = "#7744215c"; g.lineWidth = 0.017; g.stroke();
+    g.setLineDash([]);
+  }
+  engrave(g);
+  // Short downhill hachures give the ridges a second, finer scale of relief.
+  for (let i=0; i<10500; i++) {
+    const x = rng()*25-12.5, z = rng()*29-14.5;
+    const h = height(x,z);
+    if (h < 0.16 || abs(channel(z)-x) < 0.75) continue;
+    const dx = h-height(x+0.13,z), dz = h-height(x,z+0.13);
+    if (hypot(dx,dz) < 0.044) continue;
+    line(g,[[x,z],[x+dx*1.6,z+dz*1.6]],i%3 ? "#593b2031" : "#fff2b657",0.014);
+  }
+  const strand = (side, pad) => Array.from({length: 1601}, (_, i) => {
+    const z = i / 25 - 32;
+    return [channel(z) + side * (halfWidth(z) + pad + noise2D(2, z * 7) * 0.031), z];
+  });
+  for (const [pad, color] of [[0.18,"#6c502c6d"],[0.156,"#f3dca6"],[0.08,"#bb945f"],[0.055,"#714930"],[0.021,"#285b63"],[-0.014,"#a1ccba"],[-0.042,"#5ca6a5"],[-0.114,"#378389"],[-0.208,"#337781"]]) {
+    line(g, [...strand(1, pad), ...strand(-1, pad).reverse()], color, 0, true);
+  }
+  for (let i = 0; i < 1600; i++) {
+    const z = rng() * 48 - 24, dx = (rng() - 0.5) * 1.72, dz = 0.05 + rng() * 0.38;
+    const stream = Array.from({length:6},(_,k) => {
+      const v = z+dz*k/5;
+      return [channel(v)+dx*halfWidth(v),v];
+    });
+    line(g, stream, i%3 ? "#d7ffeb84" : "#18454b86", 0.012);
+  }
+  for (let i = 0; i < 22000; i++) {
+    const x = (rng()-0.5)*32, z = (rng()-0.5)*38;
+    g.fillStyle = i%2 ? "#542e1226" : "#fffbd64c";
+    g.fillRect(x, z, 0.018 + rng() ** 4 * 0.15, 0.016 + rng() * 0.02);
+  }
+  return colorMap(g);
+}
+const land = new THREE.Mesh(ground, new THREE.MeshLambertMaterial({ map: parchment(), toneMapped: false }));
+land.receiveShadow = true;
+scene.add(land);
+
+// One draw per finish, with local transforms reused at every seek.
+const box = new THREE.BoxGeometry();
+const oval = new THREE.IcosahedronGeometry(0.5);
+const dummy = new THREE.Object3D();
+function matrix(x,y,z,w,h,d, pitch = 0, yaw = 0) {
+  dummy.position.set(x,y,z);
+  dummy.rotation.set(pitch,yaw,0,"YXZ");
+  dummy.scale.set(w,h,d);
+  dummy.updateMatrix();
+  return dummy.matrix;
+}
+function batch(geometry, material, count, parent, moving = false) {
+  const mesh = new THREE.InstancedMesh(geometry, material, count);
+  mesh.castShadow = !material.transparent;
+  if (moving) {
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.frustumCulled = false;
+  }
+  parent.add(mesh);
+  return mesh;
+}
+
+// Small olive trees and cypresses break up the edges of the map.
+function groves() {
+  const rng = createRng(781);
+  const trees = [];
+  for (const [u,v,n] of [[-7.7,-3,28],[-7.9,2.6,42],[-6.2,5.6,24],[-4,-5.9,33],
+    [4.8,-5.4,27],[7.2,4.8,24],[9.8,1,49],[9.5,-4,35],[-5,9,36],[1,-10,42],[5,11,37]]) {
+    for (let i = 0; i < n; i++) {
+      const a = rng() * TAU, r = sqrt(rng());
+      const x = u + r * 1.75 * cos(a), z = v + r * 0.93 * sin(a);
+      if ((abs(x) < 7.13 && abs(z) < 5.05) || abs(channel(z)-x) < 0.68) continue;
+      const cypress = rng() < 0.18, w = 0.12 + rng() * 0.24;
+      trees.push([x,height(x,z),z,cypress ? 0.15 : w,cypress ? 0.66 : w * 1.13]);
+    }
+  }
+  const crowns = batch(oval, new THREE.MeshLambertMaterial({toneMapped:false,flatShading:true}), trees.length*4, scene);
+  const trunks = batch(box, new THREE.MeshLambertMaterial({color:"#6c4726"}), trees.length, scene);
+  trees.forEach(([x,y,z,w,h], i) => {
+    const tint = new THREE.Color(["#808048","#68733a","#a09c59","#4c603d"][i%4]);
+    const slim = h > w*2;
+    for (let j=0; j<4; j++) {
+      const a = i*3.73+j*TAU/3, spread = !j || slim ? 0 : w*0.27;
+      const r = slim ? w*(1.15-0.21*j) : w*(j ? 0.61+rng()*0.25 : 0.83);
+      const lift = slim ? 0.29+0.18*j : (j ? 0.33+rng()*0.22 : 0.72);
+      const l = slim ? 0.45*h : r*1.04;
+      crowns.setMatrixAt(i*4+j, matrix(x+spread*cos(a),y+0.06+h*lift,z+spread*sin(a),r,l,r,0,a));
+      crowns.setColorAt(i*4+j, tint.clone().multiplyScalar(0.52+lift*0.86));
+    }
+    trunks.setMatrixAt(i, matrix(x,y+0.04,z,0.045,0.18,0.045));
+  });
+}
+groves();
+
+// Enamel devices are reused at two scales, on the miniatures and the silks.
+function device(g, roman, x, y, r) {
+  g.save();
+  g.translate(x,y);
+  g.scale(r,r);
+  g.fillStyle = roman ? gold : "#fff6d9";
+  if (roman) {
+    for (const s of sides) {
+      line(g, [[s*0.15,0],[s*0.95,-0.65],[s*0.77,-0.03],[s*0.26,0.2],
+        [s*0.73,0.18],[s*0.55,0.43],[s*0.14,0.29]],gold,0,true);
+    }
+    line(g, [[0,-0.96],[0.23,0],[0,0.97],[-0.23,0]],gold,0,true);
+    dot(g,0,0,0.25,"#fff6b6");
+  } else {
+    g.beginPath();
+    g.arc(0,0,0.88,-0.95,0.95,true);
+    g.arc(0.41,0,0.72,1.43,-1.43);
+    g.fill();
+    line(g, [[0.51,-0.42],[0.62,-0.11],[0.91,0],[0.62,0.11],
+      [0.51,0.42],[0.4,0.11],[0.11,0],[0.4,-0.11]],paper,0,true);
+  }
+  g.restore();
+}
+// A shallow crowned face with a rolled rim. The outline is a superellipse:
+// rounded corners for the legions, round shields across the blue front.
+function escutcheon(roman) {
+  const position = [0,0,0.021], uv = [0.5,0.5], indices = [];
+  const n = 16;
+  const curve = v => roman ? Math.sign(v)*abs(v)**0.47 : v;
+  for (const [ring,r,z] of [[0,0.85,0.011],[1,0.94,0.014],[2,1,0]]) {
+    for (let j=0; j<n; j++) {
+      const a = TAU*j/n, x = curve(cos(a)), y = curve(sin(a));
+      position.push(0.5*r*x,0.5*r*y,z);
+      // Round UVs keep the outer band a constant width around either shape.
+      uv.push(0.5+0.49*r*cos(a),0.5+0.49*r*sin(a));
+      const i = 1+n*ring+j, next = 1+n*ring+(j+1)%n;
+      if (!ring) indices.push(0,i,next);
+      else indices.push(i-n,i,next, i-n,next,next-n);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position",new THREE.Float32BufferAttribute(position,3));
+  geo.setAttribute("uv",new THREE.Float32BufferAttribute(uv,2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+function enamel(roman) {
+  const g = layer(128);
+  g.fillStyle = roman ? "#99531a" : "#7b8fa2";
+  g.fillRect(0,0,128,128);
+  dot(g,64,64,60,roman ? "#ffce68" : "#f4edd3");
+  const shade = g.createLinearGradient(0,0,128,28);
+  shade.addColorStop(0,roman ? "#6c0819" : "#0b2354");
+  shade.addColorStop(0.44,roman ? "#e31c31" : "#2668c2");
+  shade.addColorStop(1,roman ? "#950b1b" : "#102d78");
+  dot(g,64,64,54,shade);
+  device(g,roman,64,64,45);
+  if (roman) {
+    dot(g,64,64,13,"#763009");
+    dot(g,63,63,10,gold);
+    dot(g,60,60,5,paper);
+  }
+  return new THREE.MeshLambertMaterial({ map:colorMap(g),toneMapped:false });
+}
+
+// Cut corners and real sloped faces keep the gold inlay visible on a low pass.
+function plinth() {
+  const outline = new THREE.Shape();
+  const path = [[-0.43,-0.5],[0.43,-0.5],[0.5,-0.41],[0.5,0.41],
+    [0.43,0.5],[-0.43,0.5],[-0.5,0.41],[-0.5,-0.41]];
+  path.forEach(([x,z],i)=>i ? outline.lineTo(x,z) : outline.moveTo(x,z));
+  outline.closePath();
+  return new THREE.ExtrudeGeometry(outline,{
+    steps:1,depth:0.55,bevelThickness:0.225,bevelSize:0.024,bevelSegments:1
+  }).rotateX(-PI/2).center().scale(1/1.048,1,1/1.048);
+}
+
+// Penumbra at the foot of each tray, separate from the long cast shadow.
+function footprint() {
+  const g = layer(128);
+  g.filter = "blur(7px)";
+  g.fillStyle = "#301709";
+  g.fillRect(14,15,100,98);
+  return new THREE.MeshBasicMaterial({map:colorMap(g), transparent:true,
+    opacity:0.55, depthWrite:false, toneMapped:false});
+}
+
+const army = new THREE.Group();
+scene.add(army);
+const brass = new THREE.MeshStandardMaterial({color:"#efae48", roughness:0.38, metalness:0.48});
+const steel = new THREE.MeshStandardMaterial({color:"#c5c9bf", roughness:0.38, metalness:0.56});
+const dark = new THREE.MeshLambertMaterial({color:"#4a2620"});
+const chestnut = new THREE.MeshLambertMaterial({color:"#83442c"});
+const tray = plinth(), penumbra = footprint();
+const sole = new THREE.PlaneGeometry().rotateX(-PI/2);
+const dome = new THREE.SphereGeometry(0.5,8,5);
+const brim = new THREE.CylinderGeometry(0.45,0.5,1,10);
+const units = [];
+// Index i is the file in the line, or a signed position around the final oval.
+// Row zero is the leading Roman rank.
+for (let i = -4; i <= 4; i++) {
+  units.push({ kind:"center", i });
+  for (let row = 0; row < 4; row++) units.push({ kind:"legion", roman:true, i, row });
+}
+for (const s of sides) {
+  for (let j = 0; j < 3; j++) {
+    units.push({kind:"wing", i:s*(5+j)});
+    units.push({kind:"horse", cavalry:true, i:s*(8+j)});
+  }
+  for (let j = 0; j < 2; j++) units.push({kind:"allies", roman:true, cavalry:true, i:s*(5+j)});
+}
+const finishes = [false, true].map(roman => ({
+  paint: new THREE.MeshLambertMaterial({ color:roman ? "#ac0d25" : "#123f91", toneMapped:false }),
+  edge: new THREE.MeshLambertMaterial({ color:roman ? "#f6b84d" : "#e2d8ae", toneMapped:false }),
+  face: escutcheon(roman), shield: enamel(roman)
+}));
+const pieces = [];
+function part(unit, geo, material, ...pose) {
+  pieces.push({ unit, geo, material, local: matrix(...pose).clone() });
+}
+for (const u of units) {
+  const {paint,edge,shield,face} = finishes[+!!u.roman];
+  const metal = u.roman ? brass : steel;
+  part(u, sole, penumbra, 0,-0.006,0.012, 1.22,1,0.92);
+  part(u, tray, dark, 0,0.023,0, 0.928,0.059,0.683);
+  part(u, tray, edge, 0,0.063,0, 0.938,0.029,0.69);
+  part(u, tray, paint, 0,0.092,0, 0.902,0.052,0.646);
+  const files = u.cavalry ? 3 : 4;
+  for (let row=0; row<2; row++) {
+    for (let col=0; col<files; col++) {
+      const x = (col-(files-1)/2)*0.88/files;
+      const z = (row-0.5)*0.306;
+      const y = u.cavalry ? 0.313 : 0.196;
+      if (u.cavalry) {
+        const coat = (col+row+u.i)%2 ? chestnut : dark;
+        part(u, dome, coat, x,0.21,z-0.019, 0.173,0.186,0.297);
+        part(u, dome, coat, x,0.302,z+0.095, 0.102,0.235,0.104,0.44);
+        part(u, dome, coat, x,0.365,z+0.154, 0.092,0.1,0.14,0.51);
+        part(u, brim, edge, x,0.331,z+0.111, 0.114,0.018,0.113,0.44);
+        part(u, oval, paint, x,0.25,z-0.038, 0.25,0.118,0.152);
+      }
+      // Mantle, domed helm, brow band and curved heraldic face.
+      part(u, oval, paint, x,y,z-0.035, 0.218,0.208,0.19);
+      part(u, dome, metal, x,y+0.107,z-0.083, 0.108,0.115,0.111);
+      part(u, brim, metal, x,y+0.104,z-0.083, 0.134,0.019,0.131);
+      if (u.cavalry) {
+        part(u,face,shield, x+0.073,y+0.055,z+0.02, 0.151,0.151,1,-0.98,0.84);
+      } else {
+        part(u,face,shield, x,y+0.068,z+0.066, 0.189,0.201,1,u.roman ? -1.49 : -1.06);
+      }
+    }
+  }
+}
+const groups = [];
+for (const piece of pieces) {
+  let group = groups.find(g => g.material === piece.material && g.geo === piece.geo);
+  if (!group) {
+    group = { geo:piece.geo, material:piece.material, parts:[] };
+    groups.push(group);
+  }
+  group.parts.push(piece);
+}
+for (const g of groups) g.mesh = batch(g.geo, g.material, g.parts.length, army, true);
+const transform = new THREE.Matrix4();
+
+// Blue files 0..4 form the front, 5..7 turn in and 8..10 close the rear.
+function ring(i, squeeze) {
+  const a = TAU*i/21, x = 4.04 - 0.29*squeeze, z = 3.08 - 0.25*squeeze;
+  return {
+    x:x*sin(a), z:-0.29-z*cos(a), yaw:-Math.atan2(z*sin(a),x*cos(a)),
+    w:0.257*hypot(x*cos(a),z*sin(a))
+  };
+}
+function cubic(a,b,c,d,u) {
+  const v = 1-u;
+  return a*v*v*v+3*b*v*v*u+3*c*v*u*u+d*u*u*u;
+}
+// Sample the same curve for the riders and the dust left in their wake.
+function ride(i,t,end) {
+  const s = Math.sign(i), k = abs(i);
+  const u = ease(9.75+(10-k)*0.21+(s>0 ? 0 : 0.48),17.25+(10-k)*0.22,t);
+  const start = -2.46+(k-9)*0.84+1.01*ease(2.25,6.35,t)+1.05*ease(6.3,11.7,t);
+  const x = s*cubic(6.55,6.96,4.48-1.43*(k-9),abs(end.x),u);
+  const z = cubic(start,3.23+1.12*(k-9),4.68+0.21*(k-9),end.z,u);
+  return {x,z,yaw:lerp(-s*0.06,end.yaw,ease(0.22,0.98,u)),w:lerp(0.98,end.w,u)};
+}
+function deploy(t, portrait) {
+  const approach = ease(2.25,6.35,t);
+  const press = ease(6.3,11.7,t);
+  const close = ease(11.25,17.65,t);
+  const squeeze = ease(17.65,21.9,t);
+  army.scale.z = portrait ? 1.58-0.21*close : 1;
+  for (const u of units) {
+    const {i, row = 0, kind} = u, k = abs(i), s = Math.sign(i), q = i/4;
+    const end = ring(i,squeeze);
+    let x, z, yaw = 0, w = 1, depth = 1;
+    if (kind === "center" || kind === "legion") {
+      // A single analytic contact line goes from convex to concave. Outer
+      // files make contact later, and recoil less, than the projecting center.
+      const bend = ease(6.24+0.5*q*q,11.4,t);
+      const yieldZ = lerp(-1.03-1.26*q*q, -2.84+1.44*q*q, bend)
+        - 0.085*sin(bend*PI*4)*(1-q*q)*sin(PI*bend);
+      const turn = q*lerp(0.49,-0.56,bend);
+      if (kind === "center") {
+        x = lerp(i*1.068,end.x,close)+0.12*q*sin(PI*close);
+        z = lerp(yieldZ,end.z,close);
+        yaw = lerp(turn,end.yaw,close);
+        w = lerp(1,end.w,close);
+      } else {
+        const follow = ease(3.25+row*0.17,6.38+row*0.19,t);
+        const touch = ease(5.7+row*0.18,8.9+row*0.19,t);
+        const front = lerp(1.21, -0.114, follow) + (yieldZ+1.03)*touch;
+        // Compress the outer files together before bending the rear ranks.
+        // Staggering all four arcs at once shears adjacent corners through one another.
+        const curve = ease(14.46,17.65,t);
+        const r = (row-1.5)/1.5, width = 0.753 - 0.052*squeeze;
+        x = lerp(i*(1.075-0.046*press),i*width,close)*(1-0.148*r*r*curve);
+        z = lerp(front+row*0.85,-0.29+r*(1.56-0.15*squeeze)*(1-0.23*q*q),close)
+          + 0.194*q*q*sin(PI*close);
+        yaw = PI+lerp(-0.23*q*press,0.183*q*r,close);
+        w = lerp(1,width*(0.929-0.157*r*r),close) - 0.044*q*q*sin(PI*close);
+        depth = lerp(1,(1-0.21*q*q)*(1-0.071*squeeze),close);
+      }
+    } else if (kind === "wing") {
+      const wheel = ease(11.36,17.24,t);
+      const pivot = ease(10.12,13.47,t), turning = sin(PI*pivot);
+      x = lerp(s*(5.42-0.12*press+0.11*turning),end.x,wheel)+s*0.53*sin(PI*wheel);
+      z = lerp(-2.21+(k-6)*1.09+0.84*approach+1.23*press,end.z,wheel);
+      yaw = lerp(-s*lerp(0.04,PI/2,pivot),end.yaw,wheel);
+      w = lerp(1,end.w,wheel)-0.12*turning;
+      depth = 1-0.15*turning;
+    } else if (kind === "horse") {
+      ({x,z,yaw,w} = ride(i,t,end));
+    } else {
+      const rout = ease(5.9,9.25,t);
+      x = s*(k*1.08+0.09*rout);
+      z = 1.25-0.63*approach+rout*(2.29+0.42*(k-5));
+      yaw = PI+s*0.52*rout;
+      w = depth = 1-ease(6.82,8.86,t);
+    }
+    // Keep even disappearing markers' normal matrices invertible.
+    const scale = Math.max(0.001,w);
+    u.x = x; u.z = z; u.yaw = yaw; u.w = w;
+    u.matrix ??= new THREE.Matrix4();
+    u.matrix.copy(matrix(x,0.012,z,scale,Math.min(1,scale*1.4),Math.max(0.001,depth),0,yaw));
+  }
+  for (const {mesh,parts} of groups) {
+    parts.forEach(({unit,local},index) => mesh.setMatrixAt(index,transform.multiplyMatrices(unit.matrix,local)));
+    mesh.instanceMatrix.needsUpdate = true;
+  }
+}
+
+// The portrait plate gives depth to the ranks. Fit a *horizontal* span at
+// the point of interest and rise to see the far side of the closing oval.
+function moveCamera(t, st) {
+  const p = st.isPortrait;
+  const open = ease(0,5.9,t), dive = ease(4.6,10.35,t);
+  const swing = ease(9.5,15.2,t), lift = ease(14.6,21.5,t);
+  const settle = ease(18,24,t);
+  const yaw = (0.096-0.133*open-0.131*dive+0.272*swing-0.15*lift+0.066*settle)*(p ? 0.62 : 1);
+  const elevation = (p ? 62+6*open-11*dive+10*swing+9*lift : 38+9*open-9*dive+7*swing+9*lift)*PI/180;
+  const width = p ? 18.58-1.09*open-0.87*dive+1.49*swing-5.5*lift-0.27*settle
+                  : 21.12-1.21*open-2.88*dive+3.34*swing-4.05*lift-0.25*settle;
+  const targetX = (0.34*cos(t*0.32)+0.15)*(p ? 0.32 : 1)*(1-lift)+(p ? 0.07*(1-lift) : 0);
+  const targetZ = (0.49-0.24*open-0.53*dive+0.94*swing-0.82*lift)*army.scale.z;
+  camera.fov = p ? 44 : 30;
+  const distance = width*st.H/(2*st.W*Math.tan(camera.fov*PI/360));
+  camera.position.set(targetX+distance*sin(yaw)*cos(elevation),
+    distance*sin(elevation),targetZ+distance*cos(yaw)*cos(elevation));
+  camera.lookAt(targetX,0,targetZ);
+  const cy = p ? 897-45*lift : 454-13*swing+9*lift;
+  camera.setViewOffset(st.W,st.H,0,st.H/2-cy,st.W,st.H);
+  camera.updateMatrixWorld();
+  return yaw;
+}
+const point = new THREE.Vector3();
+function project(st,x,z,h=0, map=false) {
+  point.set(x,h,map ? z : z*army.scale.z).project(camera);
+  return [(1+point.x)*st.W/2,(1-point.y)*st.H/2];
+}
+
+// Distinct, tapered orders. Project first, then trim by arc length. Interpolate
+// the neck between samples so the head never jumps a segment while unrolling.
+function arrow(st,route,progress,alpha,roman,size=1,h=0.42) {
+  if (progress < 0.02 || alpha < 0.01) return;
+  const g = st.ctx, pts = [];
+  let length = 0;
+  for (let i=0; i<=80; i++) {
+    const [x,z] = route(progress*i/80);
+    const [px,py] = project(st,x,z,h);
+    if (i) length += hypot(px-pts[i-1][0],py-pts[i-1][1]);
+    pts.push([px,py,length]);
+  }
+  if (length < 5) return;
+  const r = Math.min(size*(st.isPortrait ? 8.4 : 11.8),length/6);
+  const shaft = length-3.6*r;
+  const left = [], right = [], core = [];
+  for (let i=0; i<80; i++) {
+    const [ax,ay,d] = pts[i], [bx,by,next] = pts[i+1];
+    const len = Math.max(next-d,0.0001);
+    const dx = (ay-by)/len, dy = (bx-ax)/len;
+    const u = clamp((shaft-d)/len);
+    const x = lerp(ax,bx,u), y = lerp(ay,by,u);
+    const w = r*(0.13+0.87*sqrt(Math.min(d/shaft,1)));
+    left.push([x+w*dx,y+w*dy]);
+    right.push([x-w*dx,y-w*dy]);
+    core.push([x,y]);
+    if (next >= shaft) {
+      left.push([x+r*2.16*dx,y+r*2.16*dy]);
+      right.push([x-r*2.16*dx,y-r*2.16*dy]);
+      break;
+    }
+  }
+  g.save();
+  g.globalAlpha = alpha*ease(0,0.15,progress);
+  g.lineJoin = g.lineCap = "round";
+  g.shadowColor = "#291006b0"; g.shadowBlur = 7; g.shadowOffsetY = 4;
+  const shape = [...left,pts.at(-1),...right.reverse()];
+  const fill = g.createLinearGradient(...core[0],...core.at(-1));
+  fill.addColorStop(0,roman ? "#761229" : "#172e66");
+  fill.addColorStop(0.64,roman ? "#bb1628" : "#2057a9");
+  fill.addColorStop(1,roman ? "#93102a" : "#103884");
+  line(g,shape,fill,0,true);
+  g.shadowColor = "transparent";
+  g.strokeStyle = "#fff1c0"; g.lineWidth = st.isPortrait ? 2.25 : 2.7; g.stroke();
+  g.setLineDash([r*1.72,r*0.93]);
+  g.lineDashOffset = -st.currentTime*50;
+  line(g,core.slice(5),roman ? "#ffdc8e" : "#addefa",st.isPortrait ? 1.7 : 2.1);
+  g.restore();
+}
+
+function orders(t,st) {
+  const advance = ease(4.25,6.15,t), push = ease(6.3,11.4,t);
+  const march = advance*(1-ease(10.32,11.32,t));
+  for (const s of sides) {
+    arrow(st,u => [s*(1.8-0.42*u+0.21*sin(PI*u)),lerp(3.05-1.5*push,-0.68-1.71*push,u)],
+      advance,march,true,1.05);
+    const wheel = ease(11.12,12.81,t);
+    arrow(st,u => [s*cubic(5.92,6.12,5.67,3.58,u),cubic(-2.42,-0.28,0.65,0.42,u)],
+      wheel,1-ease(13.24,13.81,t),false,0.93);
+
+    // Trace outside the moving horses. As they round the rear, pull the
+    // arrowheads back up the map with them to clear the lower-third type.
+    const sweep = ease(s>0 ? 12.89 : 13.21,16.77,t);
+    const gather = ease(14.68,16.84,t);
+    const inset = (st.isPortrait ? 0.24 : 0)+0.61*gather;
+    arrow(st,u => [
+      s*cubic(7.19-inset,8.2-1.42*inset,6.34-1.37*inset,0.59,u),
+      cubic(-1.59,4.61,5.29-0.9*gather,4.42-0.68*gather,u)
+    ],sweep,1-ease(16.94,17.54,t),false,1.11,0.035);
+
+    const wrap = ease(17.34,19.36,t);
+    const exit = 1-ease(19.85,20.63,t);
+    arrow(st,u => {
+      const a = 0.15+2.86*u;
+      const shrink = ease(17.65,21.9,t);
+      const rz = 4.09-0.25*shrink + ease(0.51,0.76,u)*(0.14-0.27*ease(19.05,20.35,t));
+      return [s*(5.24-0.29*shrink)*sin(a),-0.29-rz*cos(a)];
+    },wrap,exit,false,0.82);
+  }
+}
+
+// A low, depth-tested veil over the track. Sampling earlier positions directly
+// keeps the trail identical after a scrub, with no particle simulation to reset.
+const horses = units.filter(u=>u.kind === "horse");
+const dust = (() => {
+  const g = layer(128);
+  const falloff = g.createRadialGradient(64,64,0,64,64,63);
+  falloff.addColorStop(0,"#fff3cd");
+  falloff.addColorStop(0.55,"#ffdc9660");
+  falloff.addColorStop(1,"#ebaf6600");
+  dot(g,64,64,64,falloff);
+  const material = new THREE.MeshBasicMaterial({map:colorMap(g),transparent:true,
+    depthWrite:false,toneMapped:false});
+  return batch(sole,material,horses.length*5,army,true);
+})();
+function trackDust(t) {
+  dust.material.opacity = 0.19*ease(10.7,12.9,t)*(1-ease(15.68,17.75,t));
+  dust.visible = dust.material.opacity > 0;
+  if (!dust.visible) return;
+  let index = 0;
+  for (const {i} of horses) {
+    const end = ring(i,0);
+    for (let j=0; j<5; j++) {
+      const lag = 0.25+0.16*j;
+      const {x,z} = ride(i,t-lag,end);
+      const drift = lag*0.18*sin(2*t+7*i+11*j);
+      const r = 0.54+lag*0.63;
+      dust.setMatrixAt(index++,matrix(x+drift,0.045+0.12*lag,z,r,1,r*0.77));
+    }
+  }
+  dust.instanceMatrix.needsUpdate = true;
+}
+
+function sparks(st,t) {
+  const g = st.ctx;
+  g.save();
+  for (const u of units) {
+    if (u.roman) continue;
+    const k = abs(u.i);
+    const impact = k <= 4 ? 6.26 + 0.108*k*k : k <= 7 ? 14.04+0.35*(k-5) : 17.42+0.25*(k-8);
+    const active = ease(impact-0.12,impact+0.06,t)
+      *(1-0.79*ease(impact+0.52,impact+1.89,t))*(1-ease(19.07,20.16,t));
+    if (active <= 0) continue;
+    const phase = Math.max(0,t-impact)*(1.37+0.21*sin(13*u.i)) % 1;
+    const [x,y] = project(st,u.x+0.49*sin(u.yaw),u.z+0.49*cos(u.yaw),0.32);
+    const r = st.isPortrait ? 18 : 24;
+    g.globalAlpha = active*(1-phase)*(1-ease(impact+0.3,impact+0.55,t)*(1-ease(0,0.09,phase)));
+    const glow = g.createRadialGradient(x,y,0,x,y,1.68*r);
+    glow.addColorStop(0,"#fffdd3"); glow.addColorStop(0.28,"#ffbf38cc"); glow.addColorStop(1,"#ff600000");
+    dot(g,x,y,1.68*r,glow);
+    g.beginPath();
+    g.ellipse(x,y,r*(phase+0.16),r*(phase+0.16)*0.82,0,0,TAU);
+    g.lineWidth = 2.5; g.strokeStyle = "#fff6a6"; g.stroke();
+    for (let j = 0; j < 8; j++) {
+      const a = TAU*j/8+u.i+0.18*sin(j*71);
+      const l = r*(0.6+0.55*sin(j*111+k)+phase*0.69);
+      const dx = l*cos(a), dy = l*sin(a);
+      line(g,[[x+dx*phase,y+dy*phase],[x+dx,y+dy]],j%2 ? "#fffbdc" : "#ffd052",2.3);
+    }
+  }
+  g.restore();
+}
+
+// Billowing vexilla sit on selected blocks. They follow the same map anchors
+// as the figures, but the heraldry always faces the reader.
+function standards(st,t) {
+  const g = st.ctx;
+  for (const u of units) {
+    const k = abs(u.i);
+    const infantry = u.kind === "legion" && u.row === 1 && (k === 3 || !k);
+    const blue = u.kind === "center" && (k === 3 || !k);
+    const cavalry = u.kind === "horse" && k === 9;
+    if (!infantry && !blue && !cavalry) continue;
+    const [x,y] = project(st,u.x-0.18,u.z,0.28);
+    const [next] = project(st,u.x+0.82,u.z,0.28);
+    const size = clamp((next-x)/100,st.isPortrait ? 0.85 : 0.76,1.06)*(cavalry ? 0.86 : 1);
+    const phase = t*3.6+u.i, wave = 3.4*sin(phase)+0.9*sin(phase*2.4);
+    g.save();
+    g.translate(x,y);
+    const scale = size*(blue ? 1-(st.isPortrait ? 0.16 : 0.29)*ease(11.17,13.72,t) : 1);
+    g.scale(scale,scale);
+    g.globalAlpha = 1-(cavalry ? 1 : 0.14)*ease(16.15,18,t);
+    dot(g,0,0,4.6,"#4b240f"); dot(g,0,-1,3,gold);
+    line(g,[[0,0],[0,-74]],"#30170c",5.5);
+    line(g,[[-1,0],[-1,-74]],"#ffce65",2);
+    dot(g,0,-74,5,"#643d20"); dot(g,-1,-75,3.5,"#ffe29a");
+    g.shadowColor = "#351e1590"; g.shadowBlur = 4; g.shadowOffsetY = 4;
+    const silk = g.createLinearGradient(0,0,51,0);
+    silk.addColorStop(0,u.roman ? "#720d21" : "#0d245d");
+    silk.addColorStop(0.27+0.07*sin(phase),u.roman ? "#d51d2f" : "#296ac3");
+    silk.addColorStop(0.65+0.09*sin(phase-1),u.roman ? "#740c20" : "#081e53");
+    silk.addColorStop(1,u.roman ? "#c12332" : "#225baf");
+    g.beginPath();
+    g.moveTo(1,-67);
+    g.bezierCurveTo(24,-75+wave,32,-58,55,-66+wave);
+    g.lineTo(46,-47+wave); g.lineTo(55,-28+wave);
+    g.bezierCurveTo(32,-20,24,-37+wave,1,-29);
+    g.closePath();
+    g.fillStyle = silk; g.fill();
+    g.shadowColor = "transparent";
+    g.strokeStyle = gold; g.lineWidth = 1.9; g.stroke();
+    line(g,[[5,-66],[5,-31]],"#ffe392a6",1.4);
+    line(g,[[49,-62+wave],[42,-47+wave],[49,-32+wave]],"#ffebae80",1.3);
+    device(g,u.roman,22,-48+wave*0.4,16);
+    g.restore();
+  }
+}
+
+function cartouche(st,label,x,y,roman,opacity) {
+  if (opacity <= 0.01) return;
+  const g = st.ctx, p = st.isPortrait;
+  const size = p ? 34 : 26;
+  g.save();
+  g.globalAlpha = opacity;
+  g.font = "bold "+size+"px "+serif;
+  const w = g.measureText(label).width+label.length*1.6+size*1.42+53;
+  const half = w/2, h = p ? 33 : 26;
+  x = clamp(x,st.safe.left+half+38,st.safe.right-half-38);
+  g.translate(x,y);
+  // Recessed folds, a fine gilt keyline, and one clasp by the emblem.
+  for (const s of sides) {
+    g.save();
+    g.scale(s,1);
+    line(g,[[half-16,-h+9],[half+28,-h+9],[half+15,5],[half+28,h+8],[half-17,h+8]],
+      roman ? "#781023" : "#122d5d",0,true);
+    g.strokeStyle = "#e8bf6e"; g.lineWidth = 1.7; g.stroke();
+    line(g,[[half-16,h+8],[half,h],[half-16,h-11]],"#261612",0,true);
+    g.restore();
+  }
+  g.shadowColor = "#311300a6"; g.shadowOffsetY = 5; g.shadowBlur = 8;
+  const tint = g.createLinearGradient(0,-h,0,h);
+  tint.addColorStop(0,roman ? "#bf2936" : "#335da0");
+  tint.addColorStop(0.53,roman ? "#8a1024" : "#163971");
+  tint.addColorStop(1,roman ? "#580a19" : "#0c2147");
+  line(g,[[-half,-h],[half,-h],[half,h],[-half,h]],tint,0,true);
+  g.shadowColor = "transparent";
+  g.strokeStyle = "#f1cd81"; g.lineWidth = 2; g.stroke();
+  for (const s of sides) line(g,[[-half+4,s*(h-4)],[half-4,s*(h-4)]],"#f8d68088",1);
+  device(g,roman,-half+h+3,0,h*0.69);
+  const pin = -half+2*h+4;
+  line(g,[[pin,-h+8],[pin,h-8]],"#f8d680a6",1.4);
+  dot(g,pin,0,2.3,gold);
+  st.drawText(label,h+2,2,{family:serif,weight:700,size,align:"center",baseline:"middle",
+    color:"#fff6db",letterSpacing:1.6,maxWidth:w-2*h-30,role:"unit"});
+  g.restore();
+}
+
+function unitNames(st,t) {
+  const p = st.isPortrait, top = st.safe.top;
+  const first = 1-ease(10.96,11.49,t);
+  const above = project(st,0,-3.6,0.3);
+  const below = project(st,0,3.75-1.51*ease(3.7,6.9,t)-1.2*ease(7.2,10.8,t),0);
+  const topY = clamp(above[1]-(p ? 112 : 90),top+(p ? 233 : 40),p ? 540 : 148);
+  cartouche(st,"CARTHAGE",above[0],topY,false,first);
+  const bottomY = p ? 1338-101*ease(4.23,9.8,t) : 797-36*ease(4.1,6.85,t)+18*ease(7.4,10.5,t);
+  cartouche(st,"ROMAN LEGIONS",below[0],bottomY,true,first);
+  const wheel = ease(11.5,11.87,t)*(1-ease(13.85,14.36,t));
+  if (wheel > 0) {
+    const g = st.ctx;
+    const y = p ? 446 : 109;
+    g.save();
+    g.globalAlpha = wheel;
+    for (const s of sides) {
+      const unit = units.find(u=>u.kind==="wing" && u.i===s*5);
+      const [x] = project(st,unit.x,unit.z,0.38);
+      let topEdge = Infinity;
+      for (const sx of sides) for (const sz of sides) {
+        const corner = point.set(sx*0.469,0.36,sz*0.345).applyMatrix4(unit.matrix);
+        topEdge = Math.min(topEdge,project(st,corner.x,corner.z,corner.y)[1]);
+      }
+      const end = [x,topEdge-11];
+      const bend = above[0]+s*(p ? 183 : 146);
+      const rail = y+(p ? 79 : 59);
+      const path = [[bend,y],[bend+s*(rail-y),rail],[x,rail],end];
+      g.lineJoin = "round";
+      line(g,path,paper,5);
+      line(g,path,"#163057",2);
+      dot(g,...end,8,"#122955"); dot(g,...end,5.5,paper); dot(g,...end,3,"#122955");
+    }
+    g.restore();
+    cartouche(st,"AFRICAN INFANTRY",above[0],y,false,wheel);
+  }
+  const rear = ease(14.52,15.06,t)*(1-ease(16.86,17.44,t));
+  cartouche(st,"CAVALRY",below[0],p ? 1342 : 801,false,rear);
+}
+
+function compass(st,azimuth) {
+  const g = st.ctx, r = st.isPortrait ? 64 : 55;
+  g.save();
+  g.translate(st.safe.right-r-7,st.safe.top+r+8);
+  g.rotate(-azimuth-0.25);
+  g.scale(r/60,r/60);
+  const halo = g.createRadialGradient(0,0,38,0,0,83);
+  halo.addColorStop(0,"#ffe7b6ed"); halo.addColorStop(1,"#f4dfaa00");
+  dot(g,0,0,83,halo);
+  dot(g,0,0,49,"#9f682f"); dot(g,0,0,47.5,"#f9e4b4");
+  for (const rad of [29,43,47]) {
+    g.beginPath(); g.arc(0,0,rad,0,TAU); g.strokeStyle=ink;
+    g.lineWidth = rad === 43 ? 2 : 1; g.stroke();
+  }
+  for (let i=0;i<48;i++) {
+    line(g,[[0,43],[0,i%3 ? 39 : 34]],ink,1.2);
+    g.rotate(TAU/48);
+  }
+  for (let i=0;i<8;i++) {
+    const len = i%2 ? 35 : 61, base = i%2 ? 5 : 9;
+    line(g,[[0,-len],[-base,0],[0,0]],ink,0,true);
+    line(g,[[0,-len],[base,0],[0,0]],"#f8d891",0,true);
+    g.strokeStyle = ink; g.lineWidth = 1.4; g.stroke();
+    g.rotate(PI/4);
+  }
+  dot(g,0,0,8,ink); dot(g,0,0,5,gold); dot(g,-1.5,-1.4,1.9,paper);
+  g.restore();
+}
+
+function mapFurniture(st,t,azimuth) {
+  const g = st.ctx, {W,H,safe:s,isPortrait:p} = st;
+  const shade = g.createRadialGradient(W/2,H*0.46,W*0.19,W/2,H/2,hypot(W,H)*0.54);
+  shade.addColorStop(0,"#532a0600"); shade.addColorStop(0.7,"#5c290920"); shade.addColorStop(1,"#35130391");
+  g.fillStyle = shade; g.fillRect(0,0,W,H);
+  const y = s.top+(p ? 64 : 41), x = s.left+8;
+  g.save();
+  // Keep the title's paper wash above the cavalry at the opening angle.
+  g.translate(x+(p ? 285 : 222),y-11);
+  g.scale(1,p ? 0.396 : 0.203);
+  const wash = g.createRadialGradient(0,0,0,0,0,438);
+  wash.addColorStop(0,"#f6e2b4ed");
+  wash.addColorStop(0.61,"#f6e2b4cb");
+  wash.addColorStop(1,"#f6e2b400");
+  dot(g,0,0,438,wash);
+  g.restore();
+  const title = st.drawText("CANNAE",x,y,{
+    family:serif,size:p ? 82 : 63,letterSpacing:3.4,color:ink,baseline:"middle",role:"title",
+    maxWidth:p ? 435 : 348,shadowColor:"#fff0c4",shadowBlur:6
+  });
+  const split = x+title.width+24;
+  for (const d of sides) line(g,[[split,y-2+d*6],[split,y-2+d*(p ? 30 : 23)]],"#8b4823",2);
+  line(g,[[split,y-9],[split+5,y-2],[split,y+5],[split-5,y-2]],"#90391f",0,true);
+  st.drawText("216 BC",split+23,y+1,{family:serif,size:p ? 45 : 36,weight:700,letterSpacing:1.1,
+    baseline:"middle",color:"#712418",role:"date",shadowColor:"#ffefbf",shadowBlur:7});
+  compass(st,azimuth);
+  if (t < 5.6) {
+    const z = p ? -9.03 : 1.55;
+    const [rx,ry] = project(st,channel(z),z,0,true);
+    const [dx,dy] = project(st,channel(z+0.25),z+0.25,0,true);
+    const opacity = (1-ease(4.44,5.54,t))*(p ? 1 : 1-ease(s.right-28,s.right-9,rx));
+    g.save(); g.translate(rx,ry); g.rotate(Math.atan2(dy-ry,dx-rx)-(p ? 0 : PI));
+    st.drawText("Aufidus",0,0,{family:serif,size:p ? 33 : 32,weight:700,style:"italic",letterSpacing:1.6,
+      color:"#143f47",strokeColor:"#fff0be",strokeWidth:4.5,align:"center",baseline:"middle",alpha:opacity,role:"river"});
+    g.restore();
+  }
+}
+
+// Narrow brass rules frame the engraving, with the narrative printed in
+// the shadow at its foot. No label is baked into a texture.
+function frame(st) {
+  const {ctx:g, W, H} = st;
+  const m = st.isPortrait ? 23 : 27;
+  g.save();
+  for (const d of [m,m+5]) {
+    g.strokeStyle = d===m ? "#341808ad" : "#ffdd928c";
+    g.lineWidth = d===m ? 2 : 1.5;
+    g.strokeRect(d,d,W-2*d,H-2*d);
+  }
+  for (const sx of sides) for (const sy of sides) {
+    g.save();
+    g.translate(sx<0 ? W-m : m,sy<0 ? H-m : m);
+    g.scale(sx,sy);
+    line(g,[[0,74],[0,0],[74,0]],"#e4bf74",3.2);
+    line(g,[[5,47],[17,47],[17,17],[47,17],[47,5]],"#e4bf74",2.4);
+    line(g,[[10,10],[29,16],[34,34],[16,29]],"#c18d43",0,true);
+    line(g,[[14,14],[25,19],[30,30],[19,25]],"#5b371a",0,true);
+    g.restore();
+  }
+  g.restore();
+}
+
+const copy = [
+  ["Rome masses its infantry beside the Aufidus."],
+  ["Hannibal gives ground. The legions follow."],
+  ["African infantry turn in on both flanks.", "Cavalry sweeps behind the legions."],
+  ["The Romans are surrounded."]
+];
+function caption(st,t) {
+  const {ctx:g,W,H,safe:s,isPortrait:p} = st;
+  const stats = ease(19.94,20.56,t);
+  const fade = g.createLinearGradient(0,p ? 1298-42*stats : 767-12*stats,0,H);
+  fade.addColorStop(0,"#21160d00"); fade.addColorStop(0.12,"#341d0d55");
+  fade.addColorStop(p ? 0.25-0.063*stats : 0.31-0.062*stats,"#251608d9");
+  fade.addColorStop(0.52,"#21160df5"); fade.addColorStop(1,"#140e0a");
+  g.fillStyle = fade;
+  g.fillRect(0,0,W,H);
+  const i = stage.meta.chapters.findLastIndex(ch=>t>=ch.start);
+  const chapter = stage.meta.chapters[i];
+  const enter = i===0 ? 1 : ease(chapter.start,chapter.start+0.29,t);
+  const exit = 1-ease(i===3 ? 19.84 : chapter.end-0.28,i===3 ? 20.12 : chapter.end,t);
+  if (exit <= 0) return;
+  const cy = s.bottom-(p ? 190 : 105)+(1-enter)*12;
+  const cx = W/2;
+  g.save();
+  g.globalAlpha = enter*exit;
+  const title = st.drawText(chapter.title,cx,cy,{family:serif,size:p ? 74 : 58,letterSpacing:0.5,
+    align:"center",baseline:"middle",color:paper,maxWidth:s.w-110,role:"act",shadowBlur:9,shadowColor:"#1d0e08"});
+  const edge = title.width/2+32;
+  for (const sign of sides) {
+    const x = cx+edge*sign;
+    line(g,[[x-6,cy],[x,cy-6],[x+6,cy],[x,cy+6]],gold,0,true);
+    const len = Math.min(s.w/2-edge-4,p ? 81 : 154)*ease(0,1,enter);
+    if (len > 12) {
+      line(g,[[x+10*sign,cy-1.4],[x+sign*len,cy],[x+10*sign,cy+1.4]],"#e9bf74",0,true);
+    }
+  }
+  if (!hideCaptions) {
+    const back = i === 2 && t >= 14.48;
+    const text = copy[i][back ? 1 : 0];
+    const visibility = i === 2 ? ease(0,0.25,abs(t-14.48)) : 1;
+    st.drawText(text,cx,s.bottom-(p ? 71 : 31),{family:sans,weight:500,size:p ? 43 : 33,align:"center",
+      baseline:"middle",maxWidth:s.w-38,color:"#ffe2ae",alpha:visibility,role:"caption"});
+  }
+  g.restore();
+}
+
+// Livy, Book XXII. Deaths on each side include allies. Animate the length
+// comparison, keeping the historical estimates stable as soon as they appear.
+function losses(st,t) {
+  if (t <= 20.12) return;
+  const {ctx:g,W,safe:s,isPortrait:p} = st;
+  const show = ease(20.12,20.68,t), stretch = ease(20.21,21.68,t);
+  const cx = W/2, y = s.bottom-(p ? 283 : 103);
+  const total = 45500+2700, other = 8000;
+  g.save();
+  g.globalAlpha = show;
+  st.drawText("≈ "+Math.round(total/other)+" : 1",cx,y,{family:serif,size:p ? 86 : 77,align:"center",
+    baseline:"middle",color:gold,role:"ratio"});
+  st.drawText("Estimated deaths according to Livy",cx,y+(p ? 73 : 65),{family:serif,style:"italic",
+    weight:400,size:p ? 35 : 28,align:"center",baseline:"middle",color:paper,role:"source"});
+  for (const roman of [true,false]) {
+    const sign = roman ? -1 : 1;
+    const x = cx+sign*(p ? s.w*0.253 : 553), base = p ? s.bottom-94 : y;
+    const barWidth = p ? 375 : 455;
+    const number = roman ? total : other;
+    st.drawText(roman ? "ROME & ALLIES" : "CARTHAGE",x,base-34,{family:sans,size:p ? 26 : 23,weight:700,
+      letterSpacing:2.3,align:"center",baseline:"middle",color:paper,role:"army"});
+    st.drawText(number.toLocaleString("en-US"),x,base+23,{family:serif,size:p ? 61 : 55,weight:700,
+      align:"center",baseline:"middle",color:"#fff5d8",role:"deaths"});
+    const x0 = x-barWidth/2, len = barWidth*stretch*number/total;
+    g.fillStyle = "#927351"; g.fillRect(x0,base+65,barWidth,2);
+    const enamel = g.createLinearGradient(0,base+59,0,base+73);
+    enamel.addColorStop(0,roman ? "#ff9e70" : "#abdafe");
+    enamel.addColorStop(0.24,roman ? "#eb4842" : "#629def");
+    enamel.addColorStop(1,roman ? "#ad1229" : "#2857b2");
+    g.fillStyle = enamel;
+    g.fillRect(x0,base+59,len,14);
+    if (len > 2) {
+      g.fillStyle = gold;
+      g.fillRect(x0+len-2,base+57,2,18);
+    }
+  }
+  g.restore();
+}
+
+stage.start((t,st) => {
+  deploy(t,st.isPortrait);
+  trackDust(t);
+  const azimuth = moveCamera(t,st);
+  world.renderToStage({ctx:st.ctx,width:st.W,height:st.H});
+  mapFurniture(st,t,azimuth);
+  standards(st,t);
+  orders(t,st);
+  sparks(st,t);
+  caption(st,t);
+  unitNames(st,t);
+  losses(st,t);
+  frame(st);
+});
+</script>
+</body>
+</html>

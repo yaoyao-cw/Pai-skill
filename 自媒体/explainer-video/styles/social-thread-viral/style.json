@@ -1,0 +1,41 @@
+{
+  "id": "social-thread-viral",
+  "station": "02-viral-shorts",
+  "stationTitleEn": "Viral Shorts & Countdowns",
+  "stationTitleZh": "爆款短视频与盘点打榜",
+  "order": 12,
+  "titleEn": "Thread & Chat Breakdown",
+  "titleZh": "社媒长帖与对话拆解",
+  "taglineEn": "3D-angled social post thread paired with team chat excerpts and optical highlight zoom.",
+  "taglineZh": "微倾三维视角呈现热门推文串、团队对话记录与关键细节放大批注。",
+  "palette": [
+    "#FBF9F5",
+    "#EAE5DC",
+    "#0284C7",
+    "#F43F5E",
+    "#14161C"
+  ],
+  "bgm": "kinetic_drums",
+  "bestForEn": [
+    "Founder build-in-public stories & viral X thread breakdowns",
+    "SaaS ROI teardowns & leaked chat receipt reels",
+    "High-retention Shorts, Reels & TikTok social proof hooks"
+  ],
+  "bestForZh": [
+    "创始人 Build in Public 爆款神帖拆解",
+    "SaaS 降本增效对比与群聊账单实锤",
+    "高完播率短视频社交实证开场钩子"
+  ],
+  "demoTitleEn": "How 200 Lines of JS Sparked a 4.8M-View X Thread",
+  "demoTitleZh": "200 行代码引爆 480 万浏览：X 神帖与零外包账单实锤",
+  "duration": 20,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Folded paper geometry",
+    "Branching flight formation",
+    "Gallery daylight and soft shadows"
+  ]
+}

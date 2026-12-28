@@ -1,0 +1,42 @@
+{
+  "id": "quote-highlighter-reel",
+  "station": "02-viral-shorts",
+  "stationTitleEn": "Viral Shorts & Countdowns",
+  "stationTitleZh": "爆款短视频与盘点打榜",
+  "order": 18,
+  "titleEn": "Editorial Book Quote Highlighter",
+  "titleZh": "精装金句荧光笔划线短片",
+  "taglineEn": "An open clothbound book becomes a two-color pull quote you can pass on.",
+  "taglineZh": "精装书在桌面摊开，双色笔迹把一句原创短诗留给下一位读者。",
+  "palette": [
+    "#372E2B",
+    "#D79A35",
+    "#438E73",
+    "#FAEBCB",
+    "#382B22"
+  ],
+  "bgm": "editorial_pulse",
+  "bestForEn": [
+    "Original poetry reels",
+    "Reading journal excerpts",
+    "Independent author teasers"
+  ],
+  "bestForZh": [
+    "原创诗句短片",
+    "阅读手账摘录",
+    "独立作者预告"
+  ],
+  "demoTitleEn": "The margin remembers",
+  "demoTitleZh": "页边留下的那句话",
+  "tech": [
+    "Affine page projection",
+    "Seeded rag-paper fibers",
+    "Chisel-nib ink geometry",
+    "Intaglio portrait"
+  ],
+  "duration": 20,
+  "supports": [
+    "16:9",
+    "9:16"
+  ]
+}

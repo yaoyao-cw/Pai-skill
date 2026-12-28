@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The handoff machine</title>
+</head>
+<body>
+<script type="module">
+import { ExplainerStage } from "/core/runtime/stage.js";
+import { smoothstep, TAU } from "/core/runtime/motion.js";
+import { THREE, createPhysicalWorld, PhysicalMaterials, drawMonumentType, drawPhysicalCaption } from "/core/runtime/physical-world.js";
+
+const acts = [
+  ["Two routes", "One edit to deliver", "Both bearings travel from the feed end toward delivery."],
+  ["6 Hours", "The manual workflow", "The grey pipe takes the edit through ten bends."],
+  ["4 Minutes", "The direct workflow", "The brass bridge carries the same edit straight through."],
+  ["5 h 56 min", "Time saved per edit", "Four minutes leaves five hours and fifty-six minutes free."],
+];
+const chapters = acts.map(([title], i) => ({ title, start: 5 * i, end: 5 * (i + 1) }));
+const captions = chapters.map(({ start, end }, i) => ({ start, end, text: acts[i][2] }));
+const events = [{ t: 0.4, sfx: "shutter" }, { t: 10.25, sfx: "whoosh" }, { t: 11.22, sfx: "chime" }, { t: 18.7, sfx: "impact" }];
+const st = new ExplainerStage({
+  id: "old-vs-new-workflow", title: "The handoff machine", bg: "#F2EFE9", duration: 20,
+  chapters, captions, events,
+});
+st.meta.bgm = "kinetic_drums";
+st.meta.narration = captions.map(cue => cue.text).join(" ");
+// The physical-world compositor reads logical width and height on every aspect change.
+Object.defineProperties(st, { width: { get: () => st.W }, height: { get: () => st.H } });
+const world = createPhysicalWorld("sunlit-concrete", { shadowSpan: 7 });
+const { scene, camera } = world;
+
+function part(geometry, material, x, y, z, parent = scene) {
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.position.set(x, y, z);
+  mesh.castShadow = mesh.receiveShadow = true;
+  parent.add(mesh);
+  return mesh;
+}
+
+const iron = PhysicalMaterials.brushedMetal("#334155",0.75,0.43);
+const collars = PhysicalMaterials.brushedMetal("#495157",0.72,0.38);
+const brass = PhysicalMaterials.brushedMetal("#C29449",0.86,0.27);
+const gold = PhysicalMaterials.brushedMetal("#F5B735",0.88,0.19);
+const stone = PhysicalMaterials.stone("#C9C3B7");
+const manualPaint = PhysicalMaterials.matteCeramic("#AD4236");
+const directPaint = PhysicalMaterials.matteCeramic("#2457AE");
+const left = -3.2, right = -0.74;
+const corners = [[left,-3.24]];
+for (let pass = 0; pass < 5; pass++) {
+  const z = -2.48 + pass * 1.23;
+  corners.push([pass % 2 ? right : left,z], [pass % 2 ? left : right,z]);
+}
+corners.push([right,3.22]);
+const points = corners.map(([x,z]) => new THREE.Vector3(x,0.98,z));
+const pipe = new THREE.CurvePath();
+let cursor = points[0];
+for (let i = 1; i < points.length - 1; i++) {
+  const corner = points[i];
+  const entry = corner.clone().addScaledVector(points[i-1].clone().sub(corner).normalize(),0.41);
+  const exit = corner.clone().addScaledVector(points[i+1].clone().sub(corner).normalize(),0.41);
+  pipe.add(new THREE.LineCurve3(cursor,entry));
+  pipe.add(new THREE.QuadraticBezierCurve3(entry,corner,exit));
+  cursor = exit;
+}
+pipe.add(new THREE.LineCurve3(cursor,points.at(-1)));
+
+// Sweep a closed, hollow semicircular section through the elbows. Its open crown
+// keeps the bearing visible from both cameras, including inside the bends.
+function trough(start, end, r, thickness, mat, steps) {
+  const section = [];
+  for (const radius of [r, r + thickness]) {
+    for (let j = 0; j <= 18; j++) {
+      const a = Math.PI * (radius === r ? j / 18 : 1 - j / 18);
+      section.push([radius * Math.cos(a), -radius * Math.sin(a)]);
+    }
+  }
+  const verts = [], indices = [];
+  const count = section.length;
+  for (let i = 0; i <= steps; i++) {
+    const u = start + (end-start)*i/steps;
+    const p = pipe.getPointAt(u), tangent = pipe.getTangentAt(u);
+    for (const [side,dy] of section) verts.push(p.x + tangent.z*side, p.y+dy, p.z-tangent.x*side);
+    if (i === 0) continue;
+    for (let j = 0; j < count; j++) {
+      const a = (i-1)*count+j, b = (i-1)*count+(j+1)%count;
+      indices.push(a,b,a+count,b,b+count,a+count);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position",new THREE.Float32BufferAttribute(verts,3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return part(geo,mat,0,0,0);
+}
+iron.side = collars.side = THREE.DoubleSide;
+trough(0,1,0.235,0.10,iron,320);
+for (let i = 0; i <= 10; i++) {
+  const u = 0.035 + i*0.092;
+  trough(u-0.003,u+0.003,0.334,0.035,collars,5);
+}
+function post(x,z,h,metal) {
+  part(new THREE.CylinderGeometry(0.235,0.30,0.12,32),stone,x,0.06,z);
+  part(new THREE.CylinderGeometry(0.084,0.13,h-0.12,24),metal,x,(h+0.12)/2,z);
+}
+for (let row = 0; row < 5; row++) {
+  const z = -2.48 + row*1.23;
+  for (const x of [left+0.32,right-0.32]) post(x,z,0.72,collars);
+}
+const bridgeX = 2.20, bridgeY = 1.21;
+for (const offset of [-0.14,0.14]) {
+  const rail = part(new THREE.CylinderGeometry(0.105,0.105,6.66,32),gold,bridgeX+offset,bridgeY,0);
+  rail.rotation.x = Math.PI/2;
+}
+for (const z of [-3.17,-1.60,0,1.60,3.17]) {
+  post(bridgeX,z,bridgeY-0.12,directPaint);
+  part(new THREE.BoxGeometry(0.68,0.15,0.25),directPaint,bridgeX,bridgeY-0.10,z);
+}
+function receiver(x,z,height,finish,paint) {
+  const profile = [[0.01,0],[0.35,0],[0.41,0.04],[0.46,0.32],[0.43,0.35],[0.39,0.31],[0.29,0.09],[0.01,0.09]];
+  const points = profile.map(([r,y])=>new THREE.Vector2(r,y));
+  post(x,z,height,finish);
+  part(new THREE.LatheGeometry(points,56),finish,x,height,z);
+  const band = part(new THREE.TorusGeometry(0.408,0.024,12,56),paint,x,height+0.13,z);
+  band.rotation.x = Math.PI/2;
+}
+receiver(right,3.60,0.61,iron,manualPaint);
+receiver(bridgeX,3.60,0.93,brass,directPaint);
+const bearingGeo = new THREE.SphereGeometry(0.235,48,32);
+const manual = part(bearingGeo,PhysicalMaterials.brushedMetal("#A9B1B6",0.84,0.23),0,0,0);
+const express = part(bearingGeo,gold,0,0,0);
+
+st.start(t => {
+  const crawl = smoothstep(0.4,18.3,t);
+  manual.position.copy(pipe.getPointAt(crawl));
+  const settle = smoothstep(18.3,18.8,t);
+  manual.position.z += 0.38 * settle;
+  manual.position.y -= 0.045 * settle;
+  const dash = smoothstep(10.25,11.05,t);
+  const drop = smoothstep(11.05,11.33,t);
+  express.position.set(bridgeX,bridgeY + 0.310 - 0.268 * drop,-3.22 + 6.52 * dash + 0.30 * drop);
+  camera.fov = st.isPortrait ? 66 : 47;
+  camera.position.set(st.isPortrait ? 0.25 : 6.56, st.isPortrait ? 9.24 : 5.85, st.isPortrait ? 7.15 : 2.85);
+  camera.lookAt(st.isPortrait ? -0.43 : 0.18, st.isPortrait ? 0.43 : 0.18, st.isPortrait ? 1.0 : 0.10);
+  camera.updateProjectionMatrix();
+  world.renderToStage(st);
+  const [text, subtext, captionText] = acts[Math.min(3, Math.floor(t / 5))];
+  drawMonumentType(st, {
+    text, subtext, x: st.safe.left + 8, y: st.safe.top + 4,
+    size: st.isPortrait ? 98 : 86, subSize: st.isPortrait ? 35 : 30,
+    maxWidth: st.safe.w - 16, color: "#14161C", alpha: 1,
+  });
+  drawPhysicalCaption(st, captionText, world.preset);
+});
+</script>
+</body>
+</html>

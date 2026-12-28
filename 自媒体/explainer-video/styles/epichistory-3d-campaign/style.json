@@ -1,0 +1,55 @@
+{
+  "id": "epichistory-3d-campaign",
+  "station": "04-documentary",
+  "stationTitleEn": "Investigations, Scams & True Crime",
+  "stationTitleZh": "起底调查、塌房与真实悬案",
+  "titleEn": "Atmospheric 3D Historical Campaign",
+  "titleZh": "戏剧化三维历史战役",
+  "taglineEn": "A commander signals through a break in the storm. A painted chart follows his fleet through the narrows.",
+  "taglineZh": "风暴暂歇，统帅挥手发令。镜头切入手绘海图，追随舰队穿越海峡。",
+  "palette": [
+    "#DCECF4",
+    "#535660",
+    "#420F45",
+    "#661D26",
+    "#D7AB64",
+    "#1A303C",
+    "#457267",
+    "#F6EEE2"
+  ],
+  "bgm": "docu_drone",
+  "duration": 24,
+  "fps": 30,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "benchmarkChannel": {
+    "name": "Epic History",
+    "handle": "@EpichistoryTv",
+    "url": "https://www.youtube.com/@EpichistoryTv",
+    "subscribers": null,
+    "subscribersDisplay": "",
+    "referenceVideo": "https://www.youtube.com/watch?v=2Ih1ffiuwj0",
+    "referenceTitle": "Alexander’s Speech That Crushed a Mutiny"
+  },
+  "demoTitleEn": "The Narrow Sea",
+  "demoTitleZh": "穿越狭海",
+  "bestForEn": [
+    "Ancient campaigns",
+    "Naval history",
+    "Command portraits"
+  ],
+  "bestForZh": [
+    "古代战役",
+    "海战史",
+    "统帅群像"
+  ],
+  "tech": [
+    "Three.js perspective projection",
+    "Seeded cloud and bathymetric painting",
+    "Articulated cel animation",
+    "Canvas 2D"
+  ],
+  "order": 52
+}
