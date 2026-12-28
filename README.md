@@ -18,6 +18,7 @@ PAI 的 agent skill 仓库。按领域分目录存放可被 Grok / Claude / 其�
   huashu-design/                  花叔Design：HTML 做原型/PPTX/动画/信息图 + 设计评审，先出三方向（alchaincyf，MIT）
   fantastic-posters/              31 种风格海报生成（GPT Image 2，自动选风格；robonuggets，MIT）
   brands-design-md/               品牌 DESIGN.md / tokens 参考库（ricocc，无 SKILL.md）
+  ux-ui-agent-skills/             UX/UI 指令层：DTCG token + 19 个 Claude skill（plugin87）
   emilkowalski-skills/            设计师/工程师 UI 与动画 skill 包（emilkowalski，13 个）
   stageshow/                      帮 agent 做出更像真产品的假 UI 静图/光标动画/bento（Benji Taylor，MIT）
   gif-factory/                    GIF 工厂：表情包、光栅卡、动态海报、动态签名、电影片头（40 种字体）、动态绘本、品牌短片（WoYun520 / Levi 卧云，MIT）
