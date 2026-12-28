@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Thirty turns</title>
+</head>
+<body>
+<script type="module">
+import { ExplainerStage } from "/core/runtime/stage.js";
+import { smoothstep, TAU } from "/core/runtime/motion.js";
+import { THREE, createPhysicalWorld, PhysicalMaterials, drawMonumentType, drawPhysicalCaption } from "/core/runtime/physical-world.js";
+
+const acts = [
+  ["Day 1", "Thirty days of practice", "Each finished day turns one wooden tile to gold."],
+  ["One week in", "A row and one more", "Seven turns carry the run into its second row."],
+  ["Halfway", "Fifteen days on the wall", "Read the days from left to right."],
+  ["Day 30", "The final row", "The last turn completes the month."],
+];
+const chapters = acts.map(([title], i) => ({ title, start: 5 * i, end: 5 * (i + 1) }));
+const captions = chapters.map(({ start, end }, i) => ({ start, end, text: acts[i][2] }));
+const firstTurn = 0.62;
+const cadence = 0.63;
+const flipTime = 0.53;
+const events = Array.from({ length: 30 }, (_, i) => ({ t: firstTurn + i * cadence + flipTime, sfx: "shutter" }));
+const st = new ExplainerStage({
+  id: "day30-challenge-tracker", title: "Thirty turns", bg: "#F2EFE9", duration: 20,
+  chapters, captions, events,
+});
+st.meta.bgm = "bento_warm";
+st.meta.narration = captions.map(cue => cue.text).join(" ");
+// The physical-world compositor reads logical width and height on every aspect change.
+Object.defineProperties(st, { width: { get: () => st.W }, height: { get: () => st.H } });
+const world = createPhysicalWorld("sunlit-concrete", { shadowSpan: 7 });
+const { scene, camera } = world;
+
+function part(geometry, material, x, y, z, parent = scene) {
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.position.set(x, y, z);
+  mesh.castShadow = mesh.receiveShadow = true;
+  parent.add(mesh);
+  return mesh;
+}
+
+// A sawn oak surface with springwood bands bending around a single knot.
+const board = document.createElement("canvas");
+board.width = 768; board.height = 384;
+const brush = board.getContext("2d");
+brush.fillStyle = "#BB8957";
+brush.fillRect(0, 0, 768, 384);
+for (let line = -20; line < 415; line += 2) {
+  brush.beginPath();
+  for (let x = 0; x <= 768; x += 6) {
+    const bend = 14 * Math.exp(-(((x - 240) / 95) ** 2 + ((line - 155) / 36) ** 2));
+    const y = line + bend + 2.5 * Math.sin(x / 79 + line / 34) + 0.7 * Math.sin(x / 19 + line);
+    if (x === 0) brush.moveTo(x,y); else brush.lineTo(x,y);
+  }
+  brush.strokeStyle = line % 8 === 0 ? "rgba(81,41,18,0.36)" : "rgba(255,224,173,0.36)";
+  brush.lineWidth = line % 8 === 0 ? 1.6 : 0.75;
+  brush.stroke();
+}
+const timber = new THREE.CanvasTexture(board);
+timber.colorSpace = THREE.SRGBColorSpace;
+const oak = new THREE.MeshStandardMaterial({ map: timber, roughness: 0.76, bumpMap: timber, bumpScale: 0.013 });
+const endGrain = oak.clone();
+endGrain.color.set("#B89570");
+const gold = PhysicalMaterials.brushedMetal("#D5A043", 0.84, 0.33);
+const bronze = PhysicalMaterials.brushedMetal("#77532A", 0.82, 0.38);
+const frame = new THREE.Group();
+scene.add(frame);
+function bar(w, h, d, mat, x, y, z) {
+  return part(new THREE.BoxGeometry(w,h,d), mat, x,y,z,frame);
+}
+// Clearance behind each spindle lets the full tile sweep through 180 degrees.
+const pitchX = 0.99, pitchY = 0.83, bottom = 0.34;
+const outerW = 6 * pitchX + 0.26, outerH = 5 * pitchY + 0.28;
+const top = bottom + outerH;
+for (const x of [-outerW / 2 + 0.09, outerW / 2 - 0.09]) {
+  bar(0.18,outerH,0.81,oak,x,bottom + outerH/2,0);
+  bar(0.36,0.24,1.34,bronze,x,0.12,0.10);
+  bar(0.23,0.13,0.82,endGrain,x,0.285,0);
+}
+for (const y of [bottom + 0.07, top - 0.07]) bar(outerW,0.14,0.81,oak,0,y,0);
+for (let col = 1; col < 6; col++) bar(0.055,outerH-0.28,0.55,endGrain,(col-3)*pitchX,bottom+outerH/2,-0.065);
+
+function printedFace(i, reverse) {
+  const face = document.createElement("canvas");
+  face.width = 256; face.height = 192;
+  const g = face.getContext("2d");
+  if (reverse) {
+    g.fillStyle = "#FFFFFF";
+    g.fillRect(0,0,256,192);
+  } else {
+    g.drawImage(board, (i * 59) % 470, (i * 37) % 165, 288, 210, 0, 0, 256, 192);
+  }
+  g.font = "bold 108px Georgia";
+  g.textAlign = "center"; g.textBaseline = "middle";
+  g.fillStyle = reverse ? "#45311C" : "#4F301F";
+  g.fillText(String(i + 1).padStart(2, "0"), 128, 106);
+  const map = new THREE.CanvasTexture(face);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const mat = reverse ? gold.clone() : oak.clone();
+  mat.map = map;
+  return mat;
+}
+const tiles = [];
+const core = new THREE.BoxGeometry(0.90,0.73,0.18);
+const faceGeo = new THREE.PlaneGeometry(0.90,0.73);
+for (let row = 0; row < 5; row++) {
+  const y = top - 0.14 - (row + 0.5) * pitchY;
+  const spindle = part(new THREE.CylinderGeometry(0.042,0.042,outerW+0.09,20),bronze,0,y,0.09,frame);
+  spindle.rotation.z = Math.PI / 2;
+  for (let col = 0; col < 6; col++) {
+    const i = row * 6 + col;
+    const pivot = new THREE.Group();
+    frame.add(pivot);
+    pivot.position.set((col - 2.5)*pitchX,y,0.09);
+    part(core, endGrain, 0,0,0,pivot);
+    part(faceGeo, printedFace(i,false), 0,0,0.091,pivot);
+    const reverse = part(faceGeo, printedFace(i,true), 0,0,-0.091,pivot);
+    reverse.rotation.x = Math.PI;
+    tiles.push(pivot);
+  }
+}
+
+st.start(t => {
+  tiles.forEach((tile, i) => {
+    const time = t - firstTurn - cadence * i;
+    const flip = smoothstep(0, flipTime - 0.08, time);
+    // A little overtravel against the stop before the leaf settles.
+    const settle = smoothstep(flipTime - 0.08, flipTime, time);
+    tile.rotation.x = -(Math.PI + 0.048) * flip + 0.048 * settle;
+  });
+  frame.scale.x = st.isPortrait ? 1 : 1.17;
+  frame.rotation.y = -0.15 + 0.09 * smoothstep(0,20,t);
+  camera.fov = st.isPortrait ? 46 : 38;
+  camera.position.set(st.isPortrait ? 2.1 : 2.14, st.isPortrait ? 6.15 : 4.65, st.isPortrait ? 17.8 : 10.6);
+  camera.lookAt(0, 2.11, 0);
+  camera.updateProjectionMatrix();
+  world.renderToStage(st);
+  const [text, subtext, captionText] = acts[Math.min(3, Math.floor(t / 5))];
+  drawMonumentType(st, {
+    text, subtext, x: st.safe.left + 8, y: st.safe.top + 4,
+    size: st.isPortrait ? 98 : 86, subSize: st.isPortrait ? 35 : 30,
+    maxWidth: st.safe.w - 16, color: "#14161C", alpha: 1,
+  });
+  drawPhysicalCaption(st, captionText, world.preset);
+});
+</script>
+</body>
+</html>

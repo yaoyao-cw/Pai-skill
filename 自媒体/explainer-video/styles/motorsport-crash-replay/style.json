@@ -1,0 +1,52 @@
+{
+  "id": "motorsport-crash-replay",
+  "station": "06-science-3d",
+  "stationTitleEn": "How Things Work & 3D Cutaways",
+  "stationTitleZh": "万物原理与三维视觉奇观",
+  "order": 92,
+  "titleEn": "Motorsport Crash Replay",
+  "titleZh": "赛车事故三维复盘",
+  "taglineEn": "Follow the draft into a banked chicane and freeze the instant two wheels touch.",
+  "taglineZh": "跟随尾流冲进倾斜的组合弯，定格两车车轮接触的瞬间。",
+  "palette": [
+    "#E71024",
+    "#1353C7",
+    "#FFC328",
+    "#58595D",
+    "#0B1018",
+    "#F7FAFF"
+  ],
+  "bgm": "cyber_grid",
+  "demoTitleEn": "Turn 4 Apex: 4.8G Slipstream Replay",
+  "demoTitleZh": "4 号弯弯心：4.8G 尾流追车复盘",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js swept bodywork, banked road mesh and procedural track textures",
+    "Time-sampled Catmull–Rom racing lines and trailing vortex ribbons",
+    "Wheel-relative impact vectors and projected dual-aspect replay cameras",
+    "ExplainerStage telemetry, seeded sparks, skid marks and gravel spray"
+  ],
+  "bestForEn": [
+    "Race incident analysis",
+    "Slipstream explainers",
+    "Slow-motion sports replays"
+  ],
+  "bestForZh": [
+    "竞速事故分析",
+    "尾流原理演示",
+    "体育慢动作复盘"
+  ],
+  "benchmarkChannel": {
+    "name": "3DCrash",
+    "handle": "@3dcrash",
+    "url": "https://www.youtube.com/@3dcrash",
+    "subscribers": 32700,
+    "subscribersDisplay": "33K",
+    "referenceVideo": "https://www.youtube.com/watch?v=5ERG8stizv0",
+    "referenceTitle": "3D Reconstruction of Roland Ratzenberger’s Fatal F1 Crash"
+  }
+}

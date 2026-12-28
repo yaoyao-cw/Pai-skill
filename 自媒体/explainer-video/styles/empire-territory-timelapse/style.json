@@ -1,0 +1,68 @@
+{
+  "id": "empire-territory-timelapse",
+  "station": "05-finance-maps",
+  "stationTitleEn": "Business, Money & Global Maps",
+  "stationTitleZh": "商业拆解、财富逻辑与全球地图",
+  "order": 61,
+  "titleEn": "Market Conquest Map Timelapse",
+  "titleZh": "商业版图扩张延时地图",
+  "taglineEn": "Follow a fictional parcel carrier from one Portland depot to six rail hubs and 74% of U.S. parcel volume.",
+  "taglineZh": "在模拟的美国包裹市场中，一家物流公司从波特兰起步，建成六座铁路枢纽，拿下 74% 的包裹量。",
+  "palette": [
+    "#070707",
+    "#FF8A00",
+    "#FFFFFF",
+    "#FFEA19",
+    "#C99865",
+    "#176575"
+  ],
+  "bgm": "docu_drone",
+  "bestForEn": [
+    "Market concentration stories",
+    "Regional rollout timelines",
+    "Distribution network growth"
+  ],
+  "bestForZh": [
+    "市场集中度拆解",
+    "区域扩张时间线",
+    "配送网络成长史"
+  ],
+  "demoTitleEn": "How 1 Depot Could Win 74% of U.S. Parcels",
+  "demoTitleZh": "从一个货站起步，如何拿下全美 74% 的包裹量？",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Procedural shaded relief",
+    "Three.js orthographic camera",
+    "3D intermodal freight yard",
+    "Time-based service territories",
+    "Projected freight paths"
+  ],
+  "fps": 30,
+  "benchmarkChannel": {
+    "name": "RealLifeLore",
+    "handle": "@RealLifeLore",
+    "url": "https://www.youtube.com/@RealLifeLore",
+    "subscribers": 7930000,
+    "subscribersDisplay": "7.93M",
+    "referenceVideo": "https://www.youtube.com/watch?v=1S3Ca9v6pyo",
+    "referenceTitle": "How 1 Boat Caused a $400 Million an Hour Traffic Jam"
+  },
+  "darkHorses": [
+    {
+      "name": "Map Pack",
+      "handle": "@MapPack",
+      "subscribers": 447000,
+      "subscriber_source": "yt-dlp channel_follower_count",
+      "recent_hit_title": "Why This Island Will Trigger World War 3",
+      "recent_hit_url": "https://www.youtube.com/watch?v=C_mZ6lM55dQ",
+      "views": 15158,
+      "why_code_can_replicate": "Territory fill + alliance expansion beats are keyframe fills on vector polygons—native to code timelines.",
+      "faceless": true,
+      "checked_at": "2026-12-12T13:20:00+08:00"
+    }
+  ]
+}

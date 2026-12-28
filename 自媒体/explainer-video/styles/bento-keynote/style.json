@@ -1,0 +1,42 @@
+{
+  "id": "bento-keynote",
+  "station": "01-product-launch",
+  "stationTitleEn": "Product & App Showcases",
+  "stationTitleZh": "产品揭幕与独立开发",
+  "order": 6,
+  "titleEn": "Keynote Bento Grid",
+  "titleZh": "发布会级 Bento 矩阵",
+  "taglineEn": "Daylight architectural Bento layout with macro camera dives into custom silicon and performance tiles.",
+  "taglineZh": "昼光银建筑感多宫格排版，支持向芯片核心与性能指标平滑推镜特写。",
+  "palette": [
+    "#FBF9F5",
+    "#E5E0D5",
+    "#18181B",
+    "#D4AF37",
+    "#2563EB"
+  ],
+  "bgm": "editorial_pulse",
+  "bestForEn": [
+    "Apple-style hardware & flagship v2.0 keynotes",
+    "AI model benchmark & capability summary walls",
+    "SaaS changelog & multi-feature launch reels"
+  ],
+  "bestForZh": [
+    "苹果风硬件与旗舰产品大版本发布会",
+    "AI 大模型跑分与核心能力全景卡墙",
+    "SaaS 多功能重磅更新与卖点汇总短片"
+  ],
+  "demoTitleEn": "Present Six Flagship Specs in One Keynote Grid",
+  "demoTitleZh": "昼光钛银 Bento 矩阵：六大核心卖点一镜到底",
+  "duration": 20,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Milled six-pocket tray",
+    "Ceramic compartment liners",
+    "Sculpted hardware lift",
+    "Three.js orbital camera"
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "id": "kinetic-data-poster",
+  "station": "03-ai-tech",
+  "stationTitleEn": "AI Workflows & Tech Reviews",
+  "stationTitleZh": "AI 工作流与科技横评",
+  "order": 29,
+  "titleEn": "Kinetic Data Poster",
+  "titleZh": "动能数据海报",
+  "taglineEn": "A red electric sedan races from a factory floor to a global delivery tally, one illustrated chart at a time.",
+  "taglineZh": "一辆红色电动轿车驶出工厂，带出季度排名、车型占比和全球交付节奏。",
+  "palette": [
+    "#211E36",
+    "#FFCF49",
+    "#F9F7EF",
+    "#EA2643",
+    "#829BCD",
+    "#100F19"
+  ],
+  "bgm": "cyber_grid",
+  "demoTitleEn": "The Rise of Tesla in 2023",
+  "demoTitleZh": "特斯拉的 2023 年交付成绩单",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js orthographic projection",
+    "Canvas vector illustration",
+    "Area-scaled symbols",
+    "Ranked bars and projections"
+  ],
+  "bestForEn": [
+    "EV and hardware launches",
+    "Quarterly company results",
+    "Product mix and growth comparisons"
+  ],
+  "bestForZh": [
+    "电动车与硬件新品",
+    "企业季度业绩解读",
+    "产品结构和增长对比"
+  ],
+  "benchmarkChannel": {
+    "name": "Visual Capitalist",
+    "handle": "@visualcap",
+    "url": "https://www.youtube.com/@visualcap",
+    "subscribers": 95200,
+    "subscribersDisplay": "95K",
+    "referenceVideo": "https://www.youtube.com/watch?v=pQiT2U5E9tI",
+    "referenceTitle": "The History of Tesla in 5 Minutes"
+  }
+}

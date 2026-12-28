@@ -1,0 +1,767 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Beyond the Cloud Tops · Science Time 3D Tech &amp; Cosmic Scale</title>
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from 'three';
+import { ExplainerStage } from '/core/runtime/stage.js';
+import { createRng, TAU, smoothstep as smooth, noise2D, lerp, clamp, withAlpha } from '/core/runtime/motion.js';
+
+const st = new ExplainerStage({
+  id:'science-scale-journeys', title:'Beyond the Cloud Tops', duration:24, fps:30, bg:'#000000',
+  chapters:[
+    {start:0,end:4.4,title:'Above the clouds'},
+    {start:4.4,end:8.8,title:'Into the light'},
+    {start:8.8,end:14,title:'Solar prominence'},
+    {start:14,end:19.4,title:'Beyond the galaxy'},
+    {start:19.4,end:24,title:'The observable universe'}
+  ],
+  events:[
+    {t:4.36,sfx:'whoosh',gain:0.48}, {t:6.7,sfx:'data_tick',gain:0.28},
+    {t:8.05,sfx:'riser',gain:0.5}, {t:8.8,sfx:'sub_drop',gain:0.66},
+    {t:10.04,sfx:'chime',gain:0.31}, {t:13.74,sfx:'whoosh',gain:0.68},
+    {t:19.4,sfx:'sub_drop',gain:0.6}
+  ]
+});
+const c=st.ctx, {sin,cos,sqrt,abs,exp,pow,PI}=Math;
+function surface(w,h) {
+  const canvas=document.createElement('canvas');
+  canvas.width=w; canvas.height=h;
+  return canvas.getContext('2d');
+}
+function glow(g,x,y,rx,ry,colors) {
+  g.save();
+  g.translate(x,y); g.scale(rx,ry);
+  const grad=g.createRadialGradient(0,0,0,0,0,1);
+  for(const [r,col] of colors) grad.addColorStop(r,col);
+  g.fillStyle=grad; g.fillRect(-1,-1,2,2); g.restore();
+}
+function light(g,x,y,w,h,col,a=1) {
+  glow(g,x,y,w,h,[[0,withAlpha(col,a)],[0.22,withAlpha(col,a*.55)],[.55,withAlpha(col,a*.13)],[1,withAlpha(col,0)]]);
+}
+function flare(g,x,y,r,color,k=1) {
+  g.save(); g.globalCompositeOperation='lighter'; g.globalAlpha*=k;
+  light(g,x,y,r*3,r*3,color,.44);
+  light(g,x,y,r*6,r*.12,color,.4);
+  light(g,x,y,r*.12,r*1.25,color,.23);
+  light(g,x,y,r,r,color);
+  light(g,x,y,r*.39,r*.36,'#ffffff');
+  g.restore();
+}
+function grain() {
+  const g=surface(256,256), img=g.createImageData(256,256), a=img.data, rng=createRng(432);
+  for(let i=0;i<a.length;i+=4) {
+    a[i]=a[i+1]=a[i+2]=rng()*255; a[i+3]=255;
+  }
+  g.putImageData(img,0,0); return c.createPattern(g.canvas,'repeat');
+}
+const film=grain();
+function turbulence(x,y,freq,seed,octaves=7,fall=.54) {
+  let n=0,amp=.55;
+  for(let j=0;j<octaves;j++) {
+    n+=noise2D(x*freq,y*freq,seed+j*157)*amp;
+    const q=x; x=.8*x+.6*y; y=.8*y-.6*q;
+    freq*=2.06; amp*=fall;
+  }
+  return n;
+}
+
+// A relief field viewed at grazing incidence. Shade the slopes before projecting
+// their heights, so ridges in the foreground occlude the cloud banks behind them.
+function cloudBank() {
+  const w=2048,h=1024, g=surface(w,h), img=g.createImageData(w,h), a=img.data;
+  const prev=new Float32Array(w),last=new Int32Array(w).fill(-1);
+  for(let y=1;y<h+200;y++){
+    const d=1+y/430;
+    let left=0;
+    for(let x=0;x<w;x++){
+      const u=(x-w/2)/d, v=2.4*y/d;
+      const n=turbulence(u,v,.019,73,7,.57);
+      const height=48*d*Math.max(.015,.39+n);
+      const top=Math.max(0,Math.floor(y-height*.45));
+      const slope=clamp(.37+.012*(height-prev[x])+.033*(left-height)+.58*n);
+      left=prev[x]=height;
+      // Roll off the sunlit crests before the backlit shot's contrast pass.
+      // At close range, a second scale of relief breaks up broad white tops.
+      const value=.32+.8*n+.49*slope;
+      let bright=value>.66 ? .66+.21*(1-exp((.66-value)/.21)) : Math.max(.04,value);
+      const near=smooth(466,970,y)*smooth(.6,.91,value);
+      if(near>0) {
+        const detail=turbulence(u+9*n,v,.074,332,5,.58);
+        bright+=near*(.26*detail-.09);
+      }
+      const haze=.87*exp(-y/332);
+      const r=lerp(23+216*bright,191,haze);
+      const green=lerp(40+185*bright,198,haze);
+      const b=lerp(56+148*bright,187,haze);
+      for(let row=Math.min(top,last[x]+1);row<=top && row<h;row++){
+        const i=(row*w+x)*4;
+        a[i]=r; a[i+1]=green; a[i+2]=b; a[i+3]=255*smooth(0,128,row);
+      }
+      last[x]=top;
+    }
+  }
+  g.putImageData(img,0,0);
+  return {map:g.canvas,pixels:a,width:w};
+}
+const clouds=cloudBank();
+function sky(p,reverse) {
+  const {W,H,isPortrait:P}=st;
+  const horizon=H*(P ? .395:reverse ? .47:.343)-H*(reverse ? .056:.048)*p;
+  const sunX=W*(reverse ? .324+.192*p:.86-.08*p);
+  const grad=c.createLinearGradient(0,0,0,horizon+50);
+  grad.addColorStop(0,reverse?'#657e93':'#a3c2c9');
+  grad.addColorStop(.59,reverse?'#d2d8d7':'#cedccf');
+  grad.addColorStop(1,reverse?'#fff4cc':'#e0d8bf');
+  c.fillStyle=grad; c.fillRect(0,0,W,H);
+  const drift=(reverse?1-p:p);
+  const cloudW=P?W*2.32:W*1.36;
+  // Fine crosswind streaks at altitude, slower than the lower cloud deck.
+  c.save(); c.globalCompositeOperation='screen'; c.globalAlpha=reverse ? .52:.22;
+  c.drawImage(clouds.map,-W*(.1+.16*drift),H*.038,W*1.35,horizon*.88);
+  if(reverse) {
+    c.globalAlpha=.25;
+    for(let i=0;i<3;i++) {
+      c.drawImage(clouds.map,-W*(.05+.08*drift+.23*i),horizon*(.19+.166*i),W*1.8,horizon*.172);
+    }
+  }
+  c.restore();
+  c.save();
+  if(reverse) c.filter='contrast(156%) saturate(70%)';
+  // The change in shear moves the foreground faster than the horizon.
+  const deckHeight=H-horizon+H*.095;
+  c.translate(-(cloudW-W)*(.34+.30*drift),horizon-H*.085);
+  c.transform(1,0,(cloudW-W)*(.24-.48*drift)/deckHeight,1,0,0);
+  c.drawImage(clouds.map,0,0,cloudW,deckHeight);
+  c.restore();
+  light(c,W*.5,horizon,W*1.12,H*.172,reverse?'#fff1c6':'#d7d5bd',reverse ? .81 : .48);
+  light(c,sunX,horizon*.56,W*.61,H*.34,'#fff8e3',reverse ? .91:.17);
+  if(reverse) {
+    c.save(); c.globalCompositeOperation='multiply';
+    const gold=c.createLinearGradient(0,horizon,0,H*(P?1:.883));
+    gold.addColorStop(0,'#fffdf1'); gold.addColorStop(.58,'#ffe5b9'); gold.addColorStop(1,'#2d1d14');
+    c.fillStyle=gold; c.fillRect(0,0,W,H);
+    c.globalCompositeOperation='screen';
+    light(c,sunX,horizon*1.14,W*.78,H*.361,'#ffe8b3',.78);
+    c.restore();
+    flare(c,sunX,horizon*.55,52,'#fff4d8',.4);
+  } else {
+    light(c,W*.34,horizon*1.74,W*.56,H*.43,'#fff1da',.29);
+    const shade=c.createLinearGradient(0,H*.57,0,H);
+    shade.addColorStop(0,'#11182600'); shade.addColorStop(1,'#11182661');
+    c.fillStyle=shade; c.fillRect(0,0,W,H);
+  }
+}
+
+// Three.js object space: +X points forward, +Y up. Parametric skins leave
+// the longitudinal station and radial angle available for panel shading.
+const aircraft=new THREE.Group(), propellers=[];
+function skin(name,nu,nv,point,parent=aircraft) {
+  const geom=new THREE.BufferGeometry(), xyz=[], faces=[];
+  for(let i=0;i<=nu;i++) for(let j=0;j<=nv;j++){
+    xyz.push(...point(i/nu,j/nv*TAU));
+    if(i && j) {
+      const k=i*(nv+1)+j;
+      faces.push(k-nv-2,k-nv-1,k, k,k-1,k-nv-2);
+    }
+  }
+  geom.setAttribute('position',new THREE.Float32BufferAttribute(xyz,3));
+  geom.setIndex(faces); geom.computeVertexNormals();
+  const n=geom.attributes.normal, a=new THREE.Vector3(), b=new THREE.Vector3();
+  for(let i=0;i<=nu;i++) {
+    const k=i*(nv+1);
+    a.fromBufferAttribute(n,k).add(b.fromBufferAttribute(n,k+nv)).normalize();
+    n.setXYZ(k,a.x,a.y,a.z); n.setXYZ(k+nv,a.x,a.y,a.z);
+  }
+  const part=new THREE.Mesh(geom);
+  part.name=name; parent.add(part);
+  return part;
+}
+function turn(name,profile,cy=0,cz=0) {
+  const path=new THREE.CatmullRomCurve3(profile.map(([x,r,dy=0])=>new THREE.Vector3(x,r,dy)));
+  return skin(name,profile.length*4,48,(u,v)=>{
+    const q=path.getPoint(u);
+    return [q.x,cy+q.z+q.y*cos(v),cz+q.y*sin(v)];
+  });
+}
+turn('hull',[[-5.2,.005,.21],[-4.96,.102,.19],[-4.1,.168,.14],[-2.9,.242,.098],
+  [-1.3,.331,.04],[.2,.372],[2.9,.377],[3.85,.366],[4.37,.326,-.004],
+  [4.79,.236,-.008],[4.98,.124,-.016],[5.04,.003,-.016]]);
+// Flush flight deck and a low dorsal observation blister.
+turn('canopy',[[3.53,.026],[3.9,.268],[4.21,.294,-.024],[4.55,.253,-.061],
+  [4.84,.159,-.1],[5.019,.021,-.143]],.112);
+turn('blister',[[1.56,.01],[1.8,.176],[2.28,.212],[2.58,.18],[2.62,.013]],.305);
+for(const x of [-1.94,-.92,2.98]){
+  turn('vent',[[x-.18,.002],[x,.06],[x+.124,.025],[x+.145,.001]],.365);
+}
+for(const side of [-1,1]){
+  for(const tail of [false,true]) {
+    skin(tail?'stabilizer':'wing',36,32,(u,v)=>{
+      const f=tail?u*2.02:u*6.54;
+      const chord=(tail?1.34-.72*u:2.36-1.15*u)*sqrt(1-pow(u,42));
+      const x=(tail?-3.97-.41*u:.68-.71*u)+cos(v)*.5*chord;
+      const camber=.055*sin(v)*(1+.32*cos(v))+.014*sin(v)**2;
+      return [x,(tail ? .24:-.034)+f*.009+chord*camber,side*f];
+    });
+  }
+  for(const span of [1.41,2.92]) {
+    const z=side*span,x=2.54-(span-1.41)*.17,y=-.162+span*.013;
+    turn('engine',[[x-2.48,.005,.19],[x-1.86,.16,.105],[x-1.1,.288,.017],
+      [x-.48,.31],[x-.11,.298],[x,.244],[x+.01,.012]],y,z);
+    turn('hub',[[x+.005,.003],[x+.05,.112],[x+.169,.088],[x+.235,.008]],y,z);
+    const rotor=new THREE.Group();
+    rotor.position.set(x+.126,y,z); aircraft.add(rotor); propellers.push(rotor);
+    for(let j=0;j<4;j++) {
+      const blade=skin('blade',10,6,(u,v)=>[.013*cos(v),u*.79,.036*(1-u**5)*sin(v)+.017*cos(v)],rotor);
+      blade.rotation.x=j*PI/2;
+    }
+  }
+}
+skin('fin',42,20,(u,v)=>{
+  const chord=(.92+2.42*(1-u)**3)*sqrt(1-u**8);
+  return [-3.07-1.35*(1-(1-u)**3.2)+.5*chord*cos(v),.202+1.55*u,.058*chord*sin(v)];
+});
+const camera=new THREE.PerspectiveCamera(30,1,.1,80);
+const projection=new THREE.Matrix4();
+const normalMatrix=new THREE.Matrix3();
+const modelClip=new THREE.Matrix4();
+const vec=new THREE.Vector3();
+const frame=surface(1,1);
+let depth,rgba;
+const nearest=x=>abs(x-Math.round(x));
+
+
+// Software rasterization keeps the same scene usable on capture hosts without
+// WebGL. The depth test also hides the far-side ribs during the brief scan.
+function renderAircraft(t,p,reverse) {
+  const {W,H,isPortrait:P}=st;
+  if(frame.canvas.width!==W || frame.canvas.height!==H) {
+    frame.canvas.width=W; frame.canvas.height=H;
+    depth=new Float32Array(W*H); rgba=frame.createImageData(W,H);
+  }
+  depth.fill(Infinity); rgba.data.fill(0);
+  const arc=.52*p+.48*smooth(0,1,p);
+  const az=P?(reverse ? .18+.34*arc:.64-.36*arc):reverse ? .08+.2*arc:.47-.162*arc;
+  const el=P?(reverse ? .48:.59)+.08*arc:reverse ? .047+.055*arc:.124-.046*arc;
+  const span=P ? 12.6-.63*arc : reverse ? 11.93-.14*arc : 13.3-1.17*arc;
+  const dist=P ? 24:reverse?15-2*arc:15+3.5*arc;
+  camera.position.set(sin(az)*cos(el),sin(el),(reverse?-1:1)*cos(az)*cos(el)).multiplyScalar(dist);
+  camera.aspect=W/H; camera.fov=360/PI*Math.atan(span/(2*camera.aspect*dist));
+  camera.lookAt(0,0,0);
+  camera.rotateZ(P?(reverse ? .63:-.62):reverse ? -.013:-.018+.04*arc);
+  camera.updateProjectionMatrix(); camera.updateMatrixWorld();
+  aircraft.rotation.x=(reverse?-1:1)*(P ? -.06:reverse ? .072+.016*sin(p*PI):.081+.019*sin(p*PI));
+  propellers.forEach((r,i)=>r.rotation.x=t*35+i*1.41);
+  aircraft.updateMatrixWorld(true);
+  projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+  const cx=W*(P ? .5:reverse ? .518-.01*arc:.431+.042*arc);
+  const cy=H*(P ? .49:reverse ? .52+.009*arc:.469+.019*arc);
+  const scan=reverse?lerp(6,-6,clamp((t-6.55)/1.6)):100;
+  const focal=W*dist/span;
+  const skyUp=new THREE.Vector3(0,1,0).transformDirection(camera.matrixWorldInverse);
+  const a=rgba.data;
+  aircraft.traverse(part=>{
+    if(!part.isMesh) return;
+    modelClip.multiplyMatrices(projection,part.matrixWorld);
+    normalMatrix.getNormalMatrix(new THREE.Matrix4().multiplyMatrices(camera.matrixWorldInverse,part.matrixWorld));
+    const {position,normal}=part.geometry.attributes;
+    const verts=new Float32Array(position.count*9);
+    for(let k=0;k<position.count;k++) {
+      const j=k*9;
+      vec.fromBufferAttribute(position,k).applyMatrix4(modelClip);
+      verts[j]=cx+vec.x*W/2; verts[j+1]=cy-vec.y*H/2; verts[j+2]=vec.z;
+      vec.fromBufferAttribute(normal,k).applyMatrix3(normalMatrix);
+      verts[j+3]=vec.x; verts[j+4]=vec.y; verts[j+5]=vec.z;
+      verts[j+6]=position.getX(k); verts[j+7]=position.getY(k); verts[j+8]=position.getZ(k);
+    }
+    const idx=part.geometry.index.array, kind=part.name, v=verts;
+    for(let f=0;f<idx.length;f+=3) {
+      const i=idx[f]*9,j=idx[f+1]*9,k=idx[f+2]*9;
+      const x0=v[i],x1=v[j],x2=v[k], y0=v[i+1],y1=v[j+1],y2=v[k+1];
+      const det=(y1-y2)*(x0-x2)+(x2-x1)*(y0-y2);
+      if(abs(det)<.001) continue;
+      const l=Math.max(0,Math.ceil(Math.min(x0,x1,x2))), r=Math.min(W-1,Math.max(x0,x1,x2));
+      const top=Math.max(0,Math.ceil(Math.min(y0,y1,y2))), bottom=Math.min(H-1,Math.max(y0,y1,y2));
+      for(let py=top;py<=bottom;py++) for(let px=l;px<=r;px++) {
+        const A=((y1-y2)*(px-x2)+(x2-x1)*(py-y2))/det;
+        const B=((y2-y0)*(px-x2)+(x0-x2)*(py-y2))/det;
+        const C=1-A-B;
+        if(A<0 || B<0 || C<0) continue;
+        const n=py*W+px, z0=A*v[i+2]+B*v[j+2]+C*v[k+2];
+        if(z0>=depth[n]) continue;
+        depth[n]=z0;
+        const x=A*v[i+6]+B*v[j+6]+C*v[k+6], y=A*v[i+7]+B*v[j+7]+C*v[k+7],
+          z=abs(A*v[i+8]+B*v[j+8]+C*v[k+8]);
+        let nx=A*v[i+3]+B*v[j+3]+C*v[k+3], ny=A*v[i+4]+B*v[j+4]+C*v[k+4],
+          nz=A*v[i+5]+B*v[j+5]+C*v[k+5];
+        const inv=1/(sqrt(nx*nx+ny*ny+nz*nz)||1);
+        nx*=inv; ny*=inv; nz*=inv;
+        // Sample a studio sky in reflection space. A broad blue zenith gives way
+        // to a thin white horizon and warm, broken cloud reflections below it.
+        const vx=(cx-px)/focal, vy=(py-cy)/focal, vz=1/sqrt(1+vx*vx+vy*vy);
+        const dot=(nx*vx+ny*vy+nz)*vz;
+        const X=2*nx*dot-vx*vz, Z=2*nz*dot-vz;
+        const Y=X*skyUp.x+(2*ny*dot-vy*vz)*skyUp.y+Z*skyUp.z;
+        const sky=smooth(-.22,.28,Y);
+        const sunX=reverse ? -.32+.46*p:.45-.19*p;
+        const sunY=reverse ? .092:.23;
+        const streak=exp(-((X-sunX)**2*7+(Y-sunY)**2*34));
+        const ridge=exp(-abs(Y+.035)*8);
+        const ripple=sin(Y*17+X*4)+.42*sin(Y*51-X*3)+.23*sin(Y*77+X*6);
+        const fine=1.38*sin(71*x+9*z)+1.13*sin(61*z+6*y)+1.9*sin(41*x-7*y);
+        let s=54+65*(1-abs(Y))+94*ridge+fine+37*(1-abs(dot))**4;
+        if(Y<0) {
+          const col=Math.floor(992+620*X+134*Z+21*x+142*(p-.5));
+          const row=Math.floor(152-724*Y+67*Z+6*z);
+          const bounce=clouds.pixels[4*(col+row*clouds.width)+1]-130;
+          s+=69*exp(-abs(Y+.26)*4)+14*ripple+(.18+.21*abs(Y))*bounce;
+          s+=42*smooth(.76,1,-Y);
+        } else s+=19*sin(Y*3.7)+24*ridge;
+        s+=streak*(reverse?39+63*smooth(.2,1,-Z):62);
+        let panel=false, dark=false, glass=false, white=false;
+        if(kind==='hull'){
+          panel=nearest(x*1.73)<.007 || abs(y+.156)<.003;
+          // A dark observation port, compass roundel and twin survey stripes.
+          const port=(x+1.51)**2+(y-.063)**2;
+          if(port<.011) { glass=port<.0058; dark=!glass; }
+          const dx=x+2.13,dy=y-.074,d=dx*dx+dy*dy;
+          dark ||= d<.028 || (abs(dx)<.325 && abs(dy)<.061);
+          if(abs(dx)<.27 && abs(dy)<.035) white=true;
+          if(d<.028){
+            const a=Math.atan2(dy,dx);
+            white=d<(.085+.084*pow(.5+.5*cos(a*5-PI/2),3))**2;
+          }
+          const mark=(x+2.86)*(reverse?-1:1);
+          if(abs(mark)<.19 && abs(y-.091)<.112) {
+            const local=mark-(mark<0?-.098:.098);
+            dark=abs(local-.44*(y-.091))<.034 || (abs(local)<.086 && y>.149);
+          }
+          s*=1-.41*exp(-((x-.58)**2*1.55+(y+.035)**2*41));
+          if(reverse) s*=.69+.27*ridge;
+          else s+=112*exp(-((y+.077)**2*65+(x-3.26)**2*.32));
+          s+=54*exp(-((y-.32)**2*480+(x-1.5)**2*.36));
+        } else if(kind==='fin'){
+          const u=(x+4.257)*(reverse?-1:1), v=y-.57;
+          const d=Math.max(-v,.854*abs(u)+.5*v-.412);
+          panel=abs(x+4.49+.19*y)<.005;
+          s=reverse?123+36*Y:189+39*Y;
+          s+=.7*fine+28*sin(x*5+y*3);
+          dark=(d<.04 && d>-.036) || (v>.09 && v<.49 &&
+            (abs(abs(u)-.124)<.031 || abs(u+.63*(v-.29))<.03));
+        } else if(kind==='canopy'){
+          glass=nearest((x-3.75)*4.8)>.044 && y>.094 && abs(y-.233)>.008 && z>.007;
+        } else if(kind==='blister'){
+          panel=abs(x-2.48)<.019;
+          s+=175*exp(-((x-2.26)**2*23+(y-.426)**2*280));
+        } else if(kind==='wing'||kind==='stabilizer'){
+          const chord=x+.11*z;
+          panel=nearest(z*1.89)<.009 || nearest(chord*2.12)<.008;
+          const flap=abs(chord+.11-z*.037);
+          if(flap<.012 || (flap<.066 && nearest(z*11)<.087)) s*=.57;
+          s+=10+7*Y-23*smooth(1,6.2,z);
+          if(reverse) s+=144*exp(-((chord-1.18+p*.52)**2*4));
+          else s+=26*exp(-((chord-.7)**2*5));
+          s+=(.5+.5*cos(z*11.9))*7-46*exp(-((chord-.083)**2*25));
+          if(abs(chord-.15)<.007 || abs(chord-1.12)<.007) s*=.68;
+          if(z<.79) s*=.66;
+          if(z>6.38) s*=.84;
+        } else if(kind==='engine'){
+          const edge=x+(z>2.2 ? .257:0);
+          dark=edge>2.538; panel=abs(edge-2.41)<.011 || nearest(edge*2.04)<.009;
+          s*=1-.4*smooth(-.18,.025,y)*(1-smooth(1.64,2.3,edge));
+          if(reverse) s*=.76;
+          else s+=159*exp(-((y+.126)**2*71+(edge-1.98)**2*2));
+        } else if(kind==='blade'||kind==='vent') dark=true;
+        if(panel) s*=.81;
+        if(s>202) s=202+73*(1-exp((202-s)/73));
+        let R=s+10-24*sky,G=s+3,Bc=s-15+31*sky;
+        if(kind==='wing' && reverse) {R+=18; G+=9; Bc-=9;}
+        if(white) {R=248; G=245; Bc=235;}
+        else if(dark || glass){
+          const q=glass?streak*112+ridge*66+abs(Y)*22:s*.059;
+          R=5+q; G=7+q*1.06; Bc=11+q*1.14;
+        }
+        // Only the edge of the passing spectral section catches the backlight.
+        const dx=x-scan;
+        if(reverse && abs(dx)<.56 && kind!=='blade') {
+          const grid=nearest(x*5)<.024 || nearest(y*7)<.038;
+          const line=exp(-abs(dx)*34)+(.5+.5*cos(dx*5.61))*(grid ? .4 : .09);
+          R+=59*line; G+=117*line; Bc+=132*line;
+        }
+        const index=n*4;
+        a[index]=R; a[index+1]=G; a[index+2]=Bc; a[index+3]=kind==='blade'?135:255;
+      }
+    }
+  });
+  frame.putImageData(rgba,0,0);
+  c.save(); c.filter='blur(0.58px)'; c.drawImage(frame.canvas,0,0); c.restore();
+  function project(point) {
+    point.applyMatrix4(projection);
+    return [cx+point.x*W/2,cy-point.y*H/2];
+  }
+  // Translucent shutter arcs rotate about the actual projected engine axes.
+  for(const rotor of propellers) {
+    if((reverse?-1:1)*rotor.position.z<0) continue;
+    const [x,y]=project(rotor.getWorldPosition(vec));
+    const [u,v]=project(rotor.localToWorld(vec.set(0,.79,0)));
+    const [m,n]=project(rotor.localToWorld(vec.set(0,0,.79)));
+    c.save(); c.transform(u-x,v-y,m-x,n-y,x,y);
+    c.fillStyle='#141a212b'; c.beginPath(); c.arc(0,0,1,0,TAU); c.fill();
+    for(let j=0;j<4;j++){
+      c.rotate(PI/2); c.lineWidth=.72; c.strokeStyle='#0d152329';
+      c.beginPath(); c.arc(0,0,.65,-.24,.56); c.stroke();
+    }
+    c.restore();
+  }
+  if(reverse) {
+    const [x,y]=project(vec.set(1.22,.31,-.61).applyMatrix4(aircraft.matrixWorld));
+    flare(c,x,y,57+47*p,'#fff5d9',.46+.3*p);
+  } else {
+    const [x,y]=project(vec.set(2.21,.42,.14).applyMatrix4(aircraft.matrixWorld));
+    flare(c,x,y,29,'#fff6e7',.14+.23*sin(PI*p));
+  }
+}
+
+
+// Foreshortening increases sharply along the visible edge of the sphere.
+const solarRadius=2540;
+function photosphere() {
+  const w=2500,h=1080, g=surface(w,h), img=g.createImageData(w,h), a=img.data;
+  for(let x=0;x<w;x++) {
+    const X=x-w/2;
+    const edge=solarRadius-sqrt(solarRadius**2-X*X)+82+6*turbulence(X,0,.064,15,4);
+    for(let y=Math.floor(edge)-38;y<h;y++) {
+      const i=(y*w+x)*4, dy=y-edge, Y=sqrt(Math.max(0,dy)*2910);
+      const swirl=turbulence(X,Y,.007,141,5);
+      const lanes=turbulence(X+swirl*69,Y*1.35-38*swirl,.021,203,6,.63);
+      const cells=turbulence(X+lanes*21,Y*1.4+swirl*50,.066,42,4,.65);
+      const n=clamp(.312+.62*lanes+.4*cells+.27*swirl);
+      const hot=n**4*(1+1.47*exp(-abs(dy)*.016));
+      a[i]=135+115*n+179*hot;
+      a[i+1]=3+189*hot;
+      a[i+2]=6+66*hot;
+      a[i+3]=dy<0?255*exp(dy/7)*n:255;
+    }
+  }
+  g.putImageData(img,0,0);
+  return g.canvas;
+}
+function globe() {
+  const g=surface(120,120), img=g.createImageData(120,120), a=img.data;
+  for(let y=0;y<120;y++) for(let x=0;x<120;x++){
+    const u=(x-60)/59, v=(y-60)/59, d=1-u*u-v*v;
+    if(d<0) continue;
+    const i=(y*120+x)*4, w=sqrt(d);
+    const shade=clamp(.57*w-.69*u-.48*v+.12);
+    const land=turbulence(u,v,2.7,490,6)>.04;
+    const ice=clamp(1.84*turbulence(u+v*.27,v,6,29,5)+.19);
+    const rim=pow(1-w,2);
+    a[i]=(land?173:95)*shade+ice*210*shade+118*rim+61;
+    a[i+1]=(land?137:82)*shade+ice*165*shade+84*rim+12;
+    a[i+2]=(land?122:157)*shade+ice*147*shade+148*rim+22;
+    a[i+3]=255;
+  }
+  g.putImageData(img,0,0); return g.canvas;
+}
+const earth=globe();
+let sunSurface;
+function prominence(t,p) {
+  const rng=createRng(3243);
+  c.save(); c.globalCompositeOperation='lighter';
+  const rise=.60+.47*smooth(0,.67,p);
+  light(c,0,-66,472,403,'#ed1902',.72);
+  light(c,-58,-116,225,228,'#ff5a02',.72);
+  // Vary loop inclination, height, phase and the spacing of both footpoints.
+  for(let bundle=0;bundle<24;bundle++) {
+    const small=bundle>=6;
+    const center=small?(rng()-.5)*1720:(rng()-.5)*46;
+    const radius=small?40+99*rng():[153,129,114,94,74,48][bundle];
+    const height=small?20+51*rng():rise*(237-19*bundle+12*sin(t*.8+bundle));
+    const tilt=small?26:9-14*bundle;
+    const n=small?20:77;
+    for(let j=0;j<n;j++) {
+      const rad=radius*(.76+.29*rng());
+      const high=height*(.81+rng()*.28)+7*sin(t*1.51+j*.14);
+      const phase=rng()*TAU, drift=rng()*12;
+      c.beginPath();
+      for(let k=0;k<=62;k++) {
+        const a=PI*k/62, s=sin(a);
+        const x=center+rad*cos(a)+s*tilt+8*sin(3*a+phase)+4*noise2D(k*.52,phase+t*.5);
+        const y=-high*s+11+center*center/(2*solarRadius)+drift+5*sin(6*a+phase)+3*noise2D(k,phase+t);
+        c.lineTo(x,y);
+      }
+      c.lineWidth=.73+3.6*rng()**3;
+      c.strokeStyle=withAlpha(j%5?'#ff9814':'#fffba2',(.079+.32*rng()**3)*(small ? .37 : bundle===0 ? .34 : .93));
+      c.stroke();
+      // Bright knots stream along the loops independently of their expansion.
+      if(!small && j%3===0) {
+        const a=PI*((phase/TAU+t*(.18+.028*bundle))%1);
+        const x=center+rad*cos(a)+sin(a)*tilt, y=-high*sin(a)+11+drift;
+        light(c,x,y,19,17,'#ffb740',.38*sin(a));
+      }
+    }
+  }
+  c.restore();
+}
+function solar(t,p) {
+  const {W,H,isPortrait:P,safe}=st;
+  sunSurface??=photosphere();
+  const zoom=lerp(P?1.39:1.27,P?1.04:.956,1-(1-p)**2);
+  const x=W*(P ? .41+.085*p:.536+.031*p), y=H*(P ? .614:.574)+26*p;
+  c.fillStyle='#000'; c.fillRect(0,0,W,H);
+  c.save(); c.translate(x,y); c.scale(zoom,zoom);
+  light(c,0,54,1810,582,'#b10707',.96);
+  light(c,0,45,1770,225,'#ff1004',.97);
+  c.save(); c.translate(48,0);
+  prominence(t,p);
+  c.restore();
+  c.drawImage(sunSurface,-sunSurface.width/2,-82);
+  c.globalCompositeOperation='lighter';
+  light(c,-48,3,172,39,'#ffb433',.97);
+  light(c,162,4,211,39,'#ff9d18',.91);
+  light(c,227,15,323,36,'#ffa710',.72);
+  light(c,-606,87,377,80,'#ff340d',.38);
+  const apex=-(.60+.47*smooth(0,.67,p))*174;
+  light(c,-60,apex*.41,94,113,'#fffffe',.92+.06*sin(t*4));
+  light(c,17,apex,119,69,'#ffffff',.91+.08*sin(t*6));
+  light(c,-37,apex*.76,103,140,'#fff98a',.54);
+  light(c,42,apex,293,180,'#ff5a08',.32);
+  c.restore();
+  const r=solarRadius/109*zoom;
+  const ex=P?safe.left+.31*safe.w:W*.745,ey=P?H*.265:H*.361;
+  const fade=smooth(9.61,10.13,t)*(1-smooth(13.48,13.9,t));
+  c.save(); c.globalAlpha=fade;
+  light(c,ex,ey,r*2.6,r*2.6,'#f65a4f',.47);
+  c.drawImage(earth,ex-r,ey-r,2*r,2*r); c.restore();
+  const tx=ex+r+11;
+  st.drawText('Earth to Scale',tx,ey-(P?8:21),{family:'"Helvetica Neue", Arial, sans-serif',weight:300,
+    color:'#ffecee',size:P?38:25,baseline:'middle',letterSpacing:P?3.1:6.9,
+    alpha:fade,maxWidth:safe.right-tx-9,role:'scale'});
+}
+
+
+// Static emissivity maps are cached in object space. The two different shell
+// depths, the tilted star disk and foreground point sources move independently.
+function shellMap(mode) {
+  const size=1536, half=size/2, g=surface(size,size);
+  const img=g.createImageData(size,size), a=img.data, rng=createRng(mode);
+  for(let y=0;y<size;y++) for(let x=0;x<size;x++) {
+    const u=x/half-1,v=y/half-1,r=sqrt(u*u+v*v);
+    if(r>1) continue;
+    const i=(y*size+x)*4;
+    const haze=turbulence(u,v,3,692,7,.63);
+    const knots=turbulence(u+haze*.09,v-haze*.13,17,61,6,.68);
+    const density=clamp(.395+.61*haze+.68*knots+.28*(rng()-.5));
+    const edge=exp((r-1)*(mode==='horizon'?5.1:13))*(.71+.54*density);
+    const skin=exp((r-1)*220);
+    const filaments=density**3, blue=clamp(.48+u*.83-.23*v+.39*haze);
+    if(mode==='horizon'){
+      a[i]=2+edge*25+skin*7+filaments*7;
+      a[i+1]=3+edge*66+skin*14+filaments*8;
+      a[i+2]=4+edge*86+skin*18+filaments*11;
+    } else if(mode==='outer') {
+      a[i]=42+17*haze+42*filaments+152*edge+107*skin+12*(1-blue);
+      a[i+1]=33+13*haze+36*filaments+87*edge+72*skin+18*blue;
+      a[i+2]=67+24*haze+62*filaments+33*edge+58*skin+33*blue;
+    } else {
+      a[i]=7+46*filaments+20*(1-blue)+64*edge+65*skin;
+      a[i+1]=20+51*filaments+22*blue+43*edge+50*skin;
+      a[i+2]=21+60*filaments+18*blue+57*edge+64*skin;
+    }
+    a[i+3]=255*clamp((1-r)*half);
+  }
+  g.putImageData(img,0,0);
+  g.globalCompositeOperation='lighter';
+  const last=mode==='horizon';
+  for(let i=0;i<(last?91000:47000);i++){
+    const x=rng()*size,y=rng()*size;
+    const d=Math.hypot(x-half,y-half)/half;
+    if(d>.999) continue;
+    const k=rng()**8;
+    if(last) {
+      // Irregular, interconnected galaxy clusters thin out toward the limb.
+      const f=noise2D(x*.008,y*.008,271)+.43*noise2D(x*.036,y*.036,68);
+      const thread=exp(-abs(f)*5);
+      if(rng()>(.15+1.3*thread)*(1-smooth(.44,1,d))) continue;
+      g.fillStyle=withAlpha(i%4?'#fbe2d5':'#d1e6ff',(.19+.62*k)*rng());
+      g.fillRect(x,y,1.01+3.3*k,1.16+2.4*k);
+      if(k>.95) light(g,x,y,10+12*thread,9,'#e4c6b9',.18);
+    } else {
+      g.fillStyle=withAlpha(i%3?'#c6dbff':'#ffd7bd',(.085+.53*k)*rng());
+      g.fillRect(x,y,.84+2*k,1.22+1.5*k);
+      if(k>.98) light(g,x,y,14,10,'#a5d3ff',.22);
+    }
+  }
+  return g.canvas;
+}
+const shells=new Map();
+function shell(mode,r,h,angle) {
+  if(!shells.has(mode)) shells.set(mode,shellMap(mode));
+  c.save(); c.rotate(angle);
+  c.drawImage(shells.get(mode),-r,-h,2*r,2*h); c.restore();
+}
+function galaxySeed() {
+  const rng=createRng('Perseus'), groups=[];
+  for(let j=0;j<12;j++) {
+    const count=3600-j*237;
+    const xyz=new Float32Array(count*3);
+    for(let k=0;k<xyz.length;k+=3) {
+      const d=pow(rng(),.86);
+      const angle=2.86*Math.log(d+.06)+PI*(k%4)*.5+.57*(rng()+rng()-1);
+      const fuzz=(rng()+rng()+rng()-1.5)*.16;
+      xyz[k]=(d+fuzz)*cos(angle); xyz[k+1]=(d+fuzz)*sin(angle);
+      xyz[k+2]=(.17-.1*d)*(rng()+rng()-1);
+    }
+    groups.push(xyz);
+  }
+  return groups;
+}
+const arms=galaxySeed();
+function disk(r,p) {
+  const pitch=.27+.32*p, theta=.16+.66*p, ct=cos(theta),sn=sin(theta);
+  c.save(); c.rotate(.065-.1*p);
+  light(c,0,0,r*1.6,r*.72,'#358bd4',.29);
+  light(c,r*.46,.12*r,r,.57*r,'#13bde1',.52);
+  light(c,-r*.66,0,.85*r,r*.49,'#ffe179',.56);
+  for(let j=0;j<arms.length;j++) {
+    const a=arms[j],size=(.63+j*.15)*clamp(r/395,.56,1.35);
+    c.fillStyle=withAlpha(['#a7ccff','#ffe0be','#cdbfff'][j%3],.19+.023*j);
+    for(let i=0;i<a.length;i+=3) {
+      const x=a[i]*ct-a[i+1]*sn, depth=a[i]*sn+a[i+1]*ct;
+      const scale=r/(1-.18*depth);
+      c.fillRect(x*scale,(depth*pitch+a[i+2])*scale,size,size);
+    }
+  }
+  // A darker, foreshortened central disk separates the core from its halo.
+  c.globalCompositeOperation='source-over';
+  c.beginPath(); c.ellipse(0,0,r*.66,r*(.106+.054*p),0,0,TAU);
+  c.fillStyle='#145983a0'; c.fill();
+  c.globalCompositeOperation='lighter';
+  c.strokeStyle='#b5efff8d'; c.lineWidth=2; c.stroke();
+  light(c,0,0,r*.79,r*.28,'#ffcbcf',.43);
+  light(c,0,0,r*.76,r*.41,'#bdadff',.38);
+  light(c,0,0,r*.092,r*.68,'#ffedff',.12);
+  c.restore();
+}
+function sources(t,r,k) {
+  const rng=createRng(531);
+  for(let j=0;j<1350;j++){
+    const phi=rng()*TAU, d=sqrt(rng()), depth=rng();
+    const radius=d*r*(1+.23*depth);
+    const x=cos(phi)*radius,y=sin(phi)*radius*.64;
+    const s=rng()**5;
+    c.fillStyle=withAlpha(j%2?'#b7e4ff':'#f9e6d4',.17+.54*s);
+    c.fillRect(x,y,.8+s*3,.8+s*2.4);
+    if(j%89===0) flare(c,x,y,(12+s*21)*k,j%3?'#42bbff':'#ffa7df',.61+.22*sin(j+t));
+  }
+}
+function cosmic(t,p) {
+  const {W,H,isPortrait:P}=st;
+  c.fillStyle=P?'#08060e':'#19101e'; c.fillRect(0,0,W,H);
+  // Fast initial clearance of the outer rim, then coast. Nearer layers
+  // recede faster, keeping the stellar plane distinct from its two shells.
+  const scale=.815+.102*(1-p)+.295*exp(-5.6*p)+.54*exp(-23*p);
+  const r=(P?W*.59:W*.482)*scale;
+  c.save(); c.translate(W*(.5+.01*exp(-13*p)),H*(.499+.009*exp(-6*p)));
+  light(c,0,0,r*1.48,r,'#743227',.75);
+  shell('outer',r,r*(P?1.05:.739),-.024+.064*p);
+  c.globalCompositeOperation='lighter';
+  const size=r*(.619-.134*p);
+  c.save(); c.translate(-.004*r,.057*r);
+  shell('inner',size,size*(P ? .83:.47+.123*p),.083-.13*p);
+  c.restore();
+  light(c,r*.43,r*.19,r*.58,r*.161,'#0087b8',.66);
+  light(c,-r*.58,-r*.16,r*.46,r*.125,'#704bd9',.48);
+  light(c,.017*r,-r*.13,.68*r,.27*r,'#007fc6',.43);
+  light(c,.815*r,-.1*r,r*.42,r*.11,'#0080e6',.59);
+  light(c,-.025*r,r*.02,.24*r,.53*r,'#06d6e2',.19);
+  light(c,.07*r,.038*r,.67*r,.49*r,'#00ccb4',.27);
+  light(c,.29*r,.12*r,.48*r,.14*r,'#15b8a5',.30);
+  light(c,.81*r,.312*r,.36*r,.149*r,'#039cee',.64);
+  light(c,.28*r,.32*r,.57*r,.36*r,'#1662a4',.4);
+  disk(size*(.727-.229*p),p);
+  light(c,0,0,.31*r,.136*r,'#ffacd6',.17);
+  sources(t,r*(.94+.16*(1-p)),scale);
+  flare(c,-.204*r,-.239*r,47*scale,'#41cfff',.99);
+  flare(c,-.67*r,-.178*r,38*scale,'#8253fb',.94);
+  flare(c,.871*r,-.129*r,39*scale,'#47b9fe',.92);
+  flare(c,.285*r,-.222*r,24*scale,'#3befff',.84);
+  flare(c,.54*r,.237*r,38*scale,'#78baff',.96);
+  flare(c,.908*r,.332*r,43*scale,'#139efd',.85);
+  flare(c,-.449*r,.276*r,28*scale,'#62d1f3',.81);
+  flare(c,0,0,56*scale,'#ff99cd',.48);
+  c.restore();
+}
+function horizon(t,p) {
+  const {W,H,safe,isPortrait:P}=st;
+  const x=W*.5, y=P?safe.top+safe.h*.5:H*.499;
+  const r=(P?W*.476:W*.358)*(1+.192*(1-p)**3+.052*(1-p));
+  c.fillStyle='#000'; c.fillRect(0,0,W,H);
+  c.save(); c.translate(x,y);
+  shell('horizon',r,r*(P?1:.784),p*.032);
+  const rng=createRng(119);
+  c.globalCompositeOperation='lighter';
+  for(let j=0;j<355;j++){
+    const a=rng()*TAU+.041*p, d=sqrt(rng())*r*(.91-.125*p), w=rng()**5*11+2;
+    const dx=d*cos(a),dy=d*sin(a)*(P?1:.78);
+    light(c,dx,dy,w,w,'#e3d2c7',.16+.3*rng());
+    light(c,dx,dy,w*.39,w*.28,'#fff5f2',.57);
+  }
+  c.restore();
+  const alpha=smooth(19.94,20.62,t);
+  const text={family:'"Arial Black", Impact, "Helvetica Neue", sans-serif',size:P?70:51,
+    weight:900,align:'center',baseline:'alphabetic',alpha,maxWidth:safe.w*(P ? .92:.56),
+    letterSpacing:P?-1:-1.98,shadowBlur:10,shadowColor:'#000000',
+    strokeColor:'#ffffff',strokeWidth:P?2.35:2.54,role:'conclusion'};
+  if(P) {
+    st.drawText('Observable Universe',x,y-25,text);
+    st.drawText('≠ Entire Universe',x,y+75,text);
+  } else st.drawText('Observable Universe ≠ Entire Universe',x,y+16,text);
+}
+
+// Bloom from the sun, then from the galactic core. A moving feathered edge
+// crosses the frame at each cut, including when seeking straight to the cut.
+function wipe(t,at,duration,col) {
+  const dt=(t-at)/duration;
+  if(abs(dt)>=1) return;
+  const {W,H}=st;
+  const x=W*(.5+dt*.95),y=H*.47,k=(1-abs(dt))**2;
+  c.save(); c.globalCompositeOperation='screen';
+  light(c,x,y,W*.77,H*1.78,col,1-abs(dt));
+  light(c,x,y,W*.19,H*1.32,'#fff9df',.92*(1-abs(dt)));
+  c.fillStyle=withAlpha(col,k*.79); c.fillRect(0,0,W,H); c.restore();
+}
+st.start(t=>{
+  const {W,H}=st;
+  if(t<8.8){
+    const reverse=t>=4.4, p=(t-(reverse?4.4:0))/4.4;
+    sky(p,reverse); renderAircraft(t,p,reverse);
+  } else if(t<14) solar(t,(t-8.8)/5.2);
+  else if(t<19.4) cosmic(t,(t-14)/5.4);
+  else horizon(t,(t-19.4)/4.6);
+
+  const vignette=c.createRadialGradient(W/2,H/2,Math.min(W,H)*.27,W/2,H/2,Math.hypot(W,H)*.53);
+  vignette.addColorStop(0,'#00000000'); vignette.addColorStop(1,t<8.8?'#0000002b':'#00000050');
+  c.fillStyle=vignette; c.fillRect(0,0,W,H);
+  c.save(); c.globalCompositeOperation='overlay'; c.globalAlpha=.052;
+  c.fillStyle=film; c.fillRect(0,0,W,H); c.restore();
+  wipe(t,8.8,.36,'#ffbc62');
+  wipe(t,14,.43,'#bba1ff');
+  const eclipse=1-smooth(0,.4,abs(t-19.4));
+  if(eclipse>0) {
+    c.fillStyle=withAlpha('#010307',eclipse*.24); c.fillRect(0,0,W,H);
+  }
+  // The horizontal master has a 2.38:1 image area. Portrait uses the entire sensor.
+  if(!st.isPortrait) {
+    const matte=Math.round((H-W/2.38)/2);
+    c.fillStyle='#000'; c.fillRect(0,0,W,matte); c.fillRect(0,H-matte,W,matte);
+  }
+});
+</script>
+</body>
+</html>

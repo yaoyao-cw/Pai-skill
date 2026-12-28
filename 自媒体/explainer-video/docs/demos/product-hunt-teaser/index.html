@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Launch day</title>
+</head>
+<body>
+<script type="module">
+import { ExplainerStage } from "../../runtime/stage.js";
+import { THREE, createPhysicalWorld, PhysicalMaterials, drawMonumentType, drawPhysicalCaption } from "../../runtime/physical-world.js";
+
+const acts = [
+  ["Launch day","The first votes click into place.","Each printed flap turns on a brass axle."],
+  ["The climb","Brass ballots strike the plinth.","Each falling token carries an upvote."],
+  ["Carry the one","The counter rolls through one hundred.","All three wheels turn together at the carry."],
+  ["First place","Product of the day.","The brass number one rises beside the counter."],
+];
+const chapters = acts.map(([title], i) => ({ title, start: 5 * i, end: 5 * (i + 1) }));
+const captions = acts.map(([, , text], i) => ({ text, start: 5 * i + 0.25, end: 5 * i + 4.85 }));
+const st = new ExplainerStage({
+  id: "product-hunt-teaser", title: "Launch day", duration: 20, fps: 30,
+  bg: "#F2EFE9", chapters, captions,
+  events: [[2,"click"],[5.6,"pop"],[11.5,"click"],[15.8,"impact"]].map(([t, sfx]) => ({ t, sfx })),
+});
+st.meta.narration = captions.map(cue => cue.text).join(" ");
+st.meta.bgm = "editorial_pulse";
+
+const world = createPhysicalWorld("sunlit-concrete", { shadowSpan: 7 });
+const { camera, scene } = world;
+const M = PhysicalMaterials;
+const hero = new THREE.Group();
+scene.add(hero);
+const ease = (t, a, b) => THREE.MathUtils.smoothstep(t, a, b);
+
+function mesh(geometry, material, parent, x = 0, y = 0, z = 0) {
+  const part = new THREE.Mesh(geometry, material);
+  part.castShadow = true;
+  part.receiveShadow = true;
+  part.position.set(x, y, z);
+  parent.add(part);
+  return part;
+}
+
+function group(parent, x = 0, y = 0, z = 0) {
+  const assembly = new THREE.Group();
+  assembly.position.set(x, y, z);
+  parent.add(assembly);
+  return assembly;
+}
+
+function outline(w, h, r) {
+  const s = new THREE.Shape();
+  const x = w / 2, y = h / 2;
+  s.moveTo(-x + r, -y);
+  s.lineTo(x - r, -y);
+  s.quadraticCurveTo(x, -y, x, -y + r);
+  s.lineTo(x, y - r);
+  s.quadraticCurveTo(x, y, x - r, y);
+  s.lineTo(-x + r, y);
+  s.quadraticCurveTo(-x, y, -x, y - r);
+  s.lineTo(-x, -y + r);
+  s.quadraticCurveTo(-x, -y, -x + r, -y);
+  return s;
+}
+
+function milled(shape, depth, bevel = 0.035) {
+  const geometry = new THREE.ExtrudeGeometry(shape, {
+    depth, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel,
+    bevelSegments: 3, curveSegments: 20,
+  });
+  return geometry.translate(0, 0, -depth / 2);
+}
+
+function flat(w, d, h, radius, bevel = 0.035) {
+  return milled(outline(w, d, radius), h, bevel).rotateX(-Math.PI / 2);
+}
+
+const bronze = M.brushedMetal("#BF8744", 0.86, 0.25);
+const brass = M.brushedMetal("#D4AF50", 0.80, 0.21);
+const clay = M.brushedMetal("#B74D27", 0.43, 0.40);
+const enamel = M.matteCeramic("#F9EFDC");
+const inset = M.brushedMetal("#7D482E", 0.74, 0.31);
+mesh(flat(7.9, 4.25, 0.42, 0.59), M.stone("#DBD3C3"), hero, 0, 0.26);
+const counter = group(hero, -1.18, 1.80, -0.38);
+for (const x of [-1.48,1.48]) {
+  mesh(flat(0.56,1.52,0.25,0.09), bronze, counter, x,-1.17);
+  mesh(milled(outline(0.32,0.70,0.12),0.84),clay,counter,x,-0.88);
+}
+mesh(milled(outline(3.94,2.09,0.28),1.06,0.09), clay, counter);
+mesh(milled(outline(3.46,1.74,0.14),0.13,0.03),bronze,counter,0,0,0.59);
+for (const x of [-2.04,2.04]) {
+  const bearing = mesh(new THREE.CylinderGeometry(0.35,0.35,0.17,48),brass,counter,x);
+  bearing.rotation.z = Math.PI/2;
+  const pin = mesh(new THREE.CylinderGeometry(0.19,0.19,0.20,8),inset,counter,x);
+  pin.rotation.z = Math.PI/2;
+}
+for (const x of [-1.81,1.81]) for (const y of [-0.75,0.75]) {
+  const screw=mesh(new THREE.CylinderGeometry(0.082,0.082,0.045,20),brass,counter,x,y,0.60);
+  screw.rotation.x = Math.PI/2;
+  mesh(new THREE.BoxGeometry(0.10,0.017,0.008),inset,counter,x,y,0.628);
+}
+
+// Each numeral is printed once, then sliced at the axle into matching half-glyphs.
+const leafWidth = 0.94, halfHeight = 0.68;
+const print = Array.from({length:10}, (_, digit) => {
+  const canvas = document.createElement("canvas");
+  canvas.width=256; canvas.height=368;
+  const ctx=canvas.getContext("2d");
+  ctx.fillStyle="#FCF1DB"; ctx.fillRect(0,0,256,368);
+  ctx.fillStyle="#552C23"; ctx.font="bold 324px Georgia, serif"; ctx.textAlign="center";
+  const m=ctx.measureText(String(digit));
+  ctx.fillText(String(digit),128,184+(m.actualBoundingBoxAscent-m.actualBoundingBoxDescent)/2);
+  return [0,1].map(half => {
+    const slice=document.createElement("canvas");
+    slice.width=256; slice.height=184;
+    slice.getContext("2d").drawImage(canvas,0,half*184,256,184,0,0,256,184);
+    const map=new THREE.CanvasTexture(slice);
+    map.colorSpace=THREE.SRGBColorSpace;
+    return new THREE.MeshStandardMaterial({map,roughness:0.56});
+  });
+});
+const leafGeometry = new THREE.PlaneGeometry(leafWidth,halfHeight-0.017);
+const wheels = [-1.10,0,1.10].map(x => {
+  const wheel=group(counter,x,0,0.72);
+  for (const y of [-halfHeight/2,halfHeight/2]) {
+    mesh(milled(outline(leafWidth+0.03,halfHeight-0.015,0.035),0.065,0.009), enamel,wheel,0,y,-0.046);
+  }
+  const top=mesh(leafGeometry,print[0][0],wheel,0,halfHeight/2);
+  const bottom=mesh(leafGeometry,print[0][1],wheel,0,-halfHeight/2);
+  const hinge=group(wheel,0,0,0.031);
+  const front=mesh(leafGeometry,print[0][0],hinge,0,halfHeight/2,0.006);
+  const back=mesh(leafGeometry,print[0][1],hinge,0,halfHeight/2,-0.006);
+  back.rotation.x=Math.PI;
+  for (const side of [-1,1]) {
+    const bushing=mesh(new THREE.CylinderGeometry(0.070,0.070,0.087,20),brass,wheel,side*0.47,0,0.04);
+    bushing.rotation.z=Math.PI/2;
+  }
+  return {top,bottom,front,back,hinge};
+});
+const tickTimes=[1.4,2.6,3.8,5.3,5.95,6.6,7.25,7.9,8.55,9.2,9.85,10.6,11.55,12.4,13.3,14.25];
+
+function polygon(points) {
+  const s=new THREE.Shape(points.map(([x,y])=>new THREE.Vector2(x,y)));
+  s.closePath();
+  return s;
+}
+const socket = mesh(flat(1.83,1.38,0.33,0.19), bronze,hero,2.14,0.68,-0.40);
+mesh(flat(1.55,1.10,0.07,0.13),inset,socket,0,0.19);
+const trophy=group(hero,2.14,0,-0.40);
+mesh(flat(1.44,0.92,0.20,0.1),brass,trophy,0,0.10);
+const one=polygon([[-0.50,1.85],[0.01,2.40],[0.47,2.40],[0.47,0.40],[0.65,0.40],
+  [0.65,0.23],[-0.37,0.23],[-0.37,0.40],[-0.05,0.40],[-0.05,1.88],[-0.31,1.65]]);
+mesh(milled(one,0.53,0.055),brass,trophy);
+// The smaller hash is pinned to the numeral by a recessed bronze crosspiece.
+mesh(new THREE.BoxGeometry(0.65,0.11,0.08), bronze, trophy, -0.29,1.27,0.14);
+const hash=group(trophy,-0.61,1.27,0.17);
+hash.rotation.z=-0.08;
+for (const side of [-1,1]) {
+  mesh(new THREE.BoxGeometry(0.073,0.53,0.09),bronze,hash,side*0.095);
+  mesh(new THREE.BoxGeometry(0.47,0.064,0.10),bronze,hash,0,side*0.088);
+}
+
+// A low dispensing mouth ejects the tokens towards a fan of resting places.
+mesh(milled(outline(0.87,0.28,0.085),0.15,0.022),clay,hero,-0.03,0.81,0.64);
+mesh(milled(outline(0.69,0.09,0.035),0.04,0.009),inset,hero,-0.03,0.81,0.74);
+const tokenGeo=new THREE.CylinderGeometry(0.275,0.275,0.078,48);
+const rimGeo=new THREE.TorusGeometry(0.23,0.012,8,48).rotateX(-Math.PI/2);
+const arrowGeo=milled(polygon([[-0.13,-0.012],[0,0.14],[0.13,-0.012],[0.053,-0.012],
+  [0.053,-0.13],[-0.053,-0.13],[-0.053,-0.012]]),0.013,0.005).rotateX(-Math.PI/2);
+const landings=[[-2.81,1.33],[0.50,1.57],[2.62,1.23],[-1.79,1.68],[1.63,1.46],
+  [-0.64,1.37],[3.18,0.57],[-3.30,0.73],[0.98,0.97],[-1.34,1.04],[2.25,0.69],[-2.24,0.84]];
+const tokens=landings.map(([x,z],i)=>{
+  const coin=group(hero);
+  mesh(tokenGeo,brass,coin);
+  mesh(rimGeo,bronze,coin,0,0.044);
+  mesh(arrowGeo,inset,coin,0,0.052);
+  return {coin,x,z,start:tickTimes[i+3]};
+});
+
+st.start(t => {
+  const turning = tickTimes.findIndex(start => t < start + 0.41);
+  const previous = 87 + (turning < 0 ? tickTimes.length : turning);
+  const flip = turning < 0 ? 0 : ease(t, tickTimes[turning], tickTimes[turning]+0.41);
+  const next = turning < 0 ? previous : previous + 1;
+  wheels.forEach(({top,bottom,front,back,hinge}, i) => {
+    const place = 10 ** (2-i);
+    const oldDigit = Math.floor(previous/place)%10, newDigit = Math.floor(next/place)%10;
+    top.material = print[newDigit][0]; bottom.material = print[oldDigit][1];
+    front.material = print[oldDigit][0]; back.material = print[newDigit][1];
+    hinge.visible = oldDigit !== newDigit;
+    hinge.rotation.x = Math.PI * flip;
+  });
+  trophy.position.y = -1.57 + 2.56 * ease(t,15.05,18.20);
+  tokens.forEach(({coin,x,z,start},i) => {
+    const u = THREE.MathUtils.clamp((t-start)/0.91,0,1);
+    const hop = THREE.MathUtils.clamp((t-start-0.91)/0.31,0,1);
+    coin.visible = t >= start;
+    coin.position.set(-0.03 + (x+0.03)*u, 0.81-0.273*u + 4*u*(1-u)*(0.88+i%3*0.19)
+      + 0.44*hop*(1-hop), 0.75+(z-0.75)*u);
+    coin.rotation.set(Math.PI*2*u, i*2.4+u*1.2, Math.sin(Math.PI*u)*(i%2 ? 1.24 : -1.24));
+    coin.scale.setScalar(0.02+0.98*ease(u,0,0.18));
+  });
+  const yaw = 0.34 - 0.55 * ease(t,0,15) + 0.08 * ease(t,15,20);
+  const distance = st.isPortrait ? 27.2 : 12.3;
+  camera.fov = st.isPortrait ? 40 : 34;
+  camera.position.set(distance*Math.sin(yaw), 1.6+distance*0.36, distance*Math.cos(yaw));
+  camera.lookAt(0, st.isPortrait ? 1.48 : 1.29, 0);
+  camera.updateProjectionMatrix();
+
+  // The physical-world compositor uses logical width and height in both formats.
+  st.width = st.W;
+  st.height = st.H;
+  world.renderToStage(st);
+  const act = Math.min(3, Math.floor(t / 5));
+  const [text, subtext] = acts[act];
+  drawMonumentType(st, {
+    text, subtext, x: st.safe.left + 4, y: st.safe.top + 4, size: st.isPortrait ? 94 : 82,
+    subSize: st.isPortrait ? 32 : 29, color: "#14161C", subColor: "#383B40",
+    maxWidth: st.safe.w - 8, alpha: 1,
+  });
+  const cue = captions[act];
+  if (t >= cue.start && t < cue.end) drawPhysicalCaption(st, cue.text, world.preset);
+});
+</script>
+</body>
+</html>

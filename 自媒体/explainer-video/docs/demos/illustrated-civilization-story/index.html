@@ -1,0 +1,856 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Can You Read This Seal? · Indus Valley</title>
+<script type="importmap">{"imports":{"three":"../../vendor/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from "three";
+import { ExplainerStage } from "../../runtime/stage.js";
+import { createRng, noise2D, smoothstep, Easing, TAU } from "../../runtime/motion.js";
+
+const st = new ExplainerStage({
+  id: "illustrated-civilization-story", title: "Can You Read This Seal?",
+  duration: 24, fps: 30, bg: "#232726",
+  chapters: [
+    {start:0, end:4.6, title:"The challenge"},
+    {start:4.6, end:9.2, title:"The volunteers"},
+    {start:9.2, end:14, title:"The impression"},
+    {start:14, end:18.6, title:"The easy part"},
+    {start:18.6, end:24, title:"The inscription"}
+  ],
+  events: [
+    {t:0.8,sfx:"marker",gain:0.46}, {t:1.6,sfx:"pop",gain:0.55},
+    {t:4.6,sfx:"whoosh",gain:0.4}, {t:6.5,sfx:"pop",gain:0.44},
+    {t:9.2,sfx:"paper_flip",gain:0.5}, {t:10.8,sfx:"stamp",gain:0.75},
+    {t:11.6,sfx:"marker",gain:0.45}, {t:14,sfx:"paper_flip",gain:0.5},
+    {t:15.5,sfx:"chime",gain:0.4}, {t:18.6,sfx:"whoosh",gain:0.5},
+    {t:20.3,sfx:"marker",gain:0.5}, {t:22,sfx:"pop",gain:0.6}
+  ]
+});
+const g=st.ctx, ink="#151117", gold="#eac483", sun="#f3c441", white="#faf6ee";
+const skin="#a56c48", shade="#7b4734", light="#c28a5f", hair="#20191d";
+const {sin,cos,PI}=Math;
+const ease=(t,a,d)=>smoothstep(a,a+d,t);
+const snap=(t,a,d=.29)=>Easing.easeOutBack((t-a)/d,1.12);
+const paths=new Map();
+function paint(p,fill,line=ink,w=2.4){
+  if(fill){g.fillStyle=fill;g.fill(p)}
+  if(line && w){g.strokeStyle=line;g.lineWidth=w;g.stroke(p)}
+}
+// Cache only the fixed ink drawings. Animated contours use transient paths.
+function draw(d,fill,line=ink,w=2.4){
+  if(!paths.has(d)) paths.set(d,new Path2D(d));
+  paint(paths.get(d),fill,line,w);
+}
+const flat=(d,c)=>draw(d,c,null);
+const pen=(d,c=ink,w=1.3)=>draw(d,null,c,w);
+function oval(x,y,a,b,c,line=null,w=1.5,r=0){
+  const p=new Path2D(); p.ellipse(x,y,a,b,r,0,TAU);paint(p,c,line,w);
+}
+function group(x,y,k,r,fn){
+  if(k<=0)return;
+  g.save();g.translate(x,y);g.rotate(r);g.scale(k,k);fn();g.restore();
+}
+function stretch(x,y,fn){
+  g.save();g.scale(x,y);fn();g.restore();
+}
+function mirror(fn){g.save();g.scale(-1,1);fn();g.restore()}
+function pair(fn){fn();mirror(fn)}
+function gleam(x,y,k){
+  group(x,y,k,0,()=>flat("M0 -20 Q2 -2 13 0 Q2 2 0 20 Q-2 2 -13 0 Q-2 -2 0 -20",white));
+}
+function jewel(x,y,s=1){
+  group(x,y,s,0,()=>{
+    oval(0,0,7,9,gold,ink,1.6);oval(0,0,4,6,"#95232b",ink,1);
+    oval(-1.3,-2,1.4,2,white);
+  });
+}
+function earring(x,y,k=1){
+  group(x,y,k,0,()=>{
+    oval(0,7,6.3,11,null,ink,4.9);oval(0,7,6.3,11,null,gold,2.7);
+    oval(0,-2,4,4,gold,ink);oval(0,-3,1.9,1.8,white);
+  });
+}
+// Angled lids and brows are separate cuts, so a glance can precede the head turn.
+function eye(x,y,dir,look,blink,brow,lashes=false){
+  g.save();g.translate(x,y);g.scale(dir*.87,1);
+  group(0,-9-brow,1,brow*.031,()=>{
+    flat("M-15 3 Q-15 0 -12 -1 Q0 -5 9 -4 L21 0 Q11 -1 5 0 L-11 4 Z",hair);
+    pen("M-9 -4 L3 -6 M-6 4 L2 1","#552929",.8);
+  });
+  flat("M-16 -3 Q-2 -12 16 -6 L9 3 -13 6Z","#57202444");
+  if(!blink){
+    draw("M-13 1 Q-4 -5 13 -1 Q2 8 -13 1Z","#f8e9d9",ink,1.15);
+    const u=dir*look-1;
+    oval(u,0,3.5,3.8,ink);oval(u-1,-1,.88,1,"#fff");
+    flat("M-14 1 Q-5 -5 14 -3 L18 -4 L12 -1 Q0 -4 -14 1",ink);
+    if(lashes)flat("M-13 1 Q-6 -7 13 -5 L22 -9 L18 -4 L22 -5 L11 0 Q3 -4 -13 1",ink);
+  }else pen("M-12 0 Q1 5 15 -2",ink,2.5);
+  pen("M-7 7 Q2 9 9 5 M13 4 L17 3 M-10 -5 Q-4 -9 9 -7","#532923",.85);
+  g.restore();
+}
+function turban(base,mid,dark,shine){
+  draw("M-62 90 Q-80 68 -78 47 Q-72 25 -52 21 Q-39 6 -13 8 Q17 -2 40 10 Q63 11 71 34 Q83 43 77 66 L61 91 L46 66 Q10 46 -18 60 L-43 74Z",base);
+  flat("M-77 52 Q-39 23 16 19 L65 29 L63 75 L52 72 Q-1 33 -62 88 Q-74 76 -77 52",dark);
+  draw("M-73 45 Q-52 26 -11 17 Q28 10 56 19 L67 33 Q9 20 -51 58 L-71 72Z",mid,ink,1.6);
+  draw("M-60 79 Q-37 50 -2 40 L26 43 Q-34 61 -48 87Z",base,ink,1.5);
+  draw("M-50 19 Q2 19 55 75 L63 89 L74 66 Q55 26 -12 10 Q-39 9 -50 19Z",mid,ink,1.8);
+  draw("M-17 9 Q24 17 72 61 L77 49 Q61 17 29 11 Q5 3 -17 9Z",base,ink,1.5);
+  flat("M-38 18 Q4 21 50 65 Q-1 29 -38 18 M-69 44 Q-54 34 -30 30 L-58 42 L-70 55 M8 12 Q55 18 68 40 Q48 22 8 12",shine);
+  pen("M-74 60 Q-61 43 -20 34 M-75 51 L-69 68 L-54 58 M-42 20 Q-18 25 6 41 M17 17 Q41 24 60 42 M-31 12 L-38 14 M59 56 L70 72 M-43 68 Q-23 54 -9 52",ink,.95);
+}
+function chiefHead(m){
+  draw("M-56 66 Q-66 90 -55 119 L-35 145 L32 142 L59 118 L63 63Z",hair);
+  pair(()=>{
+    draw("M47 95 Q58 78 66 92 Q71 99 62 110 L58 119 Q51 124 46 116",skin,ink,1.7);
+    pen("M54 106 Q64 87 63 98 L57 110 L54 108","#78352a",1.7);
+    earring(57,118,.76);
+  });
+  draw("M-51 56 L-6 39 L46 54 L52 86 L47 120 L38 138 Q23 151 14 155 Q1 159 -15 155 L-41 137 L-50 115 L-53 85Z",skin);
+  flat("M-51 77 L-50 108 L-38 119 L-36 131 L-19 140 L-11 151 L9 153 L35 135 L45 116 L47 89 L36 116 L19 125 L-16 127 L-35 111 L-40 87 L-20 67 L26 68 L48 93 L46 57 L-40 51Z",shade);
+  flat("M-30 79 Q-14 68 9 71 L31 80 L4 78 L-11 83 M-42 103 L-27 106 L-34 109 M17 106 L35 101 L25 109 M-10 144 Q1 140 12 143 L0 146Z",light);
+  pen("M-39 108 L-34 114 M-40 113 L-36 118 M32 109 L37 104 M34 111 L38 108 M-10 79 Q0 76 9 78 M-5 74 L4 74 M29 132 L19 143 M33 132 L23 144 M-31 133 L-23 141","#532e25a0",.85);
+  eye(-25,94,-1,m.look,m.blink,m.brow);
+  eye(20,93,1,m.look,m.blink,-1);
+  draw("M-6 92 L-14 112 Q-13 116 -8 115 L-4 119 L6 115 Q12 116 8 110",skin,ink,1.45);
+  flat("M-7 96 L-10 111 L-5 113 L-4 99",light);
+  pen("M-12 114 L-7 113 M1 115 L5 113 M-8 137 Q0 139 8 136 M-31 112 L-27 116 M23 111 L26 108","#562529",1.2);
+  if(m.speak) draw("M-15 128 Q2 124 19 126 Q1 148 -15 128Z","#571e24",ink,1.3);
+  else pen("M-17 131 Q-1 133 17 128 L19 126",ink,1.8);
+  flat("M-4 120 C9 111 28 128 40 110 Q43 121 34 125 Q40 126 44 120 Q40 132 22 128 L9 125 L13 128 Q4 128 -4 124 Q-26 134 -40 125 Q-46 121 -43 114 Q-39 125 -29 120 Q-10 114 -4 120",hair);
+  pen("M-36 124 L-19 121 M13 121 Q29 126 35 119","#634037",1);
+  flat("M-52 73 L-42 65 L-47 98 L-50 93 M46 73 L52 72 L49 101 L43 88",hair);
+  // The chief's headcloth is folded to a high point over the brow.
+  const [base,mid,dark,shine]=m.purple
+    ? ["#59476f","#78618e","#32283e","#a28ab7"]
+    : ["#ac403b","#cc5348","#752c32","#ea7560"];
+  draw("M-60 85 L-79 49 L-51 10 Q-14 -2 40 5 L62 18 L78 50 L61 85 L48 79 L35 64 L-5 50 L-41 66 L-52 84Z",base,ink,3);
+  flat("M-77 48 Q-27 28 42 24 L57 35 L64 75 L57 81 L33 63 L-2 54 L-42 69 L-57 82Z",dark);
+  draw("M-75 42 Q-31 31 42 5 L60 16 Q-9 33 -63 77Z",mid,ink,1.65);
+  draw("M-58 79 Q-21 44 56 18 L67 30 Q-10 47 -52 84Z",base,ink,1.45);
+  draw("M-49 11 Q7 7 67 66 L59 82 Q34 52 -14 32 L-54 20Z",base,ink,1.9);
+  draw("M-49 11 Q-26 1 8 3 Q54 13 78 49 L68 66 Q14 15 -49 11Z",mid,ink,1.55);
+  flat("M-69 44 L-22 29 L-45 41 L-67 52 M-43 11 Q9 10 55 52 L31 35 L-9 18 M-6 6 Q41 12 69 43 L45 26Z",shine);
+  pen("M-61 65 Q-41 46 -18 39 M-67 55 L-52 47 M-28 30 L-55 20 M19 12 Q55 21 70 47 M-19 19 Q33 31 61 67 M-76 49 L-62 75 M-44 75 Q-22 55 -7 51",ink,1);
+}
+function chief(m){
+  draw("M-123 375 L-137 542 L-121 780 L115 780 L133 511 L122 377Z","#a83232");
+  flat("M-119 385 Q-42 471 101 555 L130 530 L48 784 L-120 784Z","#ce493a");
+  pen("M-114 412 Q-53 507 91 585 M-85 412 Q-26 479 79 528 M-29 410 L78 494 M-90 466 L-128 588",ink,1.7);
+  draw("M-32 127 L-35 161 Q-46 173 -113 183 Q-143 188 -157 232 L-146 326 L-123 393 Q4 410 124 390 L160 229 Q151 188 118 182 L49 166 L31 158 L29 128Z",skin,ink,3);
+  flat("M-33 148 L-15 169 L23 182 L43 169 L30 154 L28 138 M-110 208 L-87 239 L-82 257 L-33 271 L-4 264 L37 270 L100 254 L123 209 L107 344 L-112 356Z",shade);
+  flat("M-132 202 L-110 189 L-44 174 L-82 190 M56 176 L122 188 L139 204 L107 192 M-85 234 L-27 217 L-10 225 L-45 224",light);
+  pen("M-94 201 Q-83 214 -19 213 L-6 219 M9 216 L22 211 Q62 213 85 202 M-7 228 L-5 255 M-100 249 Q-56 270 -12 259 M10 259 Q51 269 98 247 M-34 170 L-19 191 M28 171 L16 191","#642e2a");
+  draw("M-122 370 Q5 383 124 367 L127 396 Q0 414 -125 399Z","#b93f38");
+  flat("M-121 391 Q-14 405 124 386 L123 395 Q7 412 -122 397Z","#7f2d2c");
+  pen("M-118 379 Q-74 391 20 382 M43 392 Q92 390 117 380 M-95 398 Q-76 422 -37 447 M-76 403 Q-23 481 111 541 M67 405 L119 457 M-98 471 L-111 553","#55272b",1.3);
+  flat("M-116 405 L-83 459 L-117 569 L-102 463 M-63 415 Q3 476 121 548 Q-13 486 -63 415","#78292878");
+  if(!m.purple){
+    pen("M-51 170 Q-8 205 -2 207 Q12 203 45 166","#412222",4.8);
+    pen("M-51 170 Q-8 205 -2 207 Q12 203 45 166","#e2c8a4",2.5);
+    jewel(-2,212,.78);
+  }else{
+    // Layered collar and suspended carnelian.
+    draw("M-60 172 Q-10 208 58 170 L82 178 Q3 242 -84 178Z",gold,ink,2);
+    pen("M-70 181 Q2 228 71 179 M-53 181 Q-2 210 53 180",ink,1.2);
+    for(let i=-5;i<=5;i++)oval(12*i,203-i*i*.67,2,3,ink);
+    pen("M-79 181 Q-15 291 80 183 M-72 184 Q-14 270 72 185",ink,5);
+    pen("M-79 181 Q-15 291 80 183 M-72 184 Q-14 270 72 185",gold,2.7);
+    jewel(-5,239);
+  }
+  head(m,chiefHead);
+  if(m.purple){
+    draw("M-139 189 L-62 166 Q-53 213 37 326 L66 426 L-27 402 Q-123 278 -139 189Z","#614b78",ink,3.4);
+    flat("M-137 192 Q-93 298 -40 327 L-118 201 M-112 183 Q-75 299 -8 325 L-69 238 L-44 257 L-93 175 M-76 172 Q-66 213 18 314 L-53 237Z","#342941");
+    pen("M-120 190 Q-82 283 -41 302 M-87 179 Q-68 228 -24 278 M-133 195 L-124 225","#9781aa",4);
+    pen("M-117 191 Q-88 274 -24 315 M-91 180 Q-71 243 -7 300 M-65 172 L-53 213",ink,1.6);
+    drape();
+    return;
+  }
+  // Folded arms. The top forearm crosses over the far wrist.
+  draw("M131 195 Q159 207 160 239 L173 316 Q176 338 158 341 L-81 356 L-123 335 L103 294 L107 244",skin);
+  flat("M115 238 L144 289 L124 288 L152 300 L103 305Z",shade);
+  draw("M-128 193 Q-156 206 -159 246 L-173 316 Q-179 353 -150 354 L86 326 L106 301 L59 289 L-105 293 L-112 234",skin);
+  flat("M-147 230 L-161 314 Q-167 346 -143 346 L-22 333 L-93 348 L-146 353 Q-177 354 -170 319 L-158 251Z",shade);
+  draw("M23 296 Q77 267 96 275 L117 288 L136 298 Q141 308 127 305 Q126 312 118 312 L107 320 L82 323 L48 317Z",skin,ink,2);
+  pen("M88 282 L103 287 L129 305 M84 290 L100 296 L118 312 M81 298 L100 305 L108 319 M86 308 L95 314 M115 290 L120 291",ink,1.1);
+  draw("M-102 302 Q-45 301 48 322 L130 330 Q164 343 167 327 L159 346 Q144 358 126 354 L-99 348 L-126 328Z",skin);
+  flat("M-82 337 Q114 352 148 346 L162 341 L146 353 L-85 347Z",shade);
+  draw("M-91 304 Q-108 289 -126 296 L-142 306 Q-150 316 -139 316 Q-143 323 -135 324 Q-137 331 -129 332 Q-130 341 -119 340 L-90 346 L-73 318",skin,ink,2);
+  pen("M-139 316 L-124 305 L-111 305 M-135 324 L-118 313 L-107 314 M-129 332 L-116 322 L-103 322 M-102 329 L-115 331 M-134 284 L-108 295 M100 304 L137 321 M-93 320 L-82 317");
+  pair(()=>{
+    draw("M108 239 L161 228 L165 248 L106 257Z",gold,ink,1.8);
+    pen("M110 253 L163 243 M110 244 L160 234",ink,1.2);
+    pen("M119 244 L118 249 M126 243 L125 247 M144 239 L144 244","#815533",1);
+  });
+  draw("M-83 300 L-66 302 L-77 349 L-94 347Z M43 293 L57 288 L66 322 L50 323Z",gold,ink,1.7);
+  pen("M-79 302 L-90 346 M-70 303 L-81 347 M48 292 L56 322",white,2);
+  pen("M-141 342 L-134 346 M-137 341 L-130 345 M-133 341 L-127 344 M-94 274 L-83 284 M-89 272 L-78 282 M-84 271 L-73 281 M125 275 L129 283 M130 274 L134 282 M-22 340 L1 343 M-4 340 L14 343","#5e3328ad",.95);
+}
+function head(m,art){
+  group(0,151,m.purple?1:.91,m.tilt,()=>{
+    stretch(.94,1,()=>group(0,-151,1,0,()=>art(m)));
+  });
+}
+// New silhouette on the punch line. His hands gather the shawl at his waist.
+function drape(){
+  draw("M129 194 Q151 208 152 239 L174 324 Q179 348 158 356 L54 367 L21 334 L118 307 L106 237",skin,ink,3);
+  draw("M107 229 L153 222 L156 239 L109 247Z",gold,ink,2);
+  pen("M113 233 L149 227",white,2);
+  draw("M-132 215 Q-149 223 -157 249 L-184 326 Q-192 364 -159 366 L-49 360 L-51 323 L-120 315 L-111 269",skin,ink,3.2);
+  flat("M-149 246 L-174 327 Q-185 354 -158 358 L-94 351 L-58 358 L-159 364 Q-191 362 -181 330Z M-121 276 L-121 314 L-149 307 L-130 307Z",shade);
+  pen("M-158 311 L-121 315 M-163 317 L-142 318 M-143 298 L-136 304 M-139 295 L-131 303 M-135 293 L-126 302 M-109 344 L-80 349","#532c24",1.4);
+  draw("M-90 317 L-72 320 Q-83 339 -74 364 L-93 362 Q-101 340 -90 317Z",gold);
+  pen("M-84 321 Q-93 336 -86 359",white,3);
+  draw("M-23 337 Q-6 315 50 315 Q105 256 139 287 L190 342 L170 532 L-88 530 Q-61 400 -23 337Z","#584368",ink,3.3);
+  flat("M33 334 L83 301 L115 295 Q99 305 127 378 L99 335 Q137 448 175 463 L171 501 L125 479 L70 391 L86 478 L40 396 L59 519 L12 517 L-3 389 L-26 446 L-62 462 L-10 355Z","#282131");
+  pen("M86 306 Q110 410 170 452 M104 298 Q138 380 174 393 M-4 397 L-54 478 M24 391 Q36 428 40 468","#816894",6);
+  draw("M-66 320 Q-33 315 -20 326 L5 342 Q10 350 -5 349 L-2 359 L-9 364 L-16 362 Q-18 371 -28 368 Q-33 373 -39 367 L-47 367 L-72 349",skin,ink,2.4);
+  draw("M59 316 L75 351 Q69 364 59 363 L51 369 L44 366 Q40 373 33 369 L24 368 L17 339 Q24 321 59 316Z",skin,ink,2.4);
+  pen("M-42 352 L-39 367 M-34 353 L-28 368 M-23 351 L-16 362 M-5 349 L-22 341 M58 352 L59 363 M47 353 L44 366 M36 356 L33 369 M7 367 L-21 434 M21 377 L29 417 M123 303 Q154 371 179 377",ink,1.45);
+  draw("M-12 341 Q3 337 25 341 L31 373 Q14 381 -7 374Z","#463857",ink,2.8);
+  pen("M-5 347 L23 345 M-3 352 L8 352","#9e85af",2.6);
+}
+
+function ladyHead(m){
+  oval(20,32,48,31,hair,ink,3,-.08);
+  pen("M-17 22 Q12 -6 53 16 M-9 23 Q19 7 54 22 M56 16 Q63 23 59 31","#593938",2);
+  draw("M-18 34 Q8 26 53 39 L61 55 L-26 48Z",gold);
+  draw("M-57 100 Q-73 68 -42 45 Q-18 25 22 37 Q65 43 68 85 Q76 135 37 165 L-31 134Z",hair,ink,3);
+  earring(-51,126,1.04);
+  draw("M-50 71 L-22 54 L34 66 L51 101 Q64 90 64 106 Q61 120 47 124 L38 123 L27 140 L-5 159 Q-14 162 -24 156 L-47 132 L-53 105Z","#d7895b");
+  flat("M-49 76 L-29 62 L-5 82 L26 89 L42 110 L40 120 L18 141 L-8 156 L-20 157 L-8 159 L26 140 L39 123 L51 122 L59 114 L48 114 L49 92 L31 64 L-18 54Z","#aa5541");
+  flat("M-33 78 L-24 71 L-9 81 L-19 93 M-48 115 L-34 116 L-39 123 M-2 117 L28 108 L19 121 M-27 149 L-15 146 L-7 151 L-19 153Z","#f3aa77");
+  group(-38,103,.81,0,()=>eye(0,0,-1,m.look,m.blink,0,true));
+  eye(7,102,1,m.look,m.blink,m.brow,true);
+  draw("M-23 102 Q-25 114 -32 121 L-25 125 L-20 124 Q-10 125 -14 120","#d7895b",ink,1.3);
+  pen("M-22 124 L-17 122 M48 112 Q58 98 58 107 L51 116 M28 116 L21 119","#78312e",1.4);
+  if(m.speak){
+    draw("M-32 135 Q-22 128 -3 133 Q-11 149 -22 144Z","#641e2a",ink,1.4);
+    flat("M-28 135 L-6 134 L-10 137 L-25 137Z",white);
+  }else{
+    draw("M-34 136 L-25 132 L-21 134 L-16 132 L-3 134 Q-19 150 -34 136Z","#aa3040",ink,1.1);
+    pen("M-34 136 Q-12 138 -2 133 M-5 131 L-1 135",ink,1.2);
+  }
+  draw("M-55 100 L-58 77 L-43 57 L-20 43 L28 52 L54 76 L46 107 L37 112 L39 96 Q1 89 -23 58 Q-52 75 -55 100Z",hair,ink,1.8);
+  pen("M-19 48 Q16 79 50 80 M-9 44 Q29 73 51 71 M-13 59 Q9 81 31 84 M-52 73 L-34 55 M3 45 Q36 50 51 63","#624440",1.6);
+  pen("M-56 74 Q-33 48 -23 48 Q11 77 57 74 M-24 42 L-22 72",gold,3);
+  for(let i=0;i<7;i++)oval(-10+i*10,62+4*i-.32*i*i,2.7,3,white,ink,.7);
+  jewel(-22,74,.88);
+  earring(50,124,1.22);
+  jewel(50,149,.72);
+  oval(49,158,3,4,white,ink);
+}
+function lady(m){
+  const rose="#be3b54", dark="#72273f", pink="#e0646b";
+  draw("M-87 361 Q-140 396 -138 478 L-102 780 L116 780 L132 451 Q131 395 82 364Z",rose,ink,3);
+  flat("M-130 437 L-97 529 L-110 464 L-61 564 L-100 437 L-28 491 L-40 424 L104 549 L-36 389Z",dark);
+  pen("M-85 423 Q-61 481 -4 562 M-54 395 Q9 467 79 514 M-105 449 L-87 551 M44 430 L117 559",ink,1.8);
+  draw("M-33 141 L-36 172 Q-43 180 -94 191 L-94 286 Q-69 326 -88 367 Q-15 393 86 367 Q68 323 91 286 L104 192 L36 173 L28 135Z","#ce8052");
+  flat("M-32 141 L-33 176 L0 200 L25 173 L27 141 M-87 280 Q-36 335 79 300 L73 317 Q-31 348 -82 309 L-77 338Z","#9c4b34");
+  pen("M-80 184 L-13 205 M5 205 L45 188 M-6 345 Q-10 350 -6 354","#71322b",1.5);
+  draw("M86 187 Q119 189 131 217 L178 292 Q192 313 164 324 L93 366 L71 336 L130 297 L83 251","#ce8052",ink,2.7);
+  flat("M117 269 L139 298 L96 331 L147 305 L144 296 L162 301 L132 280Z","#9c4b34");
+  draw("M102 359 L91 379 L70 397 L63 397 L59 393 L54 394 L51 389 L44 389 L43 383 L56 359 L42 363 Q30 362 42 355 L75 338 L87 338","#da895a",ink,1.9);
+  pen("M53 389 L71 367 M60 393 L78 373 M65 397 L84 380 M56 359 L67 354 M123 311 L138 301");
+  draw("M-77 187 Q-105 186 -114 207 L-152 311 Q-163 343 -132 346 Q-105 340 -79 252Z","#ce8052",ink,2.7);
+  draw("M-74 185 L-36 178 Q-24 218 13 214 Q41 211 52 178 L93 190 Q123 193 139 235 L99 254 L90 245 L89 295 Q-14 319 -97 290 Q-115 268 -97 239 L-120 236 Q-119 198 -96 190Z",rose);
+  flat("M-99 263 Q-83 295 -19 264 Q7 300 83 257 L89 292 Q-16 316 -96 288Z M101 245 L97 208 L118 239Z",dark);
+  flat("M-97 247 Q-85 225 -45 226 L-76 233Z M2 236 Q43 214 62 236 L36 230Z",pink);
+  pen("M-98 282 Q-20 305 89 288 M98 249 L137 231 M-118 228 L-93 236",gold,6);
+  pen("M-99 249 L-83 211 M-24 248 Q-22 262 -15 265 M110 215 L127 234");
+  draw("M55 177 Q87 179 96 192 Q82 268 -99 387 L-130 433 Q53 348 102 213 L96 187Z","#f17565");
+  pen("M91 193 Q43 302 -118 415",gold,5);
+  pen("M85 196 Q44 285 -95 379 M95 212 Q82 275 -25 349",dark,2);
+  for(let i=0;i<3;i++){
+    group(-3,175,1+i*.14,0,()=>{
+      pen("M-43 4 Q0 88 44 4",ink,5);pen("M-43 4 Q0 88 44 4",i===1?white:gold,2.7);
+    });
+  }
+  jewel(-3,236);
+  draw("M-108 365 Q-6 395 84 362 L97 383 Q-4 415 -114 386Z",gold);
+  for(let i=-6;i<=6;i++)jewel(i*15-9,391-i*i*.37,.72);
+  pen("M-95 290 L-89 298 M-91 290 L-85 300 M-87 292 L-81 301 M32 318 L43 315 M37 320 L48 316 M105 269 L114 278 M116 282 L121 287 M63 195 L76 195 M80 202 L85 199 M-49 175 L-30 185","#672e30",1.15);
+  head(m,ladyHead);
+  // Presenting hand pivots at the elbow.
+  group(-137,323,1,m.arm,()=>{
+    draw("M17 -8 Q18 20 3 25 Q-15 31 -30 1 L-71 -92 L-40 -105 L-6 -53","#d98a5d");
+    flat("M-59 -85 L-29 -14 L-7 16 L9 21 Q-10 30 -26 4 L-67 -90Z","#a65538");
+    draw("M-67 -86 L-106 -110 L-129 -139 Q-130 -149 -121 -145 L-103 -129 L-117 -149 Q-116 -158 -108 -153 L-85 -132 L-96 -150 Q-96 -160 -87 -154 L-58 -124 L-39 -124 L-23 -140 Q-13 -141 -16 -130 L-42 -98 L-41 -88","#e19666",ink,2);
+    pen("M-103 -129 L-91 -119 M-85 -132 L-75 -125 M-71 -118 Q-49 -122 -46 -114 M-57 -111 L-62 -102 M-123 -140 L-119 -140");
+    group(-66,-163,.37,-.09,()=>{
+      if(m.facingRight)mirror(()=>stampFace(false));
+      else stampFace(false);
+    });
+    for(let i=0;i<5;i++){
+      group(-51+i*3.2,-88+i*8.5,1,-.37,()=>draw("M-21 -5 L21 -5 L23 4 L-22 5Z",i===2?rose:gold,ink,1.5));
+    }
+  });
+  for(let i=0;i<4;i++)group(104-i*6,335+i*4,1,-.6,()=>draw("M-4 -20 L4 -20 L4 19 L-4 19Z",i===1?rose:gold,ink,1.2));
+}
+
+
+// Potter, in a blue shoulder cloth.
+function potterHead(m){
+  draw("M-53 49 Q-67 93 -59 117 L-36 145 L54 120 L63 77 L50 42Z",hair);
+  draw("M-48 65 L35 51 L54 77 L51 108 L40 141 L9 154 L-40 135 L-49 116 Q-66 115 -67 98 Q-67 86 -54 91Z","#965434");
+  flat("M-51 86 L-36 106 L-30 70 L6 74 L50 81 L31 54 L-40 58Z","#68332c");
+  flat("M-25 78 L13 75 L14 88 M-28 105 L-1 110 L-11 117 M26 108 L47 101 L42 111Z","#c17a48");
+  draw("M-48 76 L-36 86 Q-38 110 -26 110 L1 119 L26 119 L46 108 L52 92 L55 124 L47 151 L39 162 L39 157 L26 173 L26 168 L14 184 L4 176 L5 181 L-19 168 L-19 174 L-39 154 Q-57 135 -48 76Z",hair);
+  eye(-11,96,-1,m.look,m.blink,m.brow);
+  group(36,95,.83,0,()=>eye(0,0,1,m.look,m.blink,0));
+  draw("M15 93 L26 113 Q26 119 15 118 L9 115 L3 116 Q-1 113 5 110","#ab5d36",ink,1.5);
+  pen("M4 115 L9 114 M15 116 L19 116 M-62 97 L-55 100 L-53 108");
+  draw("M-5 132 Q10 134 34 126 Q29 145 9 144Z","#f9e8d1",ink,1.7);
+  flat("M-6 131 Q4 131 12 134 L2 124 L22 120 L37 127 L19 116 L3 117 L-16 126Z",ink);
+  pen("M-40 119 Q-33 143 -20 146 M-40 132 L-33 148 M-27 137 Q-21 150 -7 155 M-17 151 L-10 161 M10 153 L14 169 M4 158 L6 167 M29 150 L25 161 M-6 123 L2 120 M21 121 L28 122","#62413c",1.8);
+  earring(-56,114,.97);
+  turban("#d9c5ac","#f3e2c8","#968273","#fff7e5");
+}
+function potter(m){
+  const blue="#27728b",dark="#174258";
+  draw("M-34 132 L-42 164 L-119 186 Q-154 198 -150 246 L-124 352 L-105 397 L107 398 L145 221 Q139 190 111 185 L41 163 L36 135Z","#9e5d3d",ink,3);
+  flat("M-44 163 L15 219 L32 171 L0 140 M-118 211 L-96 247 L-51 272 L-10 270 L4 263 L-11 292 L-102 317Z","#71372b");
+  pen("M-75 187 L-15 206 L-4 216 M-82 253 L-48 263 L-24 263 M-87 199 L-95 220");
+  pen("M-51 170 Q-23 223 10 241 L54 176",gold,3);
+  jewel(8,241);
+  draw("M-110 359 Q-129 431 -117 570 L-98 780 L125 780 L125 454 L110 349Z",blue);
+  flat("M-117 510 Q-84 468 -69 406 L-98 569 Q-72 505 -44 429 L-64 614 Q-32 465 37 388 L69 390 L31 477 L16 598 L68 450 L96 481 L110 362 L-97 370Z","#16465b");
+  pen("M-92 446 Q-105 483 -109 516 M-60 426 Q-56 467 -91 538 M-38 443 L-62 549 M27 409 Q-4 452 -19 555 M73 444 Q48 498 47 612 M84 441 L106 529 M102 414 L114 486",ink,1.55);
+  draw("M65 170 L109 181 Q149 186 153 219 Q141 352 -112 455 L-124 395 L-118 338 Q5 311 65 170Z",blue,ink,3);
+  flat("M72 178 Q54 269 -88 329 Q11 298 59 241 Q41 285 -30 324 Q67 297 107 180 L117 185 Q103 262 26 322 L-105 390 L-118 343Z",dark);
+  pen("M74 179 Q21 302 -117 347 M91 181 Q33 318 -116 365 M135 206 Q126 295 -82 412",ink,1.6);
+  pen("M99 184 Q57 320 -118 379 M132 266 Q82 365 -114 442","#eabd76",4);
+  head(m,potterHead);
+  draw("M123 194 Q149 198 155 252 L171 334 Q171 352 148 366 L67 399 L38 363 L113 324 L109 255","#9e5d3d");
+  pen("M113 325 L142 326 M115 259 L154 252",ink,1.8);
+  group(33,300,1,-.1,jar);
+  draw("M-134 199 Q-153 215 -157 255 L-166 343 Q-165 368 -137 367 L-7 354 L2 319 L-95 304 L-91 240","#a76140",ink,2.7);
+  flat("M-151 251 L-153 336 Q-152 355 -127 354 L-48 348 L-130 365 Q-164 369 -164 340Z","#78392d");
+  draw("M-22 319 Q-14 311 -10 294 Q-4 289 -1 302 L1 315 L32 325 Q40 329 33 335 Q39 344 28 346 Q27 353 20 354 Q18 360 9 360 L-25 351","#b47147",ink,1.8);
+  draw("M99 352 L77 349 L39 368 Q34 374 41 378 Q32 387 45 389 Q44 396 52 396 Q55 404 67 400 L98 388","#b47147",ink,1.8);
+  pen("M6 326 L33 335 M0 335 L28 346 M-4 345 L20 354 M41 378 L63 368 M45 389 L68 378 M52 396 L76 386 M-118 307 L-95 304 M-120 320 L-95 313");
+  draw("M-40 311 L-24 313 L-32 358 L-47 360Z M-155 238 L-94 245 L-97 263 L-157 256Z",gold,ink,1.7);
+  pen("M-35 312 L-42 358 M-153 243 L-94 250 M-156 253 L-99 259",ink,1.3);
+}
+function jar(){
+  const clay="#bf6945";
+  draw("M-44 -75 Q-27 -58 -50 -44 C-115 -8 -61 66 -33 75 L31 75 C58 65 115 -7 50 -44 Q27 -58 43 -75Z",clay,ink,3);
+  flat("M26 -68 C19 -32 62 -32 53 13 Q43 56 -18 68 L31 73 C68 53 101 -14 49 -43 Q28 -54 41 -72Z","#884334");
+  oval(0,-75,48,10,"#e48e5c",ink,2.8);
+  oval(0,-75,37,5,"#512a28");
+  pen("M-61 -31 Q4 -13 61 -31 M-70 -17 Q0 2 71 -17 M-69 20 Q0 42 69 20 M-60 37 Q0 56 61 37","#43232a",5);
+  pen("M-65 -24 Q0 -5 66 -24 M-66 29 Q0 50 65 29",gold,3);
+  for(let i=-3;i<=3;i++)group(i*20,13-i*i*.95,1,-i*.075,()=>draw("M-10 -13 L0 12 L10 -13 L0 -4Z","#3a2527",ink,1));
+  flat("M-40 -72 Q-33 -64 -18 -67 L-20 -49 L-46 -38 L-56 -39 L-36 -52Z","#e69562");
+  pen("M57 -19 L46 -9 M65 -17 L53 -7 M72 -14 L60 -5 M51 40 L36 56 M41 44 L31 55 M32 46 L27 52 M-23 -58 L-8 -54 M-30 -54 L-15 -50","#6a362c",1.25);
+}
+
+
+// One drawing serves as the carved animal, the relief in wet clay and the living bull.
+function bull(colour,blink=false,tail=0){
+  const coat=colour?"#ead7b4":"#473931", deep=colour?"#b28a69":"#292322";
+  const edge=colour?ink:"#372d27", detail=colour?"#593932":"#ccb594";
+  const b=(d,c=coat,w=2)=>draw(d,c,edge,w);
+  const line=(d,w=1.25)=>pen(d,detail,w);
+  b("M-46 26 L-36 51 L-32 78 L-37 86 L-22 86 L-27 56 L-23 28 M35 30 L29 55 L35 76 L29 86 L43 86 L41 63 L57 28Z",deep);
+  group(70,1,1,tail,()=>{
+    pen("M-2 -2 Q14 -1 13 26 T18 57",edge,4);
+    pen("M-2 -2 Q14 -1 13 26 T18 57",coat,1.7);
+    b("M17 50 Q29 58 22 74 Q21 66 16 65 L14 68 Q11 59 17 50Z",edge,1);
+  });
+  b("M-66 2 Q-51 -9 -46 -27 C-40 -47 -26 -36 -21 -20 Q-16 -3 8 -6 Q39 -12 64 -6 Q79 0 72 22 L66 39 L72 52 L65 76 L68 88 L50 88 L57 79 L60 56 Q49 49 43 35 Q25 44 -5 41 L-35 36 L-46 53 L-49 78 L-46 89 L-63 89 L-57 78 L-58 48 Q-68 43 -65 33 L-74 15Z");
+  flat("M-62 27 Q-43 30 -31 19 Q-29 39 -4 38 L26 37 L41 31 L47 18 L49 36 L65 53 L60 77 L61 55 L44 35 Q20 45 -33 36 L-46 54 L-48 75 L-48 47 L-56 42Z",deep);
+  line("M-48 -14 Q-40 -29 -34 -17 M-49 -9 Q-31 -15 -25 6 M-44 -7 Q-29 1 -28 20 M-40 1 Q-30 15 -34 29 M-38 20 Q-45 34 -51 36 M-21 -5 Q-10 3 8 1 M46 5 Q36 17 43 35 M58 18 L53 34 L65 47 M66 56 L63 64 M-54 49 L-53 65");
+  b("M-66 5 C-85 -8 -91 -20 -87 -38 Q-80 -14 -57 -10 L-53 5Z",deep);
+  b("M-59 8 Q-42 -9 -32 -3 Q-40 12 -54 12Z");
+  line("M-53 7 L-39 0");
+  b("M-74 2 L-58 -3 L-54 11 L-60 20 L-71 27 L-81 39 L-94 34 L-96 27 L-84 18 L-81 6Z");
+  b("M-78 7 Q-79 -2 -71 -7 Q-59 -14 -60 -37 Q-46 -20 -68 4Z",colour?"#eac37e":coat);
+  line("M-74 1 Q-56 -14 -59 -25 M-77 18 L-86 24 M-92 32 L-82 34 L-79 30");
+  b("M-96 27 L-82 30 L-80 38 L-88 38 L-96 34Z",deep,1.2);
+  oval(-92,30,2.1,1.5,colour?ink:detail);
+  if(blink)line("M-77 13 L-66 11",2);
+  else{
+    oval(-72,12,5.4,3.3,colour?white:detail,edge,1.4,-.34);
+    oval(-74,12,2.2,2.8,ink);
+    line("M-78 10 L-67 6",1.7);
+  }
+  flat("M-58 82 L-48 81 L-46 89 L-63 89Z M-35 81 L-24 80 L-21 87 L-38 87Z M31 81 L42 80 L44 87 L28 87Z M55 82 L66 80 L69 89 L49 89Z",edge);
+  line("M-50 -6 Q-43 8 -60 28 M-47 -8 Q-38 12 -59 33",1.6);
+  if(colour){
+    flat("M-44 -16 Q-37 -49 -24 -20 Q-37 -32 -44 -16 M-20 -9 Q-8 0 28 -5 L15 -2 Q-15 4 -20 -9 M40 -4 Q68 -12 70 9 Q63 -3 40 -4Z","#fff4da");
+    line("M-63 34 L-56 41 M-61 32 L-56 38 M-58 31 L-54 36 M-36 24 Q-34 29 -35 32 M-32 25 L-31 30 M-11 35 Q8 39 23 35 M47 33 L50 38 M48 30 L51 34 M49 27 L51 30 M63 11 Q61 20 57 24 M-56 76 L-51 75 M-54 65 L-54 70",.83);
+    draw("M-52 -1 Q-37 13 -58 36 L-55 40 Q-32 16 -49 -4Z","#ae3431",ink,1);
+    draw("M-55 38 L-51 40 L-50 46 L-60 45Z",gold,ink,.85);
+    oval(-55,46,1.6,1.6,ink);
+  }
+}
+// All six marks use the same paths on the stone, in the enlarged line,
+// and on the paper. Spacing is measured from the middle of the inscription.
+const marks=[
+  [-77,"M-87 -14 L-77 -1 L-66 -15 M-77 -1 L-76 16 M-86 6 L-67 5"],
+  [-52,"M-57 -14 L-56 14 M-47 -14 L-46 14"],
+  [-27,"M-27 -17 Q-43 -1 -27 10 Q-12 -2 -27 -17 M-33 17 L-21 5 M-33 6 L-21 17"],
+  [5,"M-7 -15 L-1 13 L13 13 L18 -16 M-10 -8 L20 -9 M6 -17 L6 3"],
+  [41,"M29 14 L40 -16 L53 14 M33 6 L49 6"],
+  [74,"M61 -15 L87 -14 L77 1 L87 15 L61 15 L71 1Z M74 -14 L74 14"]
+];
+function signs(c){
+  for(const [,path] of marks)pen(path,c,3.1);
+}
+const faceOutline="M-106 -92 L-99 -105 L-53 -107 L-47 -103 L39 -106 L95 -104 L106 -92 L104 -17 L100 -10 L104 3 L105 93 L98 102 L53 106 L-58 104 L-93 107 L-104 97 L-105 31 L-101 23 L-106 15Z";
+function stampFace(clay){
+  const carved=clay?"#572d23":"#362f2b", rim=clay?"#ed9b64":"#fff6dc";
+  draw(faceOutline,clay?"#b86340":"#d6c4a4",clay?"#783722":ink,3);
+  flat("M-103 -88 L-79 -102 L-93 -81 L-96 18 L-103 12 M104 20 L88 66 L92 -7 L103 -25 M-102 94 L-59 88 L18 96 L96 83 L101 95 L48 102 L-89 104Z","#512e242e");
+  pen("M-98 11 L-99 -93 L-89 -98 L-24 -98 M-14 -99 L89 -98 L97 -89 M-97 57 L-97 91 L-89 96",rim,2.2);
+  pen("M103 -65 L90 -47 L90 -40 L79 -34 M-103 44 L-90 51 L-84 68 M78 104 L76 94 L66 92 M-13 -104 L-23 -92","#3d2a2388",1.2);
+  group(1,-71,1,0,()=>signs(rim));group(0,-73,1,0,()=>signs(carved));
+  pen("M-91 -48 L90 -49 M-85 89 L81 89",carved,1.6);
+  group(2,0,.95,0,()=>bull(false));
+  const r=createRng(28);
+  for(let i=0;i<308;i++)oval(r()*194-97,r()*193-96,r()*1.9,.3+r()*.65,i%3?"#1f121326":"#fff8d35c",null,0,i);
+}
+// Orthographic projection of two planes meeting along the edge of the stone.
+function stone(angle=0){
+  const rot=new THREE.Matrix4().makeRotationY(angle);
+  const x=new THREE.Vector3(1,0,0).applyMatrix4(rot).x;
+  const z=new THREE.Vector3(0,0,1).applyMatrix4(rot).x;
+  // The boss stays on the far side until the face turns away.
+  function boss(){
+    if(z>.001){
+      g.save();g.transform(z,0,0,1,0,0);
+      draw("M-48 -58 Q-146 -43 -131 14 Q-128 49 -48 61Z","#ac9577",ink,3);
+      oval(-86,1,17,18,"#362e29",ink,3);
+      pen("M-115 -25 Q-83 -51 -55 -46","#dbc7aa",4);
+      g.restore();
+    }
+  }
+  if(x>=0)boss();
+  if(z>.001){
+    g.save();g.transform(z,0,0,1,-103*x,0);
+    draw("M-50 -91 L0 -92 L0 96 L-46 93 L-53 88Z","#8b755d",ink,3);
+    pen("M-44 -79 L-44 76","#dbc7aa",4);g.restore();
+  }
+  if(x>.001){g.save();g.scale(x,1);stampFace(false);g.restore()}
+  if(x<0){
+    g.save();g.translate(-50*z,0);g.scale(x,1);
+    draw(faceOutline,"#bda686",ink,3);
+    pen("M-90 -91 L-47 -93 M-40 -92 L88 -91 L91 -35 M-88 71 L-87 88 L3 91","#f6e5c3",3);
+    pen("M-98 54 L-83 48 L-78 38 M-82 48 L-74 49 M64 -103 L51 -86 L55 -78 L44 -66 M72 100 L64 92 L68 78","#76604a",1.4);
+    const r=createRng(83);
+    for(let i=0;i<470;i++)oval(r()*182-91,r()*184-92,r()*2,.4+r()*.9,i%3?"#43291b39":"#fff1bd6e",null,0,i);
+    oval(1,12,70,69,"#5e423489");
+    g.restore();
+    boss();
+    g.save();g.translate(-88*z,0);g.scale(-x,1);
+    draw("M-63 -10 C-54 -83 37 -85 59 -20 Q70 0 53 39 Q32 68 -8 63 Q-71 56 -63 -10Z","#91795e",ink,2.6);
+    draw("M-62 -12 Q-52 -74 9 -65 Q68 -51 58 2 Q48 54 -14 46 Q-66 35 -62 -12Z","#d7c4a3",ink,2.1);
+    draw("M-61 -3 Q-5 -37 57 -12 L55 0 Q7 -13 -57 12Z","#897257","#614833",1.4);
+    pen("M-57 -6 Q-8 -35 52 -16 M-53 -28 Q-39 -60 -7 -59","#fff2d1",3.8);
+    oval(47,-5,8,12,"#443024",ink,1.5,.14);
+    pen("M-30 46 L-21 56 M-20 49 L-12 57 M-10 50 L-4 56 M48 21 L39 37 M53 24 L46 38 M-76 71 L-58 59 M-71 76 L-60 69","#634834",1.35);
+    g.restore();
+  }
+}
+function clayPad(pressed){
+  draw("M-131 -27 C-151 -103 -70 -132 -12 -124 Q106 -145 128 -67 Q160 34 120 89 Q84 146 -38 130 Q-157 128 -131 -27Z","#9b4c35",ink,3);
+  draw("M-130 -36 C-135 -122 -52 -127 8 -126 Q121 -141 130 -45 C151 86 102 128 29 121 Q-117 138 -129 71Z","#ce7950","#683421",2);
+  pen("M-124 28 L-117 62 L-121 89 M-114 -58 Q-108 -103 -61 -111 M36 -118 Q103 -119 113 -72","#f1a776",4);
+  pen("M-85 -117 L-71 -103 L-73 -91 M129 56 L110 46 L96 49 M-57 128 L-49 109 L-36 97 M-110 96 L-99 86","#713425",2);
+  pen("M-120 47 Q-118 97 -87 103 M-112 36 Q-113 74 -95 86 M-104 -63 Q-99 -100 -48 -106 M63 -106 Q106 -95 114 -48 M54 -103 Q109 -85 109 -38 M74 105 Q120 82 121 27 M114 36 Q112 61 100 72","#8b42299e",1.4);
+  const r=createRng(254);
+  for(let i=0;i<660;i++)oval(r()*218-109,r()*211-106,.8+r()*2,.4+r()*1.1,i%4?"#742d1839":"#ffca988c",null,0,i);
+  if(pressed)mirror(()=>{
+    draw(faceOutline,"#793b26","#efaa76",8);
+    group(2,3,.95,0,()=>stampFace(true));
+  });
+}
+
+
+// Fixed print grain, a slightly bowed ruling and the fibrous stock of the comic aside.
+function sheet(n,fn){
+  const c=document.createElement("canvas");c.width=c.height=n;
+  fn(c.getContext("2d"),n);return c;
+}
+const grain=g.createPattern(sheet(512,(c,n)=>{
+  const pix=c.createImageData(n,n), r=createRng(771);
+  for(let i=0;i<pix.data.length;i+=4){
+    const v=r()<.5?0:255;
+    pix.data[i]=pix.data[i+1]=pix.data[i+2]=v;
+    pix.data[i+3]=r()*8;
+  }
+  c.putImageData(pix,0,0);
+}),"repeat");
+const paper=sheet(1152,(c,n)=>{
+  const img=c.createImageData(n,n),r=createRng(88);
+  for(let i=0;i<n*n;i++){
+    const u=i%n,v=(i/n)|0;
+    const a=224+noise2D(u/93,v/93,93)*8+noise2D(u/32,v/32)*7+noise2D(u/6,v/6,8)*4+9*r()-5;
+    img.data.set([a,a,a+1,255],4*i);
+  }
+  c.putImageData(img,0,0);
+  for(let i=0;i<1840;i++){
+    const x=r()*n,y=r()*n;
+    c.beginPath();c.moveTo(x,y);
+    const dir=r()*TAU;
+    for(let j=1;j<(i%8)+2;j++)c.lineTo(x+j*4*cos(dir)+r()*5,y+j*4*sin(dir)+r()*5);
+    c.strokeStyle=i%3?"#ffffff52":"#2b1a2121";c.lineWidth=.3+r()*.9;c.stroke();
+  }
+  // A few broken creases with a pale lip, in the paper only.
+  for(let i=0;i<52;i++){
+    let x=r()*n,y=r()*n,dir=r()*TAU;
+    for(let j=0;j<5+i%14;j++){
+      const a=x,b=y;
+      dir+=r()-.5;x+=6*cos(dir);y+=6*sin(dir);
+      if(r()<.22)continue;
+      c.beginPath();c.moveTo(a,b);c.lineTo(x,y);
+      c.lineWidth=r()*1.1;c.strokeStyle="#362b3340";c.stroke();
+      c.save();c.translate(1,1);c.strokeStyle="#ffffffaa";c.stroke();c.restore();
+    }
+  }
+});
+function backdrop(pale,drift=0,opacity=1){
+  const {W,H}=st;
+  if(pale){g.drawImage(paper,0,0,W,H);return}
+  g.fillStyle=opacity<.6?"#25242a":"#232727";g.fillRect(0,0,W,H);
+  g.save();g.globalAlpha=.032;
+  g.drawImage(paper,0,0,W,H);g.restore();
+  g.save();
+  g.translate(-drift,0);
+  g.strokeStyle="rgba(152,172,166,"+(.21*opacity)+")";g.lineWidth=2.3;
+  g.beginPath();
+  for(let i=-12;i<=12;i++){
+    const x=W/2+103*i,y=H/2+103*i,bow=(y-H/2)*.067;
+    g.moveTo(x*.975+W*.0125,-10);g.quadraticCurveTo(x*1.026-W*.013,H*.5,x*.975+W*.0125,H+10);
+    g.moveTo(-120,y-bow);g.quadraticCurveTo(W*.48,y+bow,W+120,y-bow);
+  }
+  g.stroke();g.restore();
+}
+function finish(dark){
+  const {W,H}=st;
+  const edge=g.createRadialGradient(W*.43,H*.43,140,W/2,H*.5,Math.hypot(W,H)*.52);
+  edge.addColorStop(0,"#fff3d008");edge.addColorStop(.59,"#22102100");edge.addColorStop(1,dark?"#06041348":"#332b391d");
+  g.fillStyle=edge;g.fillRect(0,0,W,H);
+  g.fillStyle=grain;g.fillRect(0,0,W,H);
+  if(dark){
+    // Same shallow bow as the ruling, with the illustration cropped into the aperture.
+    const x=st.isPortrait?24:56, y=st.isPortrait?57:39;
+    const border=new Path2D();
+    border.rect(0,0,W,H);border.moveTo(x,y);
+    border.quadraticCurveTo(W*.5,0,W-x,y);
+    border.quadraticCurveTo(W-x*.32,H*.5,W-x,H-y);
+    border.quadraticCurveTo(W*.5,H,x,H-y);
+    border.quadraticCurveTo(x*.32,H*.5,x,y);
+    g.fillStyle="#060607";g.fill(border,"evenodd");
+  }
+}
+const type='"Superclarendon", Rockwell, Georgia, "DejaVu Serif", serif';
+function word(s,x,y,size,c,w,role="dialogue",spacing=0){
+  const book=role==="subject"||role==="date"||role==="place"||role==="material";
+  st.drawText(s,x,y,{family:book?'Rockwell, "American Typewriter", '+type:type,weight:book?700:800,align:"center",baseline:"middle",size,
+    maxWidth:Math.min(w,st.safe.w-12),color:c,strokeColor:c,strokeWidth:size*(book ? .011 : .007),role,letterSpacing:spacing});
+}
+function bubble(text,x,y,width,k,light=false,side=0){
+  group(x,y,k,.024,()=>{
+    const a=width/2;
+    const path=new Path2D();
+    path.roundRect(-a,-58,width,116,14);
+    const tail=side*(a-62);
+    path.moveTo(tail+38,53);path.lineTo(tail+side*89,103);path.lineTo(tail-38,53);
+    paint(path,light?white:"#1f1d20",null);
+    word(text,0,-2,65,light?ink:white,width-55);
+  });
+}
+function arrow(x,y,cx,cy,ex,ey,u,c=sun){
+  if(u<=0)return;
+  const ax=x+(cx-x)*u,ay=y+(cy-y)*u,bx=cx+(ex-cx)*u,by=cy+(ey-cy)*u;
+  const tipX=ax+(bx-ax)*u,tipY=ay+(by-ay)*u;
+  g.beginPath();g.moveTo(x,y);g.quadraticCurveTo(ax,ay,tipX,tipY);
+  g.strokeStyle=c;g.lineWidth=9;g.stroke();
+  group(tipX,tipY,Math.min(1,u*4),Math.atan2(by-ay,bx-ax),()=>flat("M14 0 L-42 -29 L-31 0 L-44 28Z",c));
+}
+function pose(t,look,brow,tilt,speak=0,arm=0){
+  const blink=t%2.7;
+  return {look,brow,tilt,arm,blink:blink>1.29&&blink<1.42,speak:speak>0&&speak<.64&&sin(speak*22)>-.18};
+}
+function frame(x,y,k,art,m){
+  group(x,y,k,0,()=>stretch(art===lady ? .91 : .85,1,()=>art(m)));
+}
+// A curved row of small finds echoes the same two objects in the next shot.
+function collection(t,push,turn){
+  flat("M-129 -72 C-159 -164 -44 -174 48 -120 Q156 -62 155 45 Q153 110 113 103 L50 91Z",sun);
+  oval(-49,34,114,111,"#397585",null,0,-.28);
+  group(-52,36,.811+.04*push,-.16+.091*push,()=>stone(.62-.35*push+.24*turn));
+  gleam(13,-42,1.04*sin(PI*ease(t,.42,.85)));
+  const roundel=(x,y,k,angle,ceramic)=>group(x,y,k,angle,()=>{
+    oval(2,3,26,26,"#6e412f",ink);
+    oval(0,0,26,25,ceramic?"#c07949":"#d7c5a5",ink);
+    oval(0,0,22,21,null,"#663d2d",1.25);
+    for(let j=0;j<12;j++)group(0,0,1,j*PI/6,()=>oval(0,-15,2.6,5,ceramic?"#793d2c":"#665644"));
+    oval(0,0,7,7,"#3b2b23","#fae4ba",2);
+    pen("M-20 -8 Q-13 -22 0 -22","#fff1ca",2.1);
+  });
+  roundel(-81,-105,.93,.1,false);
+  roundel(-13,-94,1.01,-.25,true);
+  group(53,-63,.331,.16,jar);
+  group(97,-6,.195,-.16,()=>stampFace(false));
+  roundel(116,57,.88,.31,false);
+}
+function challenge(t){
+  const p=st.isPortrait;
+  const push=ease(t,0,1.35),nod=ease(t,1.46,.18)-ease(t,1.65,.31),turn=ease(t,2.54,.38);
+  const listen=ease(t,3.29,.32),pan=ease(t,3.48,1.12);
+  backdrop(false,15*push+27*pan,.08);
+  const drift=ease(t,1.25,2.45);
+  st.useCamera({zoom:1+.025*push+.009*drift+.011*pan,x:p?0:14*pan,y:p?0:8*push},()=>{
+    group(p?318:447,p?405:387,p?1.49:1.98,-.014,()=>collection(t,push,turn));
+    frame(p?779:1561,p?980:104,p?1.6:1.66,potter,pose(t+.81,-4+6*listen,2+6*listen,-.08+.11*listen));
+    frame(p?321:1010,p?857:184,p?1.88:1.74,chief,pose(t,-4+8*turn,2+7*turn,-.052+.066*nod+.105*turn-.05*pan,t-1.58));
+  });
+  const x=p?779:397,y=p?397:794,w=p?380:557;
+  group(x,y,1,.018,()=>{
+    word("c. 2500",-w*.105,0,p?87:137,white,w*.755,"date",1);
+    word("BCE",w*.397,p?15:23,p?34:53,white,w*.211,"date",1);
+    g.fillStyle=white;g.fillRect(w*.294,p?-17:-25,w*.21,6);
+    g.fillRect(-w/2,p?48:68,w,5);
+    g.fillStyle="#070709";g.fillRect(-w/2-9,p?67:88,w+18,p?77:92);
+    word("INDUS VALLEY",0,p?106:134,p?48:63,"#91ace2",w-22,"place",2.6);
+  });
+  if(p)arrow(204,609,182,770,308,768,ease(t,.8,.67));
+  else arrow(626,211,1089,-4,1263,153,ease(t,.8,.67));
+  group(p?587:1290,p?733:282,snap(t,1.6),p?-.085:-.104,()=>{
+    if(p)word("read it.",0,0,121,sun,489);
+    else{
+      word("read",0,-22,111,sun,262);
+      word("it.",1,89,107,sun,154);
+    }
+  });
+}
+function volunteers(t){
+  const p=st.isPortrait;
+  const pan=ease(t,0,.8),offer=ease(t,.83,.53),reply=ease(t,1.68,.32),glance=ease(t,2.57,.32);
+  const lookBack=ease(t,3.26,.32),lean=ease(t,3.35,1.24);
+  backdrop(false,34*pan+12*lean);
+  const hold=ease(t,.58,3.19);
+  st.useCamera({zoom:1+.022*reply+.022*hold+.028*lean,x:p?0:-42+50*pan+36*lean,y:p?21*reply:0},()=>{
+    frame(p?273:434,p?139:131,p?1.42:1.43,potter,pose(t+.31,4-6*lookBack,7*lookBack,.06-.132*pan+.086*lookBack));
+    frame(p?780:901,p?176:65,p?1.43:1.57,chief,pose(t+1,4-8*glance,2+7*reply-.9*lean,-.028+.103*glance-.02*lean));
+    if(p){
+      g.save();
+      g.clip(new Path2D("M-90 772 L312 751 L355 763 L619 747 L647 753 L1180 708 V2050 H-90Z"));
+      backdrop(false,-28,.38);
+      g.restore();
+      pen("M-90 772 L312 751 L355 763 L619 747 L647 753 L1180 708",ink,9);
+    }
+    frame(p?628:1523,p?916:270,p?2.07:1.43,lady,
+      pose(t+.52,-4+6*glance,1+7*reply,.04-.12*reply+.075*lean,t-1.9,-.12+.25*offer-.114*reply-.078*lean));
+  });
+  bubble("You first.",p?605:1513,p?805:148,p?480:408,snap(t,1.9),true);
+}
+// A cutaway to the potter's stall. The roofline, river traffic and foreground
+// sit on separate planes. The jar and its tag recur from the preceding shot.
+function riverTown(t,pan){
+  const p=st.isPortrait,x=p?540:453,y=p?345:535,w=p?908:681,h=p?480:865;
+  group(x,y,1,-.014,()=>{
+    const mask=new Path2D();
+    mask.roundRect(-w/2,-h/2,w,h,13);
+    g.save();g.clip(mask);
+    g.translate(-w/2,-h/2);g.scale(w/680,w/680);
+    if(p)g.translate(0,-327);
+    const sky=g.createLinearGradient(0,20,40,570);
+    sky.addColorStop(0,"#87a1a1");sky.addColorStop(.41,"#f3dab0");sky.addColorStop(.91,"#eeae69");
+    g.fillStyle=sky;g.fillRect(0,0,680,880);
+    oval(441,228,95,95,"#fff7cf");
+    flat("M-30 242 Q34 225 81 229 L127 208 L303 216 L134 236 M344 238 L488 206 L566 218 L732 209 L739 242Z","#fff5cd89");
+    const r=createRng(994);
+    group(-14*pan,0,1,0,()=>{
+      flat("M0 365 L95 314 L130 323 L237 270 L323 318 L440 298 L483 313 L652 245 L728 286 V491 H0Z","#bc8d6b");
+      for(let i=0;i<38;i++){
+        const u=i*19,v=348+r()*37;
+        g.fillStyle=i%2?"#cd955c":"#dcac71";g.fillRect(u,v,27+r()*30,93);
+        g.fillStyle="#a86643";g.fillRect(u,v,9,96);
+        g.fillStyle="#ab6d46";g.fillRect(u+17,v+12,5,12);
+      }
+      // Sunlit brick courses on the wharf.
+      for(const [u,v,s] of [[208,301,.61],[418,282,.81],[519,260,1.03],[99,351,.7],[593,342,.85],[24,294,1.05]]){
+        group(u,v,s,0,()=>{
+          draw("M-62 0 L38 0 L38 170 L-62 170Z","#dca268","#663a29",1.9);
+          draw("M38 0 L84 19 L84 170 L38 170Z","#8b4e36","#673f2f",1.5);
+          flat("M-65 -9 H42 L84 10 V20 L38 5 H-65Z","#f3c281");
+          flat("M-65 6 H38 L85 22 V37 L38 18 H-65Z","#71352781");
+          flat("M-48 34 H-33 V63 H-48Z M-22 34 H-7 V63 H-22Z M7 28 H20 V64 H7Z M-34 88 H4 V170 H-34Z M51 42 L70 49 V93 L51 88Z","#432e29");
+          pen("M-54 34 H-29 M-25 34 H-2 M-41 89 H9 M-53 104 H-44 M10 127 H28 M13 141 H36 M-33 76 H4 M12 73 H28","#9b5a38",4);
+          for(let j=0;j<6;j++)oval(18*j-56,10,3.7,4.1,"#553321");
+        });
+      }
+      draw("M-16 454 L227 449 L333 420 H714 V489 H-16Z","#af7347","#6c462e",2);
+      pen("M304 438 H705 M285 447 H704 M268 459 H695 M232 471 H691 M200 483 H703","#704029",4);
+      g.fillStyle="#698788";g.fillRect(0,487,720,258);
+      for(let i=0;i<240;i++){
+        g.fillStyle=["#ffd689b8","#e6965f87","#46424b66","#fff2cb9e"][i%4];
+        g.fillRect(r()*712,487+r()*152,3+r()*50,1+r()*3);
+      }
+      group(497-48*pan,531+2*sin(5*t),1,0,()=>{
+        draw("M-98 -14 Q-41 0 87 -10 L105 -24 L78 7 L-59 10Z","#753b23","#402827",3);
+        pen("M-80 -7 L-51 2 L72 -1 L93 -12","#cd834b",3);
+        pen("M-4 -7 L-7 -137 M-87 -14 L-7 -129 L82 -16","#472c26",3);
+        draw("M-2 -121 Q45 -106 59 -37 L0 -23Z","#fff1c0","#7f5036",2);
+        pen("M7 -108 Q36 -81 46 -42 M10 -101 L31 -42","#d49d6e",2.5);
+        pen("M-102 16 H-32 M-56 22 H42 M57 13 H97","#ffdb9a",3.5);
+      });
+    });
+    group(-32*pan,0,1,0,()=>{
+      flat("M-20 656 L718 596 V900 H-20Z","#73402d");
+      flat("M-20 632 L718 580 L718 727 L-20 846Z","#d4925b");
+      pen("M-10 736 L714 638 M-10 842 L716 725 M493 787 L708 744 M512 807 L712 762","#7f4731",5);
+      draw("M-50 95 Q57 104 119 174 L85 234 L61 512 L112 644 L-60 695Z","#563229",ink,4);
+      flat("M-18 189 Q220 24 478 59 L543 1 H-40Z","#553128");
+      pen("M42 266 Q119 160 318 146 L582 -20 M108 191 L137 83 L228 -13","#52332a",22);
+      for(let i=0;i<318;i++){
+        const a=r()*741,b=147-a*.25+r()*148;
+        oval(a,b,10+r()*37,6+r()*15,["#41432d","#777340","#98864b","#353a28","#4d5530"][i%5],null,0,r()*PI);
+      }
+      oval(285,738,234,33,"#37242882",null,0,-.045);
+      group(257,p?527:547,p?1.81:2.42,0,jar);
+      pen("M222 386 Q232 450 298 477 M233 380 Q244 445 303 475","#54352a",5);
+      group(317,517,.47,-.19,()=>stone(.34));
+    });
+    g.save();g.globalAlpha=.16;g.globalCompositeOperation="multiply";g.drawImage(paper,0,0,680,880);g.restore();
+    g.restore();paint(mask,null,"#0a0809",16);
+  });
+}
+function impression(t){
+  const p=st.isPortrait;
+  const hit=ease(t,.94,.66),lift=ease(t,1.8,.91),move=hit-lift;
+  const turn=ease(t,1.21,.365)-ease(t,1.89,.58),shock=sin(PI*ease(t,1.6,.21));
+  const pan=ease(t,0,4.8),a=p?340:1160,b=p?858:283,c=p?345:1163,d=p?1430:742;
+  const k=p?1.61:1.46,label=p?783:1581;
+  backdrop(false,21*pan+8*move);
+  riverTown(t,pan);
+  st.useCamera({zoom:1+.052*move,x:(p?0:16)*move,y:(p?21:8)*move,shake:shock*5,t,seed:109},()=>{
+    group(p?540:1342,d,1,-.007,()=>{
+      const rim=new Path2D();
+      rim.roundRect(p?-455:-457,p?-288:-230,p?910:914,p?576:464,22);
+      paint(rim,"#151518","#388589",16);
+    });
+    group(c,d,k*(1-.054*shock),.043,()=>clayPad(t>=1.6));
+    if(shock>0)for(let i=0;i<12;i++){
+      group(c,d,1,i*TAU/12,()=>group(144*k,0,shock,0,()=>flat("M0 -8 L58 0 L0 9",sun)));
+    }
+    const route=ease(t,.37,.82);
+    g.save();g.shadowColor="#faf7d38a";g.shadowBlur=15;
+    if(p)arrow(131,921,49,1039,151,1210,route,white);
+    else arrow(958,278,807,342,949,603,route,white);
+    g.restore();
+    const x=a+(c-a)*move+33*sin(PI*move),y=b+(d-b)*move;
+    group(x,y,k*(1+.14*sin(PI*move)),-.118+.161*move,()=>stone(.29+(PI-.29)*turn));
+  });
+  group(label,b,1-.06*move,-.031,()=>{
+    word("Stone seal",0,0,79,white,p?382:383,"material");
+    pen("M-159 59 L166 56",white,4);
+  });
+  const reveal=ease(t,2.36,.29);
+  group(label,d,1,-.023,()=>{
+    word("Clay",0,-51*reveal,78,sun,287,"material");
+    group(0,33,snap(t,2.51,.3),0,()=>word("impression",0,0,76,sun,p?331:348,"material"));
+  });
+}
+
+function heart(x,y,k,r){
+  group(x,y,k,r,()=>draw("M0 -12 C-36 -58 -96 -18 -51 14 L0 50 L54 10 C92 -28 29 -52 0 -12Z","#bd2a3a","#912134",2));
+}
+function easy(t){
+  const {isPortrait:p,W}=st;
+  const shift=ease(t,0,.68),punch=ease(t,1.32,.32),doubt=ease(t,3.03,.43);
+  backdrop(true);
+  st.useCamera({zoom:1+.023*shift+.016*doubt,x:p?0:21*doubt,y:p?-17*shift:-7*doubt},()=>{
+    const x=p?540:537,y=p?354:328;
+    const pop=snap(t,.09,.45);
+    group(x,y,(p?3.03:3.13)*(.81+.19*pop),0,()=>{
+      oval(0,88,102,4,"#443a3836");
+      const tail=-.27*sin(6*t)*ease(t,0,.45)-.39*sin(PI*ease(t,2.75,.52));
+      bull(true,t>2.23&&t<2.37,tail);
+    });
+    heart(x-378,y+12,(1+.035*sin(t*4))*.95*snap(t,.49),-.28);
+    heart(x+380,y-6,(1-.04*sin(t*4))*1.21*snap(t,.66),.21);
+    const nod=ease(t,1.38,.2)-ease(t,1.63,.28);
+    frame(p?540:1468,p?1061:57,p?2.17:2.61,chief,
+      {...pose(t+.05,-4+4*punch-4*doubt,6-5*nod+3*doubt,.054+.082*nod-.119*punch+.086*doubt,t-1.5),purple:true});
+  });
+  const x=p?W/2:525,y=p?775:792,w=p?795:927;
+  const v=ease(t,.25,.29);
+  group(x,y,1,-.008,()=>{
+    g.fillStyle=ink;g.fillRect(-w/2,-89,w*v,9);g.fillRect(w/2-w*v,70,w*v,9);
+    if(v>0)group(0,0,v,0,()=>word("That’s a bull.",0,-5,p?91:103,ink,w-45,"caption"));
+  });
+  bubble("nailed it.",p?548:1059,p?955:153,420,snap(t,1.5),false,p?0:1);
+}
+function banner(x,y,k){
+  group(x,y,k,-.022,()=>{
+    draw("M-375 -43 L-443 -51 L-408 4 L-442 56 L-321 48 L-321 17 L322 14 L322 51 L443 58 L406 4 L445 -52 L368 -45Z","#b88651",ink,4);
+    draw("M-382 -66 Q-41 -50 378 -67 L376 -9 L381 5 L376 60 Q-23 46 -378 61 L-374 31 L-381 18Z","#e6c68b",ink,4);
+    pen("M-365 -51 Q-31 -37 361 -53 M-361 47 Q-5 34 361 46","#835632",2);
+    pen("M-350 -45 L-283 -43 M265 -44 L333 -47 M-195 44 L-76 42","#fff0bd",4);
+    word("Still undeciphered.",0,-7,71,ink,703,"verdict");
+  });
+}
+const paperCut=2.63;
+function script(t){
+  const {isPortrait:p,W}=st;
+  const closer=ease(t,0,.67),question=ease(t,2.5,.35),reply=ease(t,3.34,.3),after=ease(t,4.13,.59);
+  const reveal=t>=paperCut,x=p?W/2:1379,y=p?367:407;
+  backdrop(reveal,-33*closer);
+  const lean=ease(t,0,2.58)-ease(t,2.68,.55)+.55*after;
+  st.useCamera({zoom:1+.017*lean+.042*reply,x:p?0:-16*reply,y:p?20*reply:0},()=>{
+    const rise=p&&!reveal?203*(1-ease(t,1.4,.66)):0;
+    group(p?428:429,p?1079-rise:256,p?2.03:2.09,0,()=>mirror(()=>{
+      const m=pose(t+.84,-4+5*question-4*after,2+7*question-5*after,
+        -.046+.16*question-.061*after,t-3.4,-.18+.25*closer-.095*question+.081*after);
+      frame(0,0,1,lady,{...m,facingRight:true});
+    }));
+  });
+  if(!reveal){
+    word("THE SCRIPT",x,p?207:192,p?89:96,white,786,"subject",3);
+    group(x,p?420:y,(p?1:.97)*(.85+.15*closer),-.018,()=>{
+      draw("M-392 -115 L388 -121 L394 114 L-394 118Z","#18161a","#398386",12);
+      group(0,0,3.79,0,()=>signs("#e7ceb1"));
+    });
+    if(p)arrow(823,1086+203*ease(t,1.4,.66),1046,893,945,563,ease(t,.43,.74),white);
+    else arrow(951,598,1047,642,1085,553,ease(t,.32,.64),white);
+  }else{
+    // Cut on her glance. The six signs take the place of the comic hearts.
+    group(x,y,1+.038*reply-.017*after,0,()=>{
+      word("THE SCRIPT",0,2,p?108:118,ink,p?826:844,"subject",2);
+      for(const [i,[origin,path]] of marks.entries()){
+        const col=i%3-1,row=i<3?-1:1;
+        const k=(col===0?5.56:3.92)*(p ? .85 : 1);
+        const pop=snap(t,paperCut+i*.04,.33);
+        const roll=col*.13-row*.052+.11*(1-pop)+.024*sin(4*t+i);
+        group(col*(p?277:302),row*(col===0?(p?188:204):168),k*(.66+.34*pop),roll,()=>{
+          g.translate(-origin,0);
+          pen(path,ink,6.95);pen(path,"#b8293a",5.19);
+        });
+      }
+    });
+  }
+  banner(x,p?768:880,snap(t,1.7,.38)*(p ? .91 : .95));
+  bubble("…moo?",p?410:395,p?946:140,369,snap(t,3.4));
+}
+const shots=[challenge,volunteers,impression,easy,script];
+st.start(t=>{
+  g.save();
+  g.lineJoin="round";g.lineCap="round";
+  const i=st.meta.chapters.findLastIndex(c=>t>=c.start);
+  shots[i](t-st.meta.chapters[i].start);
+  finish(i<3||(i===4&&t-st.meta.chapters[i].start<paperCut));
+  g.restore();
+});
+</script>
+</body>
+</html>
