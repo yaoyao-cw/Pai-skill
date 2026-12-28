@@ -36,6 +36,7 @@ PAI 的 agent skill 仓库。按领域分目录存放可被 Grok / Claude / 其�
   nihaixia/                       倪海厦视角的中医经方 Skill（六经辨证；伤寒/金匮/内经/本草/针灸 + 医案；jangviktor-web；无 LICENSE 文件，README 标 MulanPSL-2.0）
 自媒体/
   Easel/                          OpenClaw 自媒体 skill 包（ZJU-REAL）
+  summer-swimsuit-candid-pov/     成年人物夏季泳装 POV 抓拍提示词（huangguoyang）
   native-subtitle-quote-image/    原生字幕拼图：真实帧做成 3:4 社交长图（chengyi-ai）
   yichen-jianying-edit/           剪映无界面草稿生成/修改与可选原生导出（mcncarl/yichen-skills；私有核心另装）
   cy-carousel/                    AI 科技类小红书图文轮播（封面＋10 页，真实素材 + 手排；chengyi-ai）
