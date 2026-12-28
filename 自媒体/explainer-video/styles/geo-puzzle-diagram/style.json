@@ -1,0 +1,52 @@
+{
+  "id": "geo-puzzle-diagram",
+  "station": "05-finance-maps",
+  "stationTitleEn": "Business, Money & Global Maps",
+  "stationTitleZh": "商业拆解、财富逻辑与全球地图",
+  "order": 72,
+  "titleEn": "Geography Puzzles",
+  "titleZh": "地理冷知识图解",
+  "taglineEn": "Spot the difference between two maps, then follow a boat and a grain of silt to the answer.",
+  "taglineZh": "先对照两张地图找变化，再跟着一艘船、一粒泥沙解开谜底。",
+  "palette": [
+    "#E4CBA9",
+    "#4866A4",
+    "#548479",
+    "#FFDA16",
+    "#151419",
+    "#DA4328"
+  ],
+  "bgm": "docu_drone",
+  "demoTitleEn": "How Did an Ancient Port End Up Inland?",
+  "demoTitleZh": "古代港口乌尔，怎么到了内陆？",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Canvas 2D relief shading",
+    "Matched coastline maps",
+    "Three.js orthographic cutaway",
+    "Animated trade routes"
+  ],
+  "bestForEn": [
+    "Ancient coastlines and lost ports",
+    "Landlocked countries and trade routes",
+    "Geography quizzes with before-and-after maps"
+  ],
+  "bestForZh": [
+    "古海岸线与消失的港口",
+    "内陆国家与贸易路线",
+    "今昔地图对照与地理问答"
+  ],
+  "benchmarkChannel": {
+    "name": "KhAnubis",
+    "handle": "@KhAnubis",
+    "url": "https://www.youtube.com/@KhAnubis",
+    "subscribers": 312000,
+    "subscribersDisplay": "312K",
+    "referenceVideo": "https://www.youtube.com/watch?v=sQ0R-fcjM10",
+    "referenceTitle": "What Did the World Look Like 5,000 Years Ago?"
+  }
+}

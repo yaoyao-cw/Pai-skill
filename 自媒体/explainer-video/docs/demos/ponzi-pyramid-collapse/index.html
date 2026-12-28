@@ -1,0 +1,812 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Who Paid the First Investor?</title>
+  <script type="importmap">{"imports":{"three":"../../vendor/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from "three";
+import { ExplainerStage } from "../../runtime/stage.js";
+import { createPhysicalWorld, PhysicalMaterials } from "../../runtime/physical-world.js";
+import { TAU, clamp, lerp, smoothstep, spring, createRng, Easing } from "../../runtime/motion.js";
+import { resolveScene } from "../../runtime/cinema.js";
+
+const shots = [
+  ["Ponzi", " in a Nutshell", "Double your money? Who pays for that?"],
+  ["Ben", " puts in $100", "Ben hands the promoter a hundred dollars."],
+  ["Ada", " gets paid", "Ada invested first. She gets that cash."],
+  ["Whose", " money?", "Ada’s “profit” came straight from Ben."],
+  ["Deposits", " stop", "Now nobody new is paying in."],
+  ["The ", "collapse", "There’s no cash left to pay Ben."],
+];
+const chapters = shots.map(([a,b], i) => ({ title: a+b, start: i*4, end: i*4+4 }));
+const captions = chapters.map(({start,end}, i) => ({ start, end, text: shots[i][2] }));
+const events = [
+  [0.18,"stamp",0.65], [1.65,"chime",0.56], [3.95,"whoosh",0.58],
+  [4.65,"paper_flip",0.7], [6.1,"pop",0.6], [7.96,"whoosh",0.65],
+  [8.45,"data_tick",0.5], [8.88,"data_tick",0.55], [9.4,"chime",0.8],
+  [10.96,"paper_flip",0.65], [12.1,"marker",0.66], [13.25,"pop",0.5],
+  [14.9,"click",0.6], [16,"sub_drop",0.56], [17.1,"glitch",0.45],
+  [18.15,"riser",0.58], [19.12,"stamp",0.76], [20.05,"sub_drop",0.85],
+  [20.75,"stamp",0.52], [21.22,"click",0.4],
+].map(([t,sfx,gain]) => ({t,sfx,gain}));
+const st = new ExplainerStage({
+  id:"ponzi-pyramid-collapse", title:"Who Paid the First Investor?",
+  duration:24, fps:30, bg:"#BC2026", chapters, captions, events,
+});
+st.meta.bgm = "docu_drone";
+st.meta.narration = captions.map(c => c.text).join(" ");
+const ctx = st.ctx;
+const RED = "#BC2026", INK = "#090909", BEN = "#A2C51E", ADA = "#9EDDEF";
+const world = createPhysicalWorld("gallery-daylight", {floor:false, fogDensity:0, shadowSpan:7, exposure:0.83});
+const { scene, camera, sun, rim, hemi, renderer } = world;
+// Rake the key across +X. Leave the opposite face in a cooler, saturated half-tone.
+sun.position.set(10,8,0.3);
+sun.intensity = 2.65;
+rim.position.set(-6,4,-4);
+rim.color.setHex(0xb1e5ff);
+rim.intensity = 2.25;
+hemi.intensity = 0.5;
+scene.environmentIntensity = 0.34;
+const lamp = new THREE.PointLight(0xffb523,0,6,1.5);
+lamp.position.set(1.1,4.6,1.2);
+scene.add(lamp);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(60,60), new THREE.ShadowMaterial({opacity:0.12}));
+floor.rotation.x = -Math.PI/2;
+floor.receiveShadow = true;
+scene.add(floor);
+
+const heights = [0,1.03,2.08,3.12,5.18];
+const radius = y => 2.48*(1-y/5.19);
+const gold = PhysicalMaterials.brushedMetal("#FFBD28",0.59,0.23);
+const inlays = heights.slice(0,-1).map(()=>gold.clone());
+const colors = ["#FFBD12","#8FB11A","#008ACC","#F33228"];
+const cores = colors.map(color => new THREE.MeshStandardMaterial({
+  color, vertexColors:true, roughness:0.32, metalness:0.09, emissive:color, emissiveIntensity:0.055,
+}));
+// A narrow travelling studio reflection, clipped to the polished exterior.
+// Coincident faces share their vertices, so a fault cannot leak a white hairline.
+const shell = new THREE.ShaderMaterial({
+  transparent:true, depthWrite:false, polygonOffset:true, polygonOffsetFactor:-1, polygonOffsetUnits:-1,
+  uniforms:{ sweep:{value:0} },
+  vertexShader:`
+    varying vec3 eye;
+    varying vec3 face;
+    varying float polish;
+    attribute float finish;
+    void main() {
+      vec4 view = modelViewMatrix * vec4(position, 1.);
+      face = normalMatrix * normal;
+      eye = -view.xyz;
+      polish = finish;
+      gl_Position = projectionMatrix * view;
+    }`,
+  fragmentShader:`
+    varying vec3 eye;
+    varying vec3 face;
+    varying float polish;
+    uniform float sweep;
+    void main() {
+      if (polish < .01) discard;
+      vec3 n = normalize(face), v = normalize(eye);
+      vec3 ray = reflect(-v,n);
+      float edge = pow(1. - clamp(dot(n,v),0.,1.), 3.);
+      float s = dot(ray,vec3(.58,.46,-.22)) - sweep;
+      float stripe = 1. - smoothstep(.008,.032,abs(s));
+      float fine = 1. - smoothstep(.002,.006,abs(s-.048));
+      float light = .38*edge + .17*stripe + .26*fine + max(0.,polish-1.)*.34;
+      gl_FragColor = vec4(.82,.965,1.,min(.78,light*polish));
+    }`,
+});
+const pieces = [], faults = [];
+const rng = createRng("broken-vault");
+const vec = (x,y,z) => new THREE.Vector3(x,y,z);
+// Each shared boundary is sampled from the same fault profile on both pieces.
+// Break only the interior. The unbroken outer planes stay perfectly smooth.
+function fault(i,n,k,axis) {
+  if (i===0 || i===n) return i===0 ? -1 : 1;
+  const profile=[0,0.009,-0.02,0.06,-0.031,0.075,-0.04,0.012,0];
+  const offset=profile[axis ? 8-k : k]*(i%2 ? 1 : -1);
+  return 2*i/n - 1 + offset + 0.055*Math.sin(i*4+axis*2+n);
+}
+function makePiece(level, i, j, n) {
+  const bottom = heights[level], h = heights[level+1]-bottom;
+  const center = vec((2*i+1-n)/n*radius(bottom+h/2),bottom+h/2,(2*j+1-n)/n*radius(bottom+h/2));
+  const outer=[i===0,j===n-1,i===n-1,j===0];
+  const corners=[];
+  const rings = [0.008,0.053,0.124,0.232,0.45,0.57,0.78,h-0.064,h-0.008].map((dy,k) => {
+    const r = Math.max(0.005,radius(bottom+dy) - (k===0 || k===8 ? 0.042 : 0));
+    const point = (u,v) => vec(fault(u,n,k,0)*r,bottom+dy,fault(v,n,k,1)*r).sub(center);
+    const verts=[point(i,j),point(i,j+1),point(i+1,j+1),point(i+1,j)];
+    // Clip just the four exposed ridges. The crown bevel tapers to a point.
+    const edge = Math.min(0.055,r*0.105);
+    return verts.map((a,s)=>{
+      const prev=(s+3)%4, next=(s+1)%4;
+      if (!outer[prev] || !outer[s]) { corners.push(a); return [a,a]; }
+      const cut = k=>a.clone().lerp(verts[k],edge/a.distanceTo(verts[k]));
+      const pair=[cut(prev),cut(next)];
+      corners.push(...pair);
+      return pair;
+    });
+  });
+  const positions=[], tints=[], polish=[], brass=[];
+  function triangle(a,b,c,tone,finish) {
+    for (const v of [a,b,c]) {
+      if (finish===-1) { brass.push(v.x,v.y,v.z); continue; }
+      positions.push(v.x,v.y,v.z);
+      tints.push(tone,tone,tone);
+      polish.push(finish);
+    }
+  }
+  function quad(a,b,c,d,tone,finish) {
+    triangle(a,b,c,tone,finish);
+    triangle(a,c,d,tone,finish);
+  }
+  for (const lid of [0,8]) {
+    const ring=rings[lid].flatMap(([a,b])=>a===b?[a]:[a,b]);
+    if (!lid) ring.reverse();
+    for (let m=2;m<ring.length;m++) triangle(ring[0],ring[m-1],ring[m],lid?0.83:0.48,0.25);
+  }
+  for (let k=0;k<8;k++) {
+    const a=rings[k], b=rings[k+1];
+    for (let s=0;s<4;s++) {
+      const next=(s+1)%4;
+      const band=k===1, lip=k===7;
+      if (a[s][0]!==a[s][1]) {
+        quad(a[s][0],a[s][1],b[s][1],b[s][0],1.1,band ? -1 : 1.52);
+      }
+      const A=a[s][1], B=a[next][0], C=b[next][0], D=b[s][1];
+      if (outer[s]) {
+        quad(A,B,C,D,k===0 ? 0.42 : lip ? 1.18 : 1,band ? -1 : lip ? 1.38 : 1);
+      } else {
+        // Split both sides along the same diagonal, even on a twisted fault.
+        const tone=0.44+0.16*(1+Math.sin(3*k+s));
+        if (s<2) quad(A,B,C,D,tone,0);
+        else quad(B,C,D,A,tone,0);
+      }
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  const xyz=positions.concat(brass);
+  geo.setAttribute("position",new THREE.Float32BufferAttribute(xyz,3));
+  geo.setAttribute("color",new THREE.Float32BufferAttribute(tints.concat(Array(brass.length).fill(1)),3));
+  geo.setAttribute("finish",new THREE.Float32BufferAttribute(polish.concat(Array(brass.length/3).fill(0.6)),1));
+  // Map the brushed grain along the perimeter of each level.
+  const uv=[];
+  for (let m=0;m<xyz.length;m+=3) uv.push((xyz[m]+xyz[m+2])*0.36,xyz[m+1]);
+  geo.setAttribute("uv",new THREE.Float32BufferAttribute(uv,2));
+  geo.addGroup(0,positions.length/3,0);
+  if (brass.length) geo.addGroup(positions.length/3,brass.length/3,1);
+  geo.computeVertexNormals();
+  const group = new THREE.Group();
+  const body = new THREE.Mesh(geo,[cores[level],inlays[level]]);
+  body.castShadow = body.receiveShadow = true;
+  group.add(body);
+  // The tinted core sits just inside polished glass. Only exterior sides catch the sheen.
+  const glaze = new THREE.Mesh(geo,shell);
+  group.add(glaze);
+  scene.add(group);
+  // Assign one landing sector per piece, including the inner supports.
+  const perimeter = Math.max(Math.abs(i-(n-1)/2),Math.abs(j-(n-1)/2));
+  const inner = perimeter < (n-1)/2;
+  const crown = level===3;
+  const angle = Math.atan2(center.z,center.x) + (inner ? 0.36 : 0) + (rng()-0.5)*0.19;
+  // Part the lower courses in front of the lens. The cap falls through that gap
+  // and rolls onto its +X face, in view rather than under the other pieces.
+  const gap = angle-0.57;
+  const spread = angle + (gap<0 ? -1:1)*0.42*(1-smoothstep(0,1.12,Math.abs(gap)));
+  const range = [inner ? 2.72 : 4.18,inner ? 0.36 : 2.32,1.02,0][level] + rng()*0.78;
+  const dest = crown ? vec(2.58,0,1.64) : vec(Math.cos(spread)*range,0,Math.sin(spread)*range);
+  const start = 19.02 + level*0.265 + rng()*0.18;
+  const spin=vec(-Math.sin(angle),0,Math.cos(angle)).multiplyScalar(-(0.86+rng()*1.65));
+  if (crown) spin.set(0,0,-Math.PI/2-Math.atan(2.48/5.19));
+  const yaw=crown ? 0.96 : rng()*2.4-1.2;
+  // Solve the launch velocity from the actual landing face. Yaw leaves support height unchanged.
+  const flight=crown ? 0.91 : 0.43+0.15*level+0.12*rng();
+  const orientation=new THREE.Quaternion().setFromEuler(new THREE.Euler(spin.x,yaw,spin.z,"YXZ"));
+  const rest=Math.max(...corners.map(point=>-point.clone().applyQuaternion(orientation).y));
+  const velocity=(rest-center.y)/flight+4.9*flight;
+  pieces.push({group,center,dest,level,start,corners,spin,yaw,flight,velocity});
+  if (level===0) {
+    if (j===n-1 && i<n-1) faults.push({group, points:rings.map(r=>r[2][0]),side:"z"});
+    if (i===n-1 && j<n-1) faults.push({group, points:rings.map(r=>r[2][0]),side:"x"});
+  }
+}
+[4,3,2,1].forEach((n,l) => {
+  for (let i=0;i<n;i++) for (let j=0;j<n;j++) makePiece(l,i,j,n);
+});
+
+const tmp = new THREE.Vector3();
+function collapse(t) {
+  const pulse = smoothstep(8.7,9.45,t)*(1-smoothstep(10.2,11.5,t));
+  lamp.intensity = 6*pulse;
+  shell.uniforms.sweep.value = 0.94*Math.sin(t*1.51-0.4);
+  cores[3].emissiveIntensity = 0.055 + pulse*0.44;
+  const liftY=lerp(0.86,4.04,smoothstep(8,9.54,t));
+  inlays.forEach((metal,k)=>{
+    metal.emissive.setHex(0xffad12);
+    const accent=k===0 ? Math.exp(-((t-6.56)**2)/0.05)
+      : Math.exp(-((liftY-heights[k])**2)/0.094)*smoothstep(7.9,8.2,t);
+    metal.emissiveIntensity=0.06+1.36*accent;
+  });
+  for (const {group,center,dest,level,start,corners,spin,yaw,flight,velocity} of pieces) {
+    const age = Math.max(0,t-start);
+    const impact = Math.max(0,age-flight);
+    const slide = Easing.easeOutQuad(age/(flight+0.48));
+    const strain = level===0 ? smoothstep(17.25,19.2,t)*0.12*(1-slide) : 0;
+    group.position.copy(center).lerp(dest,slide);
+    group.position.x += strain*center.x;
+    group.position.z += strain*center.z;
+    const turn = smoothstep(0,flight,age)+0.075*Math.sin(impact*14)*Math.exp(-4*impact);
+    group.rotation.set(spin.x*turn,yaw*slide,spin.z*turn,"YXZ");
+    if (age>0) {
+      let contact=0;
+      for (const v of corners) contact=Math.max(contact,-tmp.copy(v).applyQuaternion(group.quaternion).y);
+      const bounce = (0.15+0.057*level)*Math.abs(Math.sin(impact*11))*Math.exp(-3.6*impact);
+      group.position.y = Math.max(contact,center.y + velocity*age - 4.9*age*age) + bounce;
+    }
+  }
+}
+
+// Each cut has its own lens, azimuth, elevation and subject placement.
+// Fit the intact silhouette before the spill so falling pieces cannot pump the zoom.
+function project(v) {
+  const p = v.clone().project(camera);
+  return [(1+p.x)*st.W/2,(1-p.y)*st.H/2];
+}
+function frame(t,i,p) {
+  const vertical = st.isPortrait;
+  const pull = smoothstep(18.65,20.26,t);
+  const move=0.36*p+0.64*smoothstep(0,1,p);
+  const send=smoothstep(4.45,6.84,t), climb=smoothstep(8,9.5,t), pay=smoothstep(9.55,11.28,t);
+  const reveal=smoothstep(12.3,15.35,t), push=smoothstep(16.15,18.65,t);
+  const settle=smoothstep(20.52,23.79,t);
+  const [az,el,distance,x,y,height] = [
+    [0.62+0.31*move,0.16-0.08*move,21,0.51,0.55,0.51+0.063*move],
+    [0.29+0.32*send+0.21*p,0.43-0.28*move,15,0.69-0.048*send,0.526,0.514+0.067*send+0.026*p],
+    [1.13-0.39*climb-0.32*move,0.11+0.23*move,14,0.365-0.056*pay,0.525,0.558+0.047*climb-0.09*pay],
+    [0.24+0.66*reveal+0.33*p,0.61-0.4*move,19,0.53-0.06*reveal,0.497,0.445+0.057*Math.sin(p*Math.PI)],
+    [1.03-0.36*push-0.17*p,0.25-0.17*push+0.24*pull,13,0.5,0.528,0.5+0.083*push-0.186*pull],
+    [0.69+0.23*p+0.34*settle,0.67-0.3*move,18,0.49+0.068*settle,0.425+0.038*move,0.388+0.082*move],
+  ][i];
+  const aim = vec(0,2.5,0);
+  camera.clearViewOffset();
+  camera.aspect = st.W/st.H;
+  camera.fov = 38;
+  camera.zoom = 1;
+  camera.position.set(Math.sin(az)*distance,aim.y+el*distance,Math.cos(az)*distance);
+  camera.lookAt(aim);
+  camera.updateProjectionMatrix();
+  camera.updateMatrixWorld();
+  const bottom = [-1,1].flatMap(a=>[-1,1].map(b=>project(vec(2.48*a,0,2.48*b))));
+  const h = Math.max(...bottom.map(v=>v[1]))-project(vec(0,5.18,0))[1];
+  const closeUp = i===1 || i===2;
+  const stageHeight = vertical ? (closeUp ? 1310 : 1420) : st.H;
+  camera.zoom = height*stageHeight/h;
+  camera.updateProjectionMatrix();
+  const jolt=(hit,rate)=>Math.exp(-rate*Math.max(0,t-hit))*smoothstep(hit-0.06,hit,t);
+  const shake=(0.4*jolt(19.18,6)+jolt(20.05,4.6)+0.64*jolt(20.79,6));
+  const cx = vertical ? [540,598-48*send,521-53*pay,563-46*reveal,540,540][i] : x*st.W;
+  if (vertical) {
+    const fit = Math.min(...bottom.map(([x])=>
+      (x<540 ? cx-53 : st.W-53-cx)/Math.abs(x-540)));
+    // Cut to a wider lens before the outer pieces fly past the vertical frame.
+    const spread=lerp(1,1.72,pull);
+    camera.zoom = Math.min(camera.zoom,fit/spread);
+    camera.updateProjectionMatrix();
+  }
+  const topY = project(vec(0,5.18,0))[1];
+  const cy = vertical ? [804,757,747,722,736,626+52*move][i] : y*st.H;
+  camera.setViewOffset(st.W,st.H,st.W/2-cx+shake*10*Math.sin(47*t),topY+h*camera.zoom/2-cy+shake*15*Math.cos(38*t),st.W,st.H);
+  if (renderer.domElement.width!==st.W || renderer.domElement.height!==st.H) renderer.setSize(st.W,st.H,false);
+  // Diffuse contact beneath the harder shadow cast by the key light.
+  const [baseX,baseY] = project(vec(0,0,0));
+  const halfWidth = Math.abs(project(vec(2.48,0,-2.48))[0]-baseX);
+  ctx.save();
+  ctx.translate(baseX,baseY);
+  ctx.scale(halfWidth*(1.24+pull*0.8),halfWidth*(el+0.14));
+  const shade=ctx.createRadialGradient(0,0,0,0,0,1);
+  shade.addColorStop(0,"rgba(61,32,9,.26)");
+  shade.addColorStop(1,"rgba(61,32,9,0)");
+  oval(0,0,1,1,shade);
+  ctx.restore();
+  // Ground each shard independently as it hits. Do not scale the shadow with its bounce.
+  if (t>19) for (const {group,start,level,flight} of pieces) {
+    const contact=smoothstep(start+flight-0.28,start+flight,t);
+    if (!contact) continue;
+    const [x,y]=project(vec(group.position.x,0,group.position.z));
+    const radius=halfWidth*(level===3 ? 0.53 : 0.32);
+    ctx.save();
+    ctx.translate(x,y); ctx.scale(radius,radius*(el+0.11));
+    ctx.globalAlpha=contact*0.83;
+    const g=ctx.createRadialGradient(0,0,0,0,0,1);
+    g.addColorStop(0,"rgba(43,24,12,.42)");
+    g.addColorStop(1,"rgba(43,24,12,0)");
+    oval(0,0,1,1,g);
+    ctx.restore();
+  }
+  renderer.render(scene,camera);
+  ctx.drawImage(renderer.domElement,0,0);
+}
+
+function oval(x,y,rx,ry,fill,line=0,stroke=INK) {
+  ctx.beginPath();
+  ctx.ellipse(x,y,rx,ry,0,0,TAU);
+  ctx.fillStyle=fill;
+  ctx.fill();
+  if (line) { ctx.strokeStyle=stroke; ctx.lineWidth=line; ctx.stroke(); }
+}
+function shape(path,fill,line=0,stroke=INK) {
+  const curve=new Path2D(path);
+  if (fill) { ctx.fillStyle=fill; ctx.fill(curve); }
+  if (line) { ctx.strokeStyle=stroke; ctx.lineWidth=line; ctx.stroke(curve); }
+}
+function stroke(points,color,w) {
+  ctx.beginPath();
+  points.forEach(([x,y],k)=>k ? ctx.lineTo(x,y) : ctx.moveTo(x,y));
+  ctx.strokeStyle=color; ctx.lineWidth=w; ctx.stroke();
+}
+function star(x,y,r,color) {
+  ctx.save(); ctx.translate(x,y); ctx.scale(r,r);
+  shape("M0 -1 Q.08 -.08 .75 0 Q.08 .08 0 1 Q-.08 .08 -.75 0 Q-.08 -.08 0 -1",color);
+  ctx.restore();
+}
+function glow(x,y,r,color) {
+  const g=ctx.createRadialGradient(x,y,0,x,y,r);
+  g.addColorStop(0,color); g.addColorStop(1,"rgba(255,198,50,0)");
+  oval(x,y,r,r,g);
+}
+function cracks(t) {
+  if (t<17 || t>19.65) return;
+  ctx.save();
+  ctx.globalAlpha=1-smoothstep(19.1,19.65,t);
+  faults.forEach(({group,points,side},k)=>{
+    const f=clamp((t-17-0.11*k)/0.61);
+    if (!f) return;
+    const coords=points.map(v=>project(group.localToWorld(v.clone())));
+    const end=Math.min(8,1+Math.floor(f*8));
+    const line=coords.slice(0,end);
+    line.push(coords[end].map((v,j)=>lerp(coords[end-1][j],v,8*f-end+1)));
+    stroke(line,"#650D0D",9);
+    stroke(line,"#FF3721",4+1.25*Math.sin(t*13+k));
+    if (end>4) {
+      const [x,y]=line[3], d=side==="x"?1:-1;
+      stroke([[x,y],[x+d*23,y-11],[x+d*19,y-17],[x+d*49,y-38]],"#8B1417",5);
+    }
+    const [x,y]=line.at(-1);
+    const bright=1-smoothstep(0.79,1,f)*0.58;
+    glow(x,y,52*bright,"rgba(255,52,0,.79)");
+    star(x,y,(14+3*Math.sin(12*t+k))*bright,"#FFF6AE");
+  });
+  ctx.restore();
+}
+
+// A print master for every note, from the money pile to the tracked bundle.
+const note=document.createElement("canvas");
+note.width=360; note.height=166;
+{
+  const g=note.getContext("2d");
+  g.fillStyle="#D3ED9A"; g.fillRect(0,0,360,166);
+  g.strokeStyle="#366C20"; g.lineWidth=6; g.strokeRect(3,3,354,160);
+  g.lineWidth=3; g.strokeRect(13,13,334,140);
+  g.fillStyle="#83BB51";
+  for (let i=0;i<64;i++) {
+    g.beginPath(); g.ellipse(180,83,160,57,0,i*TAU/64,(i+0.54)*TAU/64);
+    g.lineTo(180,83); g.fill();
+  }
+  for (const x of [32,328]) for (const y of [32,134]) {
+    g.fillStyle="#386F20"; g.beginPath(); g.arc(x,y,17,0,TAU); g.fill();
+    g.fillStyle="#E6F8B1"; g.beginPath(); g.arc(x,y,9,0,TAU); g.fill();
+  }
+  g.strokeStyle="#437829"; g.lineWidth=3;
+  for (const x of [48,312]) {
+    g.beginPath(); g.moveTo(x,65); g.lineTo(x+12,83); g.lineTo(x,101); g.lineTo(x-12,83); g.closePath(); g.stroke();
+  }
+  g.beginPath(); g.ellipse(180,83,68,72,0,0,TAU); g.stroke();
+  g.fillStyle="#4F8F27"; g.beginPath(); g.ellipse(180,83,62,67,0,0,TAU); g.fill();
+  g.strokeStyle="#E9F8B5"; g.lineWidth=10; g.lineCap="round";
+  g.beginPath(); g.moveTo(200,55); g.bezierCurveTo(152,28,140,78,180,83);
+  g.bezierCurveTo(223,91,203,134,157,111); g.moveTo(180,36); g.lineTo(180,131); g.stroke();
+}
+function bill(x,y,w,angle,bundle=false,tracked=false) {
+  ctx.save(); ctx.translate(x,y); ctx.rotate(angle);
+  ctx.scale(w/360,w/360);
+  if (tracked) {
+    shape("M-180 -83 L180 -83 L180 83 L168 123 L-192 123 L-192 -43 Z","#225318",15,"#fff");
+  }
+  if (bundle) {
+    for (let j=8;j>0;j--) {
+      ctx.fillStyle=j%2?"#386623":"#88BA57";
+      ctx.fillRect(-180-j*1.5,-83+j*5,360,166);
+    }
+    shape("M-84 82 L-38 82 L-50 123 L-96 123 Z","#AE7427");
+  }
+  ctx.drawImage(note,-180,-83);
+  if (bundle) {
+    const band=ctx.createLinearGradient(-84,0,-38,0);
+    band.addColorStop(0,"#E6B467"); band.addColorStop(0.5,"#FFF2B9"); band.addColorStop(1,"#E8BB75");
+    ctx.fillStyle=band; ctx.fillRect(-84,-84,46,168);
+    if (tracked) {
+      stroke([[-80,-82],[-80,81]],"#fff8ca",3);
+      stroke([[-41,-82],[-41,81]],"#d19941",3);
+      shape("M-180 -83 L180 -83 L180 83 L168 123 L-192 123 L-192 -43 Z",null,5,"#1B4318");
+    }
+  }
+  ctx.restore();
+}
+const pile=Array.from({length:145},()=>[rng(),rng(),rng(),rng()]);
+function moneyPile(t,i) {
+  if (i>2) return;
+  const v=st.isPortrait, intro=i===0;
+  const drain=smoothstep(8.55,11.92,t);
+  // Keep the middle of the lower margin quiet once the story leaves the crowd.
+  pile.forEach(([u,a,b,c],k)=>{
+    const x=u*st.W;
+    const mound=Math.max(0,1-Math.abs(u-0.14)*2.35);
+    const side=i===1 ? u : 1-u;
+    const h=intro ? (v ? 718 : 344)+mound*(v ? 255 : 406)
+      : (v ? 255 : 279)*smoothstep(v?0.44:0.77,0.97,side)*(1-drain);
+    const y=st.H+(intro?14:(v?224:160)+drain*130)-h*(intro?0.42*a+k/247:0.72+0.47*a+k/361)+7*Math.sin(t*2+8*b);
+    if (y<st.H+115) bill(x,y,(intro?1:0.84)*(116+137*b),2.15*(c-0.5)+0.045*Math.sin(t+k),k%3!==0);
+  });
+}
+function foreground(t) {
+  // A few nearer bundles mask the foot of the tower as in the opening drawing.
+  for (const [k,x] of [0.345,0.43,0.505,0.6,0.667].entries()) {
+    const y=(st.isPortrait?1238:882)+27*Math.cos(2.1*k)+6*Math.sin(t*2+k);
+    bill(st.W*x,y,221+12*k,0.76*Math.cos(2*k)-0.14,true);
+  }
+}
+
+// The two dot-eyed leads keep their colors across reverse angles.
+function investor(x,y,r,color,t,look,alarm=0,phase=0,loss=0) {
+  const blink=clamp(1-Math.abs((t+phase)%3.75-2.36)*12);
+  ctx.save();
+  ctx.translate(x,y+Math.sin(t*2.6+phase)*r*0.027);
+  ctx.scale(r/100,r/100);
+  shape("M-108 1120 L-108 345 Q-104 78 -38 63 L38 63 Q105 78 108 345 L108 1120 Z",color,6);
+  ctx.rotate(0.045*Math.sin(t*1.8+phase)+look*0.055+0.12*loss);
+  oval(0,0,100,100,color,6);
+  for (const side of [-1,1]) {
+    const ex=side*33+look*17;
+    oval(ex,-18+11*loss,11+alarm*2,(12+alarm*3)*(1-0.92*blink),INK);
+    if (alarm>0) stroke([[ex-side*14,-39-10*alarm],[ex+side*14,-39]],INK,alarm*5);
+  }
+  if (alarm>0.01) {
+    if (loss<1) oval(0,24,alarm*11*(1-loss),alarm*15*(1-loss),INK);
+    if (loss>0.1) {
+      ctx.beginPath(); ctx.moveTo(-19*loss,29); ctx.quadraticCurveTo(0,29-24*loss,19*loss,29);
+      ctx.lineWidth=6; ctx.strokeStyle=INK; ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+const crowdColors=["#C68766","#FF2331","#FFA75F","#DBDADC","#20B95B","#D768D7","#06A5EB","#70ECEB","#D1C5EB","#FFF1B9"];
+function audience(t,alarm) {
+  const v=st.isPortrait;
+  ctx.save();
+  ctx.translate(v?825:1586,v?1252:592);
+  const scale=(v?0.686:1)*(0.978+0.047*smoothstep(0,4,t));
+  ctx.scale(scale,scale);
+  const seats=[[-182,-202,69],[-68,-237,67],[55,-231,70],[177,-235,67],
+    [-260,-100,84],[136,-157,73],[252,-93,86],[238,43,80],[-336,52,91],[360,48,100]];
+  seats.forEach(([x,y,r],k)=>investor(x,y,r,crowdColors[k],t,-1,alarm,k*0.35));
+  investor(0,0,194,ADA,t,-1,alarm);
+  ["#F7EB4F",BEN,"#3785BB","#F8EABA"].forEach((color,k)=>{
+    investor(-380+206*k,208+Math.sin(k*2)*11,105,color,t,-1,alarm,1+k);
+  });
+  ctx.restore();
+}
+function promoter(t) {
+  ctx.save();
+  const v=st.isPortrait;
+  ctx.translate(v?223:306,v?1184:602);
+  const scale=(v?1.64:2.02)*(0.98+0.042*smoothstep(0,4,t));
+  ctx.scale(scale,scale);
+  shape("M-114 520 L-114 340 Q-112 76 -56 62 L52 62 Q117 73 117 340 L117 520 Z","#FF8125",5);
+  shape("M-38 86 L3 112 L-14 140 L-60 103 M44 83 L3 112 L25 139 L67 98","#FFAC5D",4);
+  ctx.rotate(-0.07+0.045*Math.sin(t*2.8));
+  shape("M-90 -12 Q-112 -52 -86 -91 L-94 -119 L-66 -112 Q-54 -166 23 -146 Q80 -145 93 -84 L84 -25 Z","#869299",4);
+  shape("M-84 -51 Q-79 -117 7 -116 Q86 -119 84 -30 L90 9 Q92 89 11 104 Q-66 110 -77 18 Z","#F5B785",4);
+  oval(-79,0,17,24,"#F5B785",4); oval(84,-2,13,20,"#F5B785",4);
+  shape("M-91 -32 Q-109 -72 -83 -110 L-101 -110 Q-72 -159 0 -151 Q31 -152 62 -135 L76 -146 Q92 -100 53 -96 Q23 -95 -4 -111 Q-62 -120 -61 -55 L-76 -33 Z","#D8DEDD",4);
+  shape("M-72 -92 Q-62 -143 8 -131 M-48 -110 Q-24 -134 20 -119 M-87 -68 L-78 -51",null,3,"#8B969A");
+  shape("M-62 -123 Q-21 -157 46 -131 M-79 -79 L-81 -64",null,3,"#F9FAFB");
+  shape("M-64 30 Q-36 92 17 94 Q65 88 81 45 Q63 101 10 102 Q-42 105 -64 30","#E89968");
+  shape("M-50 -54 Q-29 -65 -6 -49 M35 -49 Q55 -68 72 -61",null,7);
+  for (const x of [-26,52]) {
+    oval(x,-21,29,24,"#FFF0D2",4);
+    oval(x+8,-21,6,8-7*clamp(1-Math.abs(t-2.8)*11),INK);
+    stroke([[x-20,-21],[x-11,-33]],"#FFF",4);
+  }
+  stroke([[-77,-31],[-55,-26]],INK,4);
+  stroke([[3,-23],[23,-23]],INK,4);
+  shape("M12 -18 Q34 9 25 16 L5 17", "#EE9865",3);
+  shape("M-33 37 Q23 55 63 25 Q31 93 -33 37 Z","white",4);
+  shape("M-4 75 Q13 81 31 71",null,3,"#B95935");
+  ctx.restore();
+}
+function placard(t) {
+  const v=st.isPortrait;
+  ctx.save();
+  ctx.translate(v?463:678,v?1422:723);
+  ctx.rotate(0.106+0.017*Math.sin(t*2.4));
+  const s=(v?0.78:1)*(0.88+0.12*spring(t-0.04)+0.042*Math.exp(-((t-1.65)**2)/0.06));
+  ctx.scale(s,s);
+  ctx.fillStyle="#8F603D"; ctx.fillRect(-25,-135,50,850);
+  ctx.fillStyle="#BF8757"; ctx.fillRect(-21,-135,28,850);
+  ctx.fillStyle="#71492C"; ctx.fillRect(-186,-102,372,220);
+  for (let j=0;j<4;j++) {
+    const y=-109+j*55;
+    const wood=ctx.createLinearGradient(0,y,0,y+54);
+    wood.addColorStop(0,"#F7D9AA"); wood.addColorStop(0.1,"#D4A273");
+    wood.addColorStop(0.84,"#E1B988"); wood.addColorStop(1,"#A47451");
+    ctx.fillStyle=wood; ctx.fillRect(-187+j%2*3,y,374,54);
+    for (let k=0;k<8;k++) {
+      const a=y+4+k*6;
+      stroke([[-182,a],[60,a+3*Math.sin(j*13+k)], [183,a-1]],"rgba(100,42,7,.2)",1.3);
+    }
+  }
+  for (const y of [-94,94]) {
+    oval(0,y,8,8,"#545055",2,"#533B26");
+    stroke([[-3,y+2],[3,y-3]],"#F7E8CB",2);
+  }
+  for (const [word,y] of [["Return",-46],["100%",46]]) {
+    st.drawText(word,0,y,{family:'"Chalkboard SE", "Comic Sans MS", sans-serif',align:"center",
+      weight:700,size:66,baseline:"middle",maxWidth:317,color:"#422D23",role:"prop"});
+  }
+  ctx.restore();
+}
+// Anchor the note and the open palm to the same moving point in either cut.
+function handoff(t,i,left) {
+  const v=st.isPortrait;
+  const close=i<=2;
+  const reach=left ? 1-smoothstep(4.55,5.28,t) : smoothstep(10.32,11.18,t);
+  const open=close ? reach : i===5 ? smoothstep(21.08,22.05,t) : 1;
+  const anchor=close ? (v?574:790) : i===3 ? (v?457:588) : (v?412:527);
+  const x=anchor-26*(1-open);
+  if (i===5) return [x+(v?105:115)*open,(v?1425:774)-40*open];
+  const level=close ? (v?1420:709) : (v?1464:739);
+  const y=level+11*(1-open)+5*Math.sin(t*3);
+  return [left?x:st.W-x,y];
+}
+function palm(t,i,left) {
+  const v=st.isPortrait;
+  const [x,y]=handoff(t,i,left);
+  const s=v?0.84:1;
+  const loss=i===5?smoothstep(21.06,21.99,t):0;
+  ctx.save();
+  const lift=i<=2 ? 98 : v && i===3 ? 70 : 84;
+  ctx.translate(x,y+lift*s);
+  ctx.scale(left?s:-s,s);
+  ctx.rotate(-loss*0.2);
+  // A single mitten silhouette continues the outline of the round figures.
+  const elbow=i===5 ? -248 : i<=2 ? (v?-258:-293) : (v?-206:-217);
+  shape(`M${elbow} 10 Q-126 39 -72 1 C-57 -9 -56 -39 -35 -36 Q-15 -34 -23 -6 L46 -14 C92 -22 84 25 42 42 Q-64 87 ${elbow+7} 67`,left?BEN:ADA,10);
+  if (loss>0) {
+    ctx.globalAlpha=loss;
+    for (const j of [-1,0,1]) {
+      const l=35+5*Math.sin(6*t);
+      stroke([[j*34,-72],[j*(34+l*0.48),-72-l]],RED,10);
+    }
+  }
+  ctx.restore();
+}
+function cast(t,i,p) {
+  const v=st.isPortrait;
+  const alarm=smoothstep(16.3,17.35,t);
+  if (i===0) {
+    foreground(t); promoter(t); audience(t,0); placard(t);
+  } else if (i===1 || i===2) {
+    const left=i===1;
+    const reaction=left ? smoothstep(4.2,4.68,t)-smoothstep(4.75,5.36,t) : smoothstep(10.62,11.2,t);
+    const offset=(v?249:350)+reaction*18;
+    const x=left?offset:st.W-offset;
+    const y=(v?1274:580)-15*reaction;
+    const r=(v?192:243)*(1+0.046*Math.sin(p*Math.PI)+0.03*reaction);
+    investor(x,y,r,left?BEN:ADA,t,left?1:-1);
+    palm(t,i,left);
+    if (!left && t>10.82) {
+      for (let j=0;j<3;j++) star(x+(j-1)*r*0.65,y-r*1.26+Math.abs(j-1)*40,
+        (24+7*Math.sin(7*t+j))*smoothstep(10.82,11.1,t),"#FFAA00");
+    }
+  } else {
+    const loss=smoothstep(21.07,22.12,t);
+    const y=v?(i===4?1344:1254):(i===3?628:681);
+    const r=v?157:179;
+    const jump=alarm*32*Math.abs(Math.sin(t*6))*smoothstep(19,19.5,t)*(1-smoothstep(20,21,t));
+    if (i>=4) {
+      for (let k=0;k<3;k++) {
+        const x=(v?851:1666)+(k-1)*(v?112:129);
+        investor(x,y-(v?133:157)-(k===1?58:0),v?72:86,crowdColors[k+4],t,-1,alarm,k);
+      }
+    }
+    investor((v?212:268)+loss*(v?21:44),y-jump-43*loss,r*(1+loss*0.21),BEN,t,1,alarm,0,loss);
+    investor(v?868:1652,y-jump*0.6+loss*20,r*(1-0.06*loss),ADA,t,-1,alarm,0.72);
+    if (i===3) { palm(t,i,true); palm(t,i,false); }
+    if (i===5 && loss>0) {
+      ctx.save();
+      ctx.globalAlpha=smoothstep(0,0.3,loss);
+      palm(t,i,true);
+      ctx.restore();
+    }
+  }
+}
+
+function arc(a,b,c,u) {
+  return a.map((value,k)=>lerp(lerp(value,b[k],u),lerp(b[k],c[k],u),u));
+}
+function pathArrow(a,b,c,progress,clearance) {
+  if (progress<0.02) return;
+  const pts=Array.from({length:61},(_,j)=>arc(a,b,c,progress*j/60));
+  // Trim in screen pixels. A fixed parameter offset hides the tip on short arcs.
+  const last=pts.at(-1);
+  while (pts.length>1 && Math.hypot(pts.at(-1)[0]-last[0],pts.at(-1)[1]-last[1])<clearance) pts.pop();
+  if (pts.length<3) return;
+  const [x,y]=pts.at(-1), [u,v]=pts.at(-2);
+  ctx.save();
+  stroke(pts,"white",18);
+  ctx.setLineDash([19,21]); stroke(pts,INK,8); ctx.setLineDash([]);
+  ctx.translate(x,y); ctx.rotate(Math.atan2(y-v,x-u));
+  shape("M15 0 L-35 -25 L-25 0 L-35 25 Z",RED,6,"white");
+  ctx.restore();
+}
+function cashflow(t,i) {
+  const v=st.isPortrait;
+  const left=handoff(t,i,true), right=handoff(t,i,false);
+  const at=y=>project(vec(radius(y),y,radius(y)));
+  const entry=at(0.86), crown=at(4.04);
+  let pos, angle=-0.11, size=v?222:276;
+  if (i===0) {
+    const [x,y]=at(4.5);
+    star(x,y,29+12*Math.sin(t*5),"#FFF5BF");
+    return;
+  }
+  if (i===1) {
+    const u=smoothstep(4.52,6.56,t);
+    const b=[v?831:927,v?1035:160];
+    pos=arc(left,b,entry,u);
+    angle+=0.46*Math.sin(u*TAU);
+    size*=1+0.17*Math.sin(Math.PI*u)-0.18*smoothstep(6.22,6.66,t);
+    pathArrow(left,b,entry,u,size*0.56+29);
+  } else if (i===2) {
+    const lift=smoothstep(8,9.54,t);
+    const pay=smoothstep(9.75,11.12,t);
+    const cash=at(lerp(0.86,4.04,lift));
+    const b=[v?214:1060,v?610:230];
+    pos=arc(cash,b,right,pay);
+    ctx.save();
+    ctx.globalAlpha=1-smoothstep(9.76,10.51,t);
+    pathArrow(entry,at(2.32),crown,lift,117);
+    ctx.restore();
+    pathArrow(crown,b,right,pay,size*0.55+23);
+    angle+=0.21*Math.sin(8*t)*Math.sin(Math.PI*lift)+0.37*Math.sin(TAU*pay);
+    size*=0.82-0.06*lift+0.24*pay;
+    const light=smoothstep(8.8,9.35,t)*(1-smoothstep(10,10.85,t));
+    glow(...crown,260*light+1,"rgba(255,200,14,.77)");
+    for(let k=0;k<12;k++) {
+      const d=k*TAU/12+0.32*t;
+      const r=136+20*Math.sin(k*9+t*5);
+      star(crown[0]+r*Math.cos(d),crown[1]+0.67*r*Math.sin(d),light*(k%2?23:34),"#FFAC00");
+    }
+  } else if (i===3) {
+    const b=[st.W/2,v?1100:518];
+    const u=smoothstep(12.48,15.07,t);
+    pos=arc(left,b,right,u);
+    size*=(v?0.69:0.85)+(v?0.13:0.24)*Math.sin(Math.PI*u);
+    angle+=0.26*Math.sin(Math.PI*u);
+    // In portrait, give the arrow its own arc above the bundle. The hands are
+    // too close for a full arrowhead to follow the note between the faces.
+    if (v) pathArrow([405,1202],[540,1062],[672,1194],u,16);
+    else pathArrow(left,b,right,u,size*0.58+24);
+  } else if (i===4) {
+    const b=[v?498:550,v?864:549];
+    const pos=arc(left,b,entry,0.54*smoothstep(16,16.62,t));
+    const opacity=1-smoothstep(17.12,17.72,t);
+    if (opacity>0) {
+      ctx.save(); ctx.globalAlpha=opacity;
+      bill(...pos,size*0.79,-0.21,true,true);
+      const r=94*spring(t-16.41);
+      for (const d of [-1,1]) {
+        const line=[[pos[0]-r,pos[1]-r*d],[pos[0]+r,pos[1]+r*d]];
+        stroke(line,"#fff",42); stroke(line,RED,27);
+      }
+      ctx.restore();
+    }
+    return;
+  } else return;
+  if (pos) bill(...pos,size,angle,true,true);
+}
+function spill(t) {
+  if (t<19 || t>22) return;
+  const v=st.isPortrait;
+  // Start slightly behind the breaking edge. Notes fan out, flutter and drop
+  // clear of the caption, leaving the path of the falling red cap unobscured.
+  for (let k=0;k<14;k++) {
+    const [u,a,b,c]=pile[k];
+    const age=t-19.15-0.89*a;
+    if (age<=0) continue;
+    const dir=k%2?1:-1;
+    const x=st.W/2+dir*(58+170*b+age*(176+318*u))*(v?0.73:1);
+    const y=(v?857:654)+age*(735*age-505-385*b)+38*Math.sin(8*age+k);
+    if (y>(v?1480:910)) continue;
+    ctx.save();
+    ctx.globalAlpha=smoothstep(0,0.09,age)*(1-smoothstep(v?1300:753,v?1480:910,y));
+    ctx.translate(x,y);
+    ctx.rotate(u*7+age*dir*3);
+    ctx.scale(1,0.18+0.82*Math.abs(Math.cos(age*5+k)));
+    bill(0,0,97+74*c,0);
+    ctx.restore();
+  }
+  // Short ink rays on the actual impacts, projected after the camera move.
+  for (const {level,start,flight,group} of pieces) {
+    if (level<2) continue;
+    const u=(t-start-flight)/0.34;
+    if (u<0 || u>1) continue;
+    const [x,y]=project(group.position);
+    ctx.save();
+    ctx.globalAlpha=1-u;
+    for (const d of [-2.6,-2.1,-1.36,-0.84,-0.4]) {
+      const point=r=>[x+r*Math.cos(d),y+r*Math.sin(d)];
+      const r=(level===3 ? 95 : 66)+66*u;
+      stroke([point(r),point(r+34*(1-u))],"white",13);
+      stroke([point(r),point(r+34*(1-u))],level===3 ? RED : "#D9950B",7);
+    }
+    ctx.restore();
+  }
+}
+
+const sans='"Trebuchet MS", Arial, sans-serif';
+function lettering(i,localT) {
+  const v=st.isPortrait;
+  const [first,second]=shots[i];
+  const entrance=i===0?1:spring(localT,{stiffness:155,damping:19});
+  const headline=first+second;
+  const max=st.safe.w-24;
+  ctx.save();
+  ctx.font='700 100px '+sans;
+  const size=Math.min(v?127:132,100*max/ctx.measureText(headline).width)*(0.97+0.03*entrance);
+  ctx.font='700 '+size.toFixed(1)+'px '+sans;
+  const w=ctx.measureText(first).width;
+  const x=(st.W-w-ctx.measureText(second).width)/2;
+  const y=st.safe.top+(v?89:i===0?112:83)+13*(1-entrance);
+  const opts={family:sans,weight:700,size,baseline:"middle",role:"title"};
+  st.drawText(first,x,y,{...opts,color:i===5?INK:RED});
+  st.drawText(second,x+w,y,{...opts,color:i===5?RED:INK});
+  const caption=captions[i].text;
+  const cy=st.safe.bottom-(v?47:40);
+  // One thought per cue, outlined against the banknotes and the crowd.
+  st.drawText(caption,st.W/2,cy,{
+    family:'Arial, sans-serif',weight:700,size:v?49:48,align:"center",baseline:"middle",
+    maxWidth:max,color:INK,strokeColor:"#FFFFFF",strokeWidth:14,role:"caption",
+  });
+  ctx.restore();
+}
+
+st.start(t=>{
+  const {index:i,progress:p,localT}=resolveScene(t,chapters);
+  const border=st.isPortrait?25:35;
+  ctx.save();
+  ctx.lineJoin=ctx.lineCap="round";
+  ctx.fillStyle=RED;
+  ctx.fillRect(0,0,st.W,st.H);
+  ctx.beginPath();
+  ctx.roundRect(border,border,st.W-2*border,st.H-2*border,st.isPortrait?52:68);
+  ctx.clip();
+  ctx.fillStyle="#FFFFFF"; ctx.fillRect(0,0,st.W,st.H);
+  moneyPile(t,i);
+  collapse(t);
+  frame(t,i,p);
+  cracks(t);
+  spill(t);
+  cast(t,i,p);
+  cashflow(t,i);
+  lettering(i,localT);
+  ctx.restore();
+});
+</script>
+</body>
+</html>

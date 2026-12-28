@@ -1,0 +1,57 @@
+{
+  "id": "organ-physiology-anim",
+  "station": "06-science-3d",
+  "stationTitleEn": "How Things Work & 3D Cutaways",
+  "stationTitleZh": "万物原理与三维视觉奇观",
+  "order": 111,
+  "titleEn": "Clean Clinical Anatomy & Bloodflow",
+  "titleZh": "清晰解剖结构与生理过程演示",
+  "taglineEn": "Follow a red cell through a vessel, examine separated blood and watch a valve close in a leg vein.",
+  "taglineZh": "从血管横切面里的红细胞到分层的血液样本，再沿小腿静脉观察瓣膜如何闭合。",
+  "palette": [
+    "#FFFFFF",
+    "#0D0306",
+    "#AA060D",
+    "#D9B078",
+    "#101010",
+    "#213EB2",
+    "#FEAA9C",
+    "#783B91",
+    "#4D767A"
+  ],
+  "bgm": "minimal_pad",
+  "demoTitleEn": "Blood and the Return to the Heart",
+  "demoTitleZh": "血液的组成与静脉回流",
+  "duration": 24,
+  "fps": 30,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js biconcave cell meshes",
+    "Procedural vessel cross-sections",
+    "Layered glass and fluid surfaces",
+    "Anatomical spline lofts",
+    "Projected pointer callouts"
+  ],
+  "bestForEn": [
+    "Blood composition",
+    "Anatomical landmarks",
+    "Venous flow"
+  ],
+  "bestForZh": [
+    "血液组成教学",
+    "解剖定位",
+    "静脉回流演示"
+  ],
+  "benchmarkChannel": {
+    "name": "AniMedical Animations",
+    "handle": "@AniMedical-Animations",
+    "url": "https://www.youtube.com/@AniMedical-Animations",
+    "subscribers": 77100,
+    "subscribersDisplay": "77K",
+    "referenceVideo": "https://www.youtube.com/watch?v=6h7WEaOeuZ8",
+    "referenceTitle": "How Red Blood Cells are Made Animation - Formation of RBC Video -Structure Function Blood Components"
+  }
+}

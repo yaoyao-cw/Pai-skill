@@ -1,0 +1,1103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Who Were the Philistines? • Ancient Civilization Mapboard</title>
+<script type="importmap">{"imports":{"three":"../../vendor/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import { CubicBezierCurve3, Vector3 } from "three";
+import { ExplainerStage } from "../../runtime/stage.js";
+import { TAU, clamp, lerp, smoothstep, createRng, noise2D, stagger } from "../../runtime/motion.js";
+
+const cities = [
+  // Position on the enlarged coastal survey, label direction, stamp time.
+  ["Gaza", 390, 755, -1, 12.2],
+  ["Ashkelon", 581, 507, -1, 13.1],
+  ["Ashdod", 713, 322, -1, 14],
+  ["Ekron", 933, 283, 1, 15.82],
+  ["Gath", 958, 438, 1, 16.55],
+];
+const captions = [
+  { start: 0, end: 4, text: "Who Were the Philistines?" },
+  { start: 4.2, end: 7.8, text: "Around 1200 BCE, people sailed across the eastern Mediterranean." },
+  { start: 7.8, end: 11.8, text: "Some settled on the southern coast of Canaan." },
+  { start: 12, end: 15.7, text: "Three Philistine cities stood near the sea." },
+  { start: 15.7, end: 18.8, text: "Ekron and Gath lay farther inland." },
+  { start: 19, end: 24, text: "Local potters painted vessels in an Aegean style." },
+];
+const stage = new ExplainerStage({
+  id: "ancient-civ-mapboard",
+  title: captions[0].text,
+  duration: 24.0,
+  fps: 30,
+  bg: "#FCF8EE",
+  captions,
+  chapters: [
+    { start: 0, end: 4, title: "The Philistines" },
+    { start: 4, end: 11.8, title: "Sea crossings" },
+    { start: 11.8, end: 18.8, title: "Five cities" },
+    { start: 18.8, end: 24, title: "Painted clay" },
+  ],
+  events: [
+    { t: 0, sfx: "impact", gain: 0.42 },
+    { t: 3.94, sfx: "paper_flip", gain: 0.65 },
+    { t: 5.3, sfx: "marker", gain: 0.5 },
+    { t: 7.8, sfx: "marker", gain: 0.36 },
+    { t: 11.7, sfx: "whoosh", gain: 0.4 },
+    ...cities.map(([, , , side, t]) => ({ t, sfx: "stamp", pan: side * 0.28, gain: 0.46 })),
+    { t: 18.75, sfx: "paper_flip", gain: 0.6 },
+    { t: 21, sfx: "chime", gain: 0.22 },
+  ],
+});
+stage.meta.bgm = "docu_drone";
+stage.meta.narration = captions.map((c) => c.text).join(" ");
+const hideCaptions = new URLSearchParams(location.search).get("nocap") === "1";
+const ink = "#211711",
+  paper = "#FCF8EE",
+  red = "#B12419",
+  blue = "#153F4C";
+const serif = 'Georgia, "Times New Roman", serif',
+  heavy = '"Arial Black", Arial, sans-serif';
+let g = stage.ctx;
+
+function paint(shape, fill, stroke = null, width = 1) {
+  if (fill) {
+    g.fillStyle = fill;
+    g.fill(shape);
+  }
+  if (stroke) {
+    g.strokeStyle = stroke;
+    g.lineWidth = width;
+    g.stroke(shape);
+  }
+  return shape;
+}
+const path = (d, ...args) => paint(new Path2D(d), ...args);
+const line = (d, color = ink, w = 1) => path(d, null, color, w);
+function oval(x, y, rx, ry, ...args) {
+  const p = new Path2D();
+  p.ellipse(x, y, rx, ry, 0, 0, TAU);
+  return paint(p, ...args);
+}
+function wash(x, y, X, Y, ...colors) {
+  const grad = g.createLinearGradient(x, y, X, Y);
+  colors.forEach((c, i) => grad.addColorStop(i / (colors.length - 1), c));
+  return grad;
+}
+function place(x, y, sx, sy, fn) {
+  g.save();
+  g.translate(x, y);
+  g.scale(sx, sy);
+  fn();
+  g.restore();
+}
+// Elliptical ink washes for cheekbones, cast shadows and patches of reflected light.
+function glaze(x, y, rx, ry, color) {
+  place(x, y, rx, ry, () => {
+    const grad = g.createRadialGradient(0, 0, 0, 0, 0, 1);
+    grad.addColorStop(0, color);
+    grad.addColorStop(1, color.slice(0, 7) + "00");
+    oval(0, 0, 1, 1, grad);
+  });
+}
+function stipple(seed, amount) {
+  g.save();
+  g.resetTransform();
+  const rng = createRng(seed);
+  const pixels = g.getImageData(0, 0, g.canvas.width, g.canvas.height);
+  const data = pixels.data;
+  for (let k = 0; k < data.length; k += 4) {
+    if (data[k + 3] === 0) continue;
+    const grain = (rng() + rng() - 1) * amount;
+    data[k] += grain;
+    data[k + 1] += grain;
+    data[k + 2] += grain;
+  }
+  g.putImageData(pixels, 0, 0);
+  g.restore();
+}
+function plate(w, h, scale, fn) {
+  const canvas = document.createElement("canvas");
+  canvas.width = w * scale;
+  canvas.height = h * scale;
+  const parent = g;
+  g = canvas.getContext("2d");
+  g.scale(scale, scale);
+  g.lineJoin = g.lineCap = "round";
+  fn();
+  g = parent;
+  return canvas;
+}
+function label(str, x, y, size, maxWidth, extra = {}) {
+  stage.drawText(str, x, y, {
+    family: serif,
+    weight: 700,
+    align: "center",
+    baseline: "middle",
+    color: ink,
+    size,
+    maxWidth,
+    role: "place",
+    ...extra,
+  });
+}
+
+// Each feather has a separate split nib, shaft and barbs. Gold follows the brow.
+function crown(id) {
+  const rng = createRng(71 + id);
+  const color = [
+    ["#67200C", "#EC6423"],
+    ["#390D0A", "#B82216"],
+    ["#582210", "#C67541"],
+    ["#080E22", "#324D81"],
+    ["#4B0711", "#EA1B33"],
+  ][id];
+  const profile = id === 0 || id === 4;
+  for (let i = -12; i <= 12; i++) {
+    const u = i / 12,
+      h = (profile ? 68 - 16 * u : 92) - [17, 6, 9, 4, 19][id] * u * u + rng() * 7;
+    place(u * 67, 100 + u * u * 5, 1, 1, () => {
+      g.rotate([0.42, 0.16, 0.37, 0.24, 0.4][id] * u - (profile ? 0.22 : 0));
+      const feather = wash(0, 0, 0, -h, "#180D0A", color[0], color[1], color[0]);
+      path(`M-4 0 Q-7 -42 -5 ${-h + 6} L-2 ${-h + 8} L0 ${-h} Q10 ${-h + 4} 4 0Z`, feather, "#180D0B", 1.35);
+      line(`M0 0 Q2 -40 0 ${-h + 6}`, "#FFD89674", 0.85);
+      for (let j = 15; j < h - 8; j += 3) {
+        line(`M0 ${-j} l4 -6 M0 ${-j} l-4 -6`, "#18091088", 0.65);
+        line(`M-1 ${-j - 1}l-3 -4`, "#FFE7943F", 0.6);
+      }
+    });
+  }
+  const gold = wash(-77, 0, 77, 0, "#482510", "#B37926", "#FFE799", "#C28A2C", "#81511A", "#EBB650", "#4C2213");
+  const band = (y) => `M-74 ${y + 6} Q-2 ${y - 7} 74 ${y + 6}`;
+  line(band(85), "#1A0C09B5", 7);
+  path(band(87) + " L67 161 Q0 150 -68 161Z", gold, ink, 3);
+  line("M-70 94Q-14 84 56 92M-65 157Q-8 148 53 156", "#FFEDAF", 1.6);
+  for (const y of [90, 99, 121, 126, 151]) {
+    line(
+      band(y)
+        .replace("-74", y > 120 ? "-68" : "-72")
+        .replace(" 74 ", y > 120 ? " 68 " : " 72 "),
+      ink,
+      2,
+    );
+  }
+  for (let i = -8; i <= 8; i++) {
+    const x = i * 8,
+      y = 6 * (x / 72) ** 2;
+    oval(x, 94 + y, 2.9, 2.9, wash(x, 91 + y, x, 97 + y, "#FFFFC3", "#FFCE63", "#834619"), ink, 1.2);
+    if (i % 2 === 0) {
+      path(`M${x - 8} ${110 + y} l8 -9 l8 9 l-8 9Z`, gold, ink, 1.6);
+      oval(x, 110 + y, 2, 2, ink);
+    }
+  }
+  for (let i = -4; i <= 4; i++) {
+    const x = i * 14.6;
+    place(x, 138 + 6 * (x / 72) ** 2, 1, 1, () => {
+      g.rotate(x * 0.0024);
+      if (id === 2) {
+        const jewel = ["#1B5E74", "#9D2114", "#307469"][Math.abs(i) % 3];
+        path("M-6 -10H6V10H-6Z", wash(-5, -8, 6, 9, jewel, "#EBAE5A", jewel, jewel), ink, 1.7);
+        line("M-4 7V-8H4", "#FFDB89", 1);
+      } else {
+        if (id === 3 || id === 4) {
+          path("M-6 -9L6 -9L0 10Z", gold, ink, 1.6);
+          oval(0, -4, 2.4, 2.4, "#162D40", ink, 1);
+        } else {
+          path("M-7 10L0 -9L7 10Z", gold, ink, 1.7);
+          oval(0, 4, 2.4, 2.4, "#622D12", ink, 1);
+        }
+      }
+    });
+  }
+}
+
+function front(id) {
+  const rng = createRng(30 + id);
+  const [shade, skin, light, hair] = [
+    ["#51230F", "#A35E37", "#DB9A64", "#33190E"],
+    ["#704230", "#C08A6B", "#F2CBA4", "#171114"],
+    ["#321B19", "#784639", "#B37659", "#1E1616"],
+  ][id - 1];
+  const long = id === 2;
+  const jaw = [
+    "M-64 139L-57 225Q-47 268 -26 282L0 293L30 278Q59 252 64 139Z",
+    "M-64 140L-60 222L-49 259Q-20 299 1 299Q23 299 51 259L60 212L63 140Z",
+    "M-63 140L-57 229L-38 263L0 285L38 265L59 219L64 140Z",
+  ][id - 1];
+  const beard = [
+    "M-56 218Q-43 250 -32 250Q-19 231 0 238Q16 229 31 248Q49 242 57 214L49 254Q31 291 0 298Q-35 288 -51 253Z",
+    "M-59 208Q-44 252 -33 249Q-19 229 0 237Q17 229 34 248Q48 239 59 206L57 269Q39 298 0 311Q-34 305 -55 270Z",
+    "M-56 216Q-39 246 -29 245Q-12 234 0 240Q16 233 31 245Q45 240 58 211L49 245Q32 282 0 288Q-33 280 -50 247Z",
+  ][id - 1];
+  path("M-49 215L-53 279L-78 294Q-6 331 77 294L52 273L42 216Z",
+    wash(-62, 0, 63, 0, skin, light, shade, skin, shade), ink, 2);
+  path("M-53 282L-47 221L47 222L54 279L14 310Z", "#200E0B87");
+  path(long
+    ? "M-62 130Q-78 162 -76 223Q-78 268 -96 285Q-81 280 -74 274L-83 291L-57 278L-41 296H43L64 274Q79 288 94 278Q75 249 76 206L62 130Z"
+    : "M-64 138Q-83 181 -61 233L61 234Q77 175 61 138Z", hair, ink, 2);
+  for (const side of [-1, 1]) {
+    place(0, 0, side, 1, () => {
+      path("M52 192Q77 174 70 204Q65 230 54 228Z", skin, ink, 2);
+      line("M58 203Q71 184 65 206L59 215", shade, 2);
+      if (long) {
+        for (let j = 0; j < 53; j++) {
+          const x = 57 + rng() * 17;
+          line(`M${x} 163 c-6 64 9 92 ${rng() * 32 - 9} ${101 + rng() * 27}`, j % 4 ? "#0D0909" : "#543E34", 0.45 + rng());
+        }
+      }
+    });
+  }
+  const face = path(jaw, wash(-64, 0, 64, 0, shade, skin, light, skin, shade), ink, 2);
+  g.save();
+  g.clip(face);
+  path("M-70 149H70V190Q0 166 -69 187Z", wash(0, 154, 0, 184, "#210E0BDF", "#35150E00"));
+  glaze(-16, 171, 45, 12, "#FFE2B06C");
+  glaze(48, 223, 37, 47, "#2E0E0CAC");
+  // Shift the midline and shorten the far eyelid on the two flanking faces.
+  const turn = (id - 2) * 7;
+  g.translate(turn, 0);
+  for (const side of [-1, 1]) {
+    place(0, 0, side - turn / 58, 1, () => {
+      const illuminated = side < 0;
+      glaze(30, 192, 40, 23, "#270D0AF4");
+      path("M9 199Q25 214 52 195L28 215L15 214L9 225Z", "#3A170F4B");
+      glaze(33, 215, 23, 12, illuminated ? "#FFE2ACBD" : "#EBB58773");
+      path("M20 234L41 217L58 203L49 236L31 249Z", "#2F100D4D");
+      for (let j = 0; j < 15; j++) {
+        const x = 35 + j * 1.6;
+        line(`M${x} ${223 - j}l${-4 - rng() * 5} ${8 + rng() * 10}`, "#32140F84", 0.55);
+      }
+      const brow = id === 1 ? "M8 190Q20 167 49 185Q31 179 11 194Z" :
+        id === 2 ? "M7 185Q27 166 50 185Q28 177 9 193Z" : "M7 182Q24 177 48 186Q33 182 9 190Z";
+      path(brow, hair, ink, 1.5);
+      line("M13 192Q27 180 45 191", shade, 1.3);
+      const eye = path("M13 198Q26 184 44 195Q31 202 13 198Z",
+        wash(0, 189, 0, 200, "#7D5D42", "#EEDDBE", "#E2C597"), ink, 1.6);
+      const x = 28 + side * (id - 2) * 1.7;
+      g.save();
+      g.clip(eye);
+      oval(x, 194, 5.9, 6.4, long ? "#735337" : "#482711", ink, 1.4);
+      oval(x, 194, 3.4, 4.2, "#0D0909");
+      oval(x - side * 1.8, 193, 1.3, 1.1, paper);
+      g.restore();
+      line("M13 198Q26 184 45 195", ink, 2);
+      line("M17 201Q31 206 41 198M40 197L51 194M41 199L48 200M17 229Q31 233 36 250", shade, 1.05);
+      line("M18 205Q26 208 33 205", "#FFE2A566", 1.1);
+    });
+  }
+  path("M4 189L20 225L3 239L-15 228Z", "#34151270");
+  path("M-7 189Q-6 209 -13 221Q-20 230 -9 229L0 233L11 229Q19 228 10 219L6 190Z",
+    wash(-11, 0, 12, 0, skin, light, skin, shade));
+  line("M6 193L10 219Q20 229 10 229L0 233L-9 229Q-18 230 -13 222", ink, 1.25);
+  glaze(-4, 221, 8, 6, "#FFE7BFBD");
+  for (const side of [-1, 1]) oval(side * 8, 228, 3.2, 1.6, ink);
+  g.restore();
+  // Beard lengths, growth directions and individual flyaways differ on each face.
+  const mask = path(beard, wash(-60, 0, 60, 0, "#1B1110", hair, "#100C0C", hair, "#100B09"), ink, 1.6);
+  g.save();
+  g.clip(mask);
+  for (let j = 0; j < 820; j++) {
+    const x = rng() * 122 - 61, y = 219 + 92 * rng();
+    const bend = -x * 0.1 + (rng() - 0.5) * 7;
+    line(`M${x} ${y}q${bend - 2} 6 ${bend} ${3 + rng() * 11}`,
+      j % 5 ? "#090607AD" : "#D8AD8057", rng() * 0.85 + 0.24);
+  }
+  g.restore();
+  place(turn * 0.6, id === 3 ? -2 : 0, long ? 1 : 0.88, 1, () => {
+    path("M-21 255L-5 249L0 251L6 249L21 255Q2 269 -21 255Z",
+      wash(0, 250, 0, 262, shade, skin, light, skin), ink, 1.5);
+    line("M-21 255Q-6 254 0 256Q6 254 21 255", ink, 1.6);
+    for (let j = 0; j < 54; j++) {
+      const side = j % 2 ? 1 : -1, x = rng() * 15;
+      line(`M${side * x} ${237 + rng() * 9}q${side * 10} 2 ${side * 17} ${10 + x / 2}`,
+        j % 5 ? hair : "#A781615E", 0.9);
+    }
+  });
+  crown(id);
+}
+
+function profile(id) {
+  const fair = id === 0,
+    hair = fair ? "#79523A" : "#211819";
+  const skin = wash(-99, 0, 63, 0, ...(fair ? ["#98634C", "#E6B995", "#784531"] : ["#6E351B", "#CC7D47", "#66301D"]));
+  const face = path(
+    "M-70 124L-67 178L-62 189L-92 219Q-96 225 -76 228L-81 238L-76 244L-79 250L-73 255Q-78 278 -51 274L-28 270L-20 301L66 286L39 216L53 133Z",
+    skin,
+    ink,
+    2.8,
+  );
+  g.save();
+  g.clip(face);
+  glaze(-29, 237, 47, 39, "#4A201491");
+  glaze(-54, 214, 33, 22, "#FFDEABAF");
+  glaze(-34, 166, 77, 27, "#35120DD4");
+  line("M-91 221L-64 193M-72 234L-65 233", "#FFE2B08C", 2);
+  for (let i = 0; i < 20; i++) {
+    line(`M${-48 + i * 2} ${250 - i * 1.55}l-6 12`, "#41201361", 0.7);
+  }
+  g.restore();
+  path("M-18 149L1 197Q22 170 35 215L68 252Q91 209 60 135Z", hair, ink, 2);
+  path("M-66 179L-49 197L-25 185L-13 188L-48 216L-63 208Z", "#76391D66");
+  path("M-64 187Q-51 166 -21 184Q-44 177 -64 187Z", ink, ink, 2);
+  path("M-62 199Q-54 184 -34 195Q-53 204 -62 199Z", paper, ink, 2);
+  oval(-54, 195, 4.4, 5, ink);
+  oval(-55, 193, 1.5, 1.5, paper);
+  line("M-62 204Q-52 210 -34 198 M-88 225L-72 224Q-61 218 -62 226 M-80 242Q-68 240 -55 244 M-75 249L-64 250", ink, 1.7);
+  path("M-51 269Q-21 253 6 213L34 203Q1 257 -20 268L-21 295Z", "#542F24A6");
+  if (!fair) {
+    path("M-74 232Q-59 224 -40 243Q-20 240 16 191L26 226Q0 267 -15 269L-27 291L-78 281L-76 253L-56 249L-58 240Z", hair, ink, 2);
+    const rng = createRng(66);
+    for (let j = 0; j < 100; j++) {
+      const x = -75 + 50 * rng();
+      line(`M${x} ${248 + 12 * rng()} q6 23 ${-9 + rng() * 10} ${24 + 9 * rng()}`, j % 4 ? "#150F0C" : "#705139", 0.9);
+    }
+  }
+  path("M-1 201Q20 165 27 195Q25 222 4 225Q-8 223 -1 201Z", skin, ink, 2);
+  line("M5 206Q20 180 20 200L8 217L4 213L11 203 M-32 145L-3 190 M-25 145L1 183", ink, 1.6);
+  for (let j = 0; j < 16; j++) line(`M${29 + j * 2} 154q-1 40 16 73`, j % 3 ? ink : "#BA8963", 1.4);
+  place(0, 0, 1, 1, () => {
+    g.rotate(0.21);
+    g.translate(32, -4);
+    crown(id);
+  });
+}
+
+const portraits = Array.from({ length: 5 }, (_, id) =>
+  plate(268, 340, 2.5, () => {
+    g.translate(134, 7);
+    if (id === 0 || id === 4) profile(id);
+    else front(id);
+    stipple(50 + id, 31);
+  }),
+);
+function head(id, x, y, s) {
+  place(x, y, id === 4 ? -s : s, s, () => g.drawImage(portraits[id], -134, 0, 268, 340));
+}
+function opening(t, st) {
+  const p = st.isPortrait,
+    cx = st.W / 2,
+    safe = st.safe;
+  g.fillStyle = "#FFFEFA";
+  g.fillRect(0, 0, st.W, st.H);
+  const push = 0.32 * t / 4 + 0.68 * smoothstep(0, 4.25, t);
+  const slots = p
+    ? [
+        [312, 408, 1.79],
+        [251, 1042, 1.7],
+        [540, 977, 2.11],
+        [829, 1042, 1.7],
+        [768, 408, 1.79],
+      ]
+    : [
+        [309, 382, 1.76],
+        [618, 362, 1.88],
+        [960, 345, 2.01],
+        [1302, 362, 1.88],
+        [1611, 382, 1.76],
+      ];
+  for (const id of [0, 4, 1, 3, 2]) {
+    const [x, y, s] = slots[id],
+      enter = stagger(t, Math.abs(2 - id), 0, 0.11, 0.88);
+    const depth = 1 - Math.abs(2 - id) / 2;
+    const scale = 1 + (0.045 + depth * 0.052) * push;
+    head(id, cx + (x - cx) * (1 + 0.047 * push),
+      y + 34 * (1 - enter) - 17 * push, s * scale);
+  }
+  const title = { family: heavy, weight: 900, role: "title" };
+  label("WHO WERE THE", cx, safe.top + (p ? 75 : 46), p ? 77 : 86, safe.w - 32, {
+    ...title,
+    color: "#0D0B09",
+    letterSpacing: 3,
+    strokeColor: "#0D0B09",
+    strokeWidth: 2,
+  });
+  label("PHILISTINES?", cx, safe.top + (p ? 197 : 176), p ? 136 : 212, safe.w - 32, {
+    ...title,
+    color: "#EC1009",
+    strokeColor: "#290F0B",
+    strokeWidth: 3.8,
+    letterSpacing: p ? 0 : 4,
+  });
+}
+
+// Two engraved plates share a north-up bearing. The second opens up the
+// coastal plain so that the inland settlements remain separate on a phone.
+const asia =
+  "M-650 -650H2450V1650H-650V832L72 805L173 826L340 801L411 825L554 826L628 803L686 810L721 784L755 791L785 771L826 784L855 776L924 804L972 798L1005 813L1082 807L1145 824L1219 817L1278 790L1324 753L1353 709L1374 651L1382 607L1396 594L1389 580L1409 523L1435 472L1444 434L1460 418L1462 392L1482 354L1472 320L1479 282L1469 264L1448 257L1437 223L1456 210L1440 176L1417 209L1383 231L1346 218L1294 222L1259 202L1207 222L1157 259L1113 270L1078 254L1040 259L985 224L952 200L911 193L889 230L894 254L865 262L830 246L798 257L779 237L752 239L714 213L680 208L659 188L628 198L601 189L581 162L539 171L551 148L592 146L558 123L532 129L503 105L547 102L521 85L490 84L470 55L486 39L455 32L425 -37H-650Z";
+const cyprus =
+  "M1101 362L1122 353L1134 337L1150 352L1171 344L1180 329L1211 332L1263 324L1353 290L1300 324L1274 349L1285 365L1252 362L1235 379L1218 383L1209 401L1185 393L1171 408L1159 394L1132 392L1114 382Z";
+const crete =
+  "M121 311L145 321L157 306L170 327L195 330L204 347L252 334L278 348L315 343L326 361L366 351L376 363L417 353L409 379L356 378L324 390L243 381L212 369L155 361L117 343Z";
+const plain =
+  "M-650 1280Q10 1006 210 872L272 835Q316 804 345 770L351 757L359 753L373 732Q434 661 451 627L466 608L472 606L483 589Q516 524 532 519L542 504L542 496L549 493Q563 462 577 444L588 439L585 434L599 420Q612 376 642 340L660 303L677 279Q716 194 752 98L772 27L793 -80L815 -650H2450V1650H-650Z";
+const territory =
+  "M692 248Q808 211 949 230L1006 267L990 356L1028 462L933 489L885 550L777 571L711 634L630 651L543 776L398 835L296 814L270 614Z";
+const water = "#79AFB4";
+function mountain(x, y, s, rng) {
+  place(x, y, s, s, () => {
+    const h = 20 + 17 * rng();
+    glaze(17, -2, 35, 12, "#633F2082");
+    path(
+      `M-35 5 Q-16 -6 -5 ${-h + 6} L0 ${-h} L13 ${-h * 0.48} Q19 -7 34 6`,
+      wash(0, -h, 0, 6, "#FFF5CC", "#EBC888", "#E6C08800"),
+      "#604529C2",
+      1.6,
+    );
+    path(`M0 ${-h}L13 ${-h * 0.48}L29 3L9 -2L6 2L0 -9L-5 -6Z`, "#72402499");
+    line(`M-21 -5L-11 ${-h * 0.56}L-7 ${-h * 0.57}L-1 ${-h + 3}`, "#FFF4BBBC", 2);
+    for (let j = 0; j < 6; j++) line(`M${j * 2} ${-h + 7 + j * 3}l${9 + j} ${h * 0.51}`, "#63472899", 1);
+    line("M-25 4L-12 -7L-9 -6L-6 -11M-15 4L-6 -3", "#73543391", 1.2);
+  });
+}
+function relief(rng, x, y, n, dx, dy, size) {
+  for (let i = 0; i < n; i++) {
+    mountain(x + i * dx + 40 * rng(), y + i * dy + 24 * rng(), size * (0.5 + rng() * 0.68), rng);
+  }
+}
+function coast(d, fill) {
+  // Shallow shelves follow the coastline. The inked edge casts onto the water.
+  const outline = new Path2D(d);
+  for (const width of [144, 116, 88, 60, 42, 27, 15]) {
+    paint(outline, null, width > 60 ? "#BDE8CD24" : "#F5F6D348", width);
+  }
+  g.save();
+  g.shadowOffsetX = 3;
+  g.shadowOffsetY = 6;
+  g.shadowBlur = 8;
+  g.shadowColor = "#102E35A8";
+  paint(outline, fill, "#413421", 3.2);
+  g.restore();
+  g.save();
+  g.clip(outline);
+  paint(outline, null, "#FFF0B380", 8);
+  g.restore();
+}
+function river(d, w) {
+  line(d, "#FDE9B873", w + 5);
+  line(d, "#39565F", w + 2.2);
+  line(d, water, w);
+  line(d, "#DAF5DD73", w * 0.42);
+}
+function atlas(local) {
+  const rng = createRng(local ? 23 : 67);
+  g.fillStyle = wash(-340, 100, 1250, 760, "#568B9B", "#7DB9BA", "#5895A2", "#92C9C0");
+  g.fillRect(-650, -650, 3100, 2300);
+  glaze(local ? 80 : 500, 392, 560, 445, "#BCDFCB9C");
+  for (let i = 0; i < 4800; i++) {
+    const x = rng() * 2600 - 520,
+      y = rng() * 2100 - 550;
+    line(`M${x} ${y}q7 -4 14 0t16 0t13 0`, i % 2 ? "#F0F8DD61" : "#224A572C", 1.2);
+  }
+  const sand = wash(0, -420, 340, 1240, "#B47E45", "#EDC98A", "#F5DEA7", "#D9A35F");
+  const mainland = local ? plain : asia;
+  coast(mainland, sand);
+  g.save();
+  g.clip(new Path2D(mainland));
+  if (local) {
+    path("M649 -420Q1119 -101 992 170Q1048 502 728 784Q628 935 320 1130L-130 1400L-350 1000Z", "#ADB46B75");
+    glaze(1085, 559, 286, 870, "#A56B3F80");
+    path(territory, wash(485, 331, 920, 639, "#CD542CC2", "#E37543B8", "#B84224BB"), "#853318", 2.6);
+    g.save();
+    g.clip(new Path2D(territory));
+    for (let x = -360; x < 1020; x += 8) line(`M${x} 850l750 -750`, "#7726071D", 1);
+    line(territory, "#8B341D4D", 16);
+    line(territory, "#FED585B8", 6);
+    g.restore();
+    relief(rng, 875, -385, 33, 17, 19, 1.4);
+    relief(rng, 1240, -162, 31, -3, 26, 1.2);
+    relief(rng, 1160, 340, 36, -10, 18, 1.6);
+    relief(rng, 1290, 611, 32, -12, 23, 1.1);
+    river("M1178 113Q1044 223 944 163T722 145", 3);
+    river("M1103 501Q1010 567 918 560T762 602T638 617Q589 595 553 622T507 647Q480 645 464 668T394 700", 3);
+    river("M854 949Q753 857 637 885T434 847L303 809", 3.8);
+  } else {
+    path("M1367 225L1469 242Q1584 345 1530 492L1486 588L1477 725L1399 791L1221 855L1195 764Z", "#A2AE62A6");
+    path("M1280 774L1364 660L1400 665L1386 715L1345 755Z", "#C44821", "#8D301B", 2.6);
+    path("M632 808L882 756L956 796L826 944L841 1400H786L788 924Z", "#99AC69A6");
+    river("M820 1650C761 1300 868 1220 809 1083S823 952 805 911Q756 859 739 770", 12);
+    river("M805 914Q837 836 889 780", 9);
+    river("M804 912Q775 837 810 773M802 913Q711 885 689 799", 4);
+    river("M1452 542Q1430 605 1440 637T1436 744", 3);
+    path("M1427 703Q1433 671 1444 686L1447 742L1438 758L1426 745Z M1434 602Q1440 585 1448 600L1443 616Z", water, blue, 1.5);
+    path(
+      "M992 918L1007 935L1021 964L1059 993L1089 1038L1148 1099L1165 1089L1191 1012L1217 962L1237 907L1230 964L1203 1036L1192 1117L1296 1230L1384 1500L1238 1500L1133 1215L1097 1105L1051 1044L1023 990L992 954Z",
+      water,
+      blue,
+      2.4,
+    );
+    river("M1700 -200Q1610 -23 1645 130T1748 324T2011 534", 6);
+    relief(rng, 520, 83, 30, 26, 3, 0.92);
+    relief(rng, 744, 120, 19, 36, 2, 0.86);
+    relief(rng, 1416, 301, 19, -5, 18, 0.79);
+    relief(rng, 1583, 169, 26, -4, 23, 0.81);
+    relief(rng, 1536, 752, 11, -9, 22, 0.96);
+    relief(rng, 1030, 946, 16, 8, 10, 0.83);
+  }
+  g.restore();
+  line(mainland, "#3E3929", 2.8);
+  if (!local) {
+    coast(cyprus, sand);
+    coast(crete, sand);
+    relief(rng, 1142, 367, 4, 18, 3, 0.48);
+    for (let i = 0; i < 39; i++) {
+      const x = 120 + rng() * 495,
+        y = 40 + rng() * 221;
+      place(x, y, 0.38 + rng() * 0.7, 0.5 + rng() * 0.7, () => {
+        g.rotate(2 * rng());
+        path("M-17 -9L-5 -6L1 -11L7 -1L14 8L6 15L1 9L-9 7Z", sand, ink, 2);
+      });
+    }
+  }
+}
+// The grain is baked once into each plate in chart coordinates.
+function engrave(local) {
+  return plate(3100, 2300, 1, () => {
+    g.translate(650, 650);
+    atlas(local);
+    const rng = createRng(110);
+    for (let i = 0; i < 1750; i++) {
+      const x = 3100 * rng() - 650,
+        y = 2300 * rng() - 650,
+        r = 18 + 145 * rng();
+      const pigment = g.createRadialGradient(x, y, 0, x, y, r);
+      pigment.addColorStop(0, i % 2 ? "#733F1214" : "#FFFBDB26");
+      pigment.addColorStop(1, "#FFEDB000");
+      oval(x, y, r, r, pigment);
+    }
+    stipple(110, 17);
+  });
+}
+const boards = [engrave(false), engrave(true)];
+
+function galley(x, y, s, t) {
+  place(x, y + 3 * Math.sin(3 * t), s, s, () => {
+    glaze(-8, 26, 160, 18, "#0B3744AF");
+    for (let i = 0; i < 6; i++) {
+      const drift = (t * 38 + 17 * i) % 86;
+      const dy = 20 + i * 4;
+      g.save();
+      g.globalAlpha *= Math.sin(Math.PI * drift / 86);
+      line(`M${-93 - drift} ${dy} q34 4 67 0t68 0t54 0`, "#F8FADD", 2.5);
+      g.restore();
+    }
+    g.rotate(Math.sin(t * 2.4) * 0.026);
+    line("M-8 0V-154M-108 -124L76 -133", "#3C261C", 6);
+    line("M-114 -20L-9 -151L116 -22M-68 -128L-9 -151L50 -132", ink, 1.8);
+    const wind = 5 * Math.sin(4.5 * t);
+    path(`M-7 -150Q-32 ${-151 - wind} -70 ${-159 + wind}L-52 ${-149 + wind}L-83 ${-144 + wind}Q-51 ${-137 - wind} -7 -139Z`,
+      wash(-70, 0, -7, 0, "#CE2D18", "#9A1A14", "#E34324"), ink, 1.6);
+    const sail = path(
+      "M-103 -123L73 -132Q109 -85 76 -44Q-12 -70 -101 -35Q-73 -85 -103 -123Z",
+      wash(0, -132, 7, -41, "#B68145", "#F7E5B8", "#FFF9DF", "#E7C48F", "#92532A"),
+      ink,
+      2.6,
+    );
+    g.save();
+    g.clip(sail);
+    for (let i = 0; i < 9; i++) {
+      const x = -96 + i * 20,
+        y = -123 - i;
+      const seam = `q${28 + 0.5 * wind} 40 3 90`;
+      line(`M${x + 2} ${y}${seam}`, "#FFFEDE88", 2);
+      line(`M${x} ${y}${seam}`, "#75442489", 1.5);
+    }
+    path("M-29 -100Q24 -124 42 -87Q25 -100 4 -85Q-15 -72 -29 -100Z", red, ink, 1.5);
+    oval(-6, -96, 7, 7, paper, ink, 2);
+    oval(-6, -96, 3, 4, ink);
+    g.restore();
+    paint(sail, null, ink, 2.6);
+    oval(0, -23, 92, 9, "#562D1F", ink, 2);
+    line("M-82 -25Q-11 -33 78 -26", "#E8A14B", 2);
+    path(
+      "M-123 -46Q-99 -7 75 -15Q123 -18 112 -49L129 -56Q130 -20 90 7Q73 25 -70 17Q-109 14 -123 -46Z",
+      wash(0, -22, 0, 20, "#E9B854", "#AD4D28", "#663319"),
+      ink,
+      3,
+    );
+    line("M-114 -32Q-69 3 92 -13M-95 -2Q-29 21 87 4", "#FFCF70", 2);
+    line("M-112 -23Q-67 11 99 -10M-97 -5Q-29 16 89 0", ink, 2);
+    const stroke = Math.sin(t * 3.5);
+    for (let j = -80; j <= 67; j += 16) {
+      const height = -16 - j * j * 0.00058;
+      oval(j, height, 6.3, 6.3, wash(j, height - 6, j, height + 6, "#FFE489", "#CE722B"), ink, 1.7);
+      oval(j, height, 2.6, 2.6, red);
+      place(j, -5, 1, 1, () => {
+        g.rotate(0.51 + 0.2 * stroke);
+        line("M0 0V42", ink, 2.4);
+        path("M0 30L2 34V43H-2V34Z", "#85492C", ink, 1);
+      });
+    }
+    line("M51 27q15 3 38 -3t18 -5M84 31l32 -6", "#FFF4DABA", 2.1);
+  });
+}
+function course(controls) {
+  const curve = new CubicBezierCurve3(...controls.map(([x, y, z]) => new Vector3(x, y, z)));
+  return { curve, points: curve.getSpacedPoints(100) };
+}
+const routes = [
+  course([
+    [683, 371, 0],
+    [837, 443, 85],
+    [1227, 427, 64],
+    [1356, 696, 0],
+  ]),
+  course([
+    [912, 631, 0],
+    [1030, 589, 48],
+    [1162, 680, 40],
+    [1330, 740, 0],
+  ]),
+];
+// Project a low arc above the paper. Height also sets the offset of its shadow.
+function crossing({ curve, points }, u) {
+  if (u < 0.01) return;
+  const tip = curve.getPointAt(u),
+    tangent = curve.getTangentAt(u);
+  for (const shadow of [true, false]) {
+    const route = new Path2D();
+    for (let i = 0; i < 100 * u; i++) {
+      const v = points[i];
+      route.lineTo(v.x + (shadow ? v.z * 0.12 : 0), v.y + (shadow ? 4 : -v.z * 0.32));
+    }
+    const x = tip.x + (shadow ? tip.z * 0.12 : 0), y = tip.y + (shadow ? 4 : -tip.z * 0.32);
+    route.lineTo(x, y);
+    g.save();
+    g.setLineDash([23, 11]);
+    if (!shadow) paint(route, null, "#FFF2CF", 14);
+    paint(route, null, shadow ? "#27190F30" : red, shadow ? 11 : 8);
+    g.restore();
+    place(x, y, 1, 1, () => {
+      g.rotate(Math.atan2(tangent.y - (shadow ? 0 : tangent.z * 0.32), tangent.x));
+      path("M14 0L-33 -19L-24 0L-33 19Z", shadow ? "#37251755" : red, shadow ? null : "#FFF2CF", 3);
+    });
+  }
+}
+
+function compass(x, y, r) {
+  place(x, y, r / 100, r / 100, () => {
+    glaze(5, 8, 94, 94, "#42210D91");
+    oval(0, 0, 70, 70, wash(-50, -52, 50, 52, "#915823", "#FFECAD", "#CB8F3F", "#FFF4C6"), ink, 2);
+    oval(0, 0, 60, 60, "#F9E8C0", ink, 1.5);
+    for (let i = 0; i < 48; i++) {
+      g.rotate(TAU / 48);
+      line("M0 62 V69", ink, i % 3 === 0 ? 2 : 1);
+    }
+    for (let i = 0; i < 8; i++) {
+      const length = i % 2 ? 68 : 105;
+      path(`M0 0L-13 -12L0 ${-length}L13 -12Z`, paper, ink, 2);
+      path(`M0 0L0 ${-length}L13 -12Z`, i === 0 ? red : ink);
+      g.rotate(TAU / 8);
+    }
+    oval(0, 0, 12, 12, wash(-9, -8, 8, 7, "#FFF6C6", "#D8872A", "#7E4015"), ink, 2.5);
+    oval(0, 0, 6, 6, ink);
+  });
+}
+function timeline(t, st) {
+  const p = st.isPortrait,
+    x = p ? st.W / 2 : st.safe.left + 382,
+    y = st.safe.top + 73;
+  const shift = smoothstep(5.25, 10.35, t);
+  const w = p ? 436 : 364;
+  place(x, y, 1, 1, () => {
+    place(0, 0, w + 159, 145, () => {
+      const backing = g.createRadialGradient(0, 0, 0.58, 0, 0, 1);
+      backing.addColorStop(0, "#FFF0CCEE");
+      backing.addColorStop(1, "#FFF0CC00");
+      oval(0, 0, 1, 1, backing);
+    });
+    line(`M${-w} 0H${w}`, ink, 3);
+    for (let i = -16; i <= 16; i++) {
+      const h = i % 4 ? 5 : 10;
+      line(`M${(w * i) / 16} ${-h}v${h * 2}`, ink, 2);
+    }
+    const pin = lerp(-w * 0.53, w * 0.5, shift);
+    line(`M${-w} 0H${pin}`, red, 5);
+    oval(pin, 0, 11, 11, red, paper, 3);
+    label("Late Bronze Age", -w * 0.52, -36, p ? 41 : 34, w * 0.96, { color: shift > 0.5 ? ink : red, role: "period" });
+    label("Early Iron Age", w * 0.52, -36, p ? 41 : 34, w * 0.96, { color: shift > 0.5 ? red : ink, role: "period" });
+    label("c. 1200 BCE", 0, 40, p ? 36 : 31, w, { role: "date" });
+  });
+}
+const oceanText = { color: "#103644", weight: 500, style: "italic", strokeColor: "#C0DFCF", strokeWidth: 3.5 };
+const region = { letterSpacing: 4, strokeColor: "#F6D99D", strokeWidth: 5, role: "region" };
+// Use the same screen position for the coastal strip on the two map scales.
+function coastFocus(p) {
+  return p ? [540, 875] : [1110, 462];
+}
+function overview(t, st) {
+  const p = st.isPortrait,
+    u = 0.44 * clamp((t - 4) / 7.8) + 0.56 * smoothstep(4, 11.5, t);
+  const landfall = smoothstep(11.09, 11.86, t);
+  const [fx, fy] = coastFocus(p);
+  const closeScale = p ? 2.33 : 2.56;
+  const z = lerp(p ? 0.965 + 0.066 * u : 0.985 + 0.105 * u, closeScale, landfall);
+  const dx = lerp(p ? -514 - 92 * u : 12 - 110 * u, fx - closeScale * 1352, landfall),
+    dy = lerp(p ? 423 - 49 * u : 6 - 77 * u, fy - closeScale * 716, landfall);
+  const notes = 1 - smoothstep(10.78, 11.12, t);
+  place(dx, dy, z, z, () => {
+    g.drawImage(boards[0], -650, -650);
+    const glow = smoothstep(9.3, 10.8, t) * (1 - landfall);
+    if (glow > 0) {
+      g.save();
+      g.globalAlpha = glow;
+      glaze(1349, 716, 130, 136, "#FFDD804C");
+      g.restore();
+    }
+    g.save();
+    g.globalAlpha *= 1 - smoothstep(11.18, 11.76, t);
+    crossing(routes[0], smoothstep(5.3, 9.4, t));
+    crossing(routes[1], smoothstep(7.8, 10.68, t));
+    g.restore();
+    if (notes <= 0) return;
+    g.globalAlpha *= notes;
+    galley(p ? 750 + 105 * u : 308 + 284 * u, p ? 564 : 720, p ? 0.8 : 1.22, t);
+    if (!p) {
+      label("Crete", 288, 416, 34, 200, oceanText);
+      compass(1634, 732, 89);
+    }
+    label("Cyprus", 1193, 285, 34, 205, oceanText);
+    label("ANATOLIA", p ? 1130 : 1200, p ? 97 : 164, 46, 450, region);
+    label("EGYPT", p ? 841 : 646, p ? 935 : 841, 48, 285, region);
+    label("CANAAN", p ? 1430 : 1592, p ? 840 : 586, p ? 34 : 44, p ? 204 : 314, region);
+    if (p) {
+      label("Mediterranean Sea", 1007, 733, 40, 483, oceanText);
+    } else {
+      label("Mediterranean Sea", 501, 472, 47, 660, oceanText);
+    }
+    if (t > 4.82) {
+      g.save();
+      g.globalAlpha *= smoothstep(4.82, 5.32, t);
+      const x = p ? 1345 : 1065,
+        y = p ? 1003 : 847;
+      if (p) glaze(x, y, 245, 81, "#FFEBBFE6");
+      g.setLineDash([18, 9]);
+      line(`M${x - 184} ${y}h74`, red, 6);
+      g.setLineDash([]);
+      label("Possible routes", x + 45, y, p ? 37 : 32, 276, {
+        style: "italic",
+        role: "key",
+        strokeColor: "#F4D399",
+        strokeWidth: 4,
+      });
+      g.restore();
+    }
+  });
+  if (notes > 0) {
+    g.save();
+    g.globalAlpha = notes;
+    timeline(t, st);
+    g.restore();
+  }
+}
+// Deckled edge and ink rule along the bottom of the sheet.
+function caption(t, st) {
+  if (hideCaptions) return;
+  const cue = captions.find((c) => t >= c.start && t < c.end);
+  const p = st.isPortrait,
+    y = st.safe.bottom - (p ? 68 : 34),
+    top = y - (p ? 105 : 60);
+  let edge = "M-5 " + top;
+  for (let x = 0; x <= st.W + 10; x += 5) edge += `L${x} ${top + noise2D(x * 0.09, 1) * 4 + noise2D(x * 0.01, 4) * 6}`;
+  path(edge + `V${st.H}H-5Z`, wash(0, top, 0, st.H, "#F5E2BC", "#FFF5DB", "#F0D9AF"), "#715536", 2);
+  line(`M0 ${top + 13}H${st.W}`, "#8F643D", 1.7);
+  if (!cue) return;
+  const alpha = Math.min(smoothstep(cue.start, cue.start + 0.16, t), 1 - smoothstep(cue.end - 0.14, cue.end, t));
+  const breaks = ["", "across the eastern", "on the southern", "stood near", "lay farther", "in an Aegean"];
+  const cut = cue.text.indexOf(breaks[captions.indexOf(cue)]);
+  const lines = p ? [cue.text.slice(0, cut).trim(), cue.text.slice(cut)] : [cue.text];
+  lines.forEach((s, i) =>
+    label(s, st.W / 2, y + (p ? (i - 0.5) * 58 : 0), p ? 48 : 45, st.safe.w - 44, { role: "caption", alpha, weight: 600 }),
+  );
+}
+
+function pin(x, y, scale, ring) {
+  if (scale <= 0) return;
+  place(x, y, scale, scale, () => {
+    if (ring > 0 && ring < 1) {
+      g.save();
+      g.globalAlpha *= 1 - ring;
+      oval(0, 0, 18 + 25 * ring, 18 + 25 * ring, null, "#8F1F13", 3);
+      g.restore();
+    }
+    glaze(4, 6, 23, 23, "#4D241FBF");
+    oval(2, 3, 17, 17, "#4D241F99");
+    oval(0, 0, 16, 16, wash(-10, -13, 11, 13, "#FFFAE5", "#FFEFC4", "#CA9342"), ink, 2.6);
+    oval(0, 0, 10, 10, wash(-6, -6, 6, 8, "#EE4E23", "#BB2513", "#771407"), ink, 1.6);
+    oval(-3, -4, 3, 3, "#FFDB9C");
+  });
+}
+function rule(x, y, w) {
+  place(x, y, 1, 1, () => {
+    for (const side of [-1, 1])
+      place(0, 0, side, 1, () => {
+        line(`M18 -3H${w} M18 3H${w - 18}`, ink, 2);
+        oval(w, -3, 4, 4, ink);
+      });
+    path("M0 -12L12 0L0 12L-12 0Z", red, ink, 2);
+  });
+}
+// One continuous track from the five-city plate to the excavation detail.
+// Interpolate the *screen position* of Ashkelon so the pan survives a scale change.
+function survey(t, st) {
+  const p = st.isPortrait;
+  const [, ax, ay] = cities[1];
+  const [fx, fy] = coastFocus(p);
+  const arrive = 1 - (1 - clamp((t - 11.8) / 0.92)) ** 3;
+  const u = 0.45 * clamp((t - 11.8) / 6.5) + 0.55 * smoothstep(12.3, 17.6, t);
+  const inland = smoothstep(14.7, 17.85, t);
+  const focus = smoothstep(17.95, 19.52, t);
+  const detail = clamp((t - 19.4) / 4.6);
+  // Keep the engraved plate past all four edges, even without the caption strip.
+  const startZ = p ? 0.93 : 0.89;
+  const wideZ = lerp(startZ, p ? 0.955 + 0.06 * u : 0.99 + 0.115 * u, arrive);
+  const dx = p ? -73 - 61 * inland : 470 - 97 * inland;
+  const dy = p ? 373 + 64 * u - 45 * inland : -42 + 32 * u - 51 * inland;
+  const z = lerp(wideZ, (p ? 1.29 : 1.4) + 0.22 * detail, focus);
+  const x = lerp(lerp(fx - 45 * startZ, dx + ax * wideZ, arrive), (p ? 441 : 1337) - 26 * detail, focus);
+  const y = lerp(lerp(fy, dy + ay * wideZ, arrive), (p ? 405 : 459) - 13 * detail, focus);
+  const context = 1 - smoothstep(17.92, 18.43, t);
+  place(x, y, z, z, () => {
+    g.translate(-ax, -ay);
+    g.drawImage(boards[1], -650, -650);
+    for (const [name, px, py, side, time] of cities) {
+      if (t <= time - 0.08) continue;
+      const selected = name === "Ashkelon";
+      const appear = smoothstep(time - 0.08, time + 0.24, t);
+      const ring = selected && t >= 18.7 ? (t - 18.7) / 1.38 : (t - time) / 0.92;
+      pin(px, py, appear * (selected ? 1 + 0.13 * focus : context), ring);
+      if (context === 0) continue;
+      const anchor = px + side * 33;
+      const screenX = x + z * (anchor - ax);
+      const room = side < 0 ? screenX - st.safe.left : st.safe.right - screenX;
+      label(name, anchor, py, p ? 49 : 48, Math.min(p ? 220 : 236, (room - 16) / z), {
+        role: "city",
+        align: side < 0 ? "right" : "left",
+        alpha: appear * context,
+        strokeColor: side < 0 ? "#C7E4D9" : "#F9E0AB",
+        strokeWidth: 9,
+      });
+    }
+  });
+  if (t > 18.38) {
+    label("Ashkelon", x + 54, y, (p ? 63 : 69) + 7 * detail, p ? 394 : 400, {
+      alpha: smoothstep(18.38, 18.82, t),
+      align: "left",
+      strokeColor: "#F7DFAD",
+      strokeWidth: 10,
+      role: "city",
+    });
+  }
+  if (context <= 0) return;
+  const cx = p ? 672 : 414;
+  g.save();
+  g.globalAlpha = smoothstep(11.82, 12.25, t) * context;
+  if (p) glaze(cx, 338, 404, 183, "#FFF2CA9E");
+  label("PHILISTIA", cx, st.safe.top + (p ? 132 : 85), p ? 92 : 100, p ? 627 : 610, {
+    letterSpacing: 4,
+    color: ink,
+    role: "region",
+    strokeColor: "#C6DFD2",
+    strokeWidth: 4,
+  });
+  rule(cx, st.safe.top + (p ? 203 : 157), p ? 259 : 272);
+  label("The five cities", cx, st.safe.top + (p ? 267 : 217), p ? 52 : 46, p ? 445 : 401, {
+    style: "italic",
+    color: blue,
+    role: "title",
+    strokeColor: "#C6DFD2",
+    strokeWidth: 3,
+  });
+  const s = (p ? 1.07 : 1.51) + u * 0.073;
+  head(2, p ? 224 : cx, p ? 129 : 338, s);
+  compass(p ? 792 : 1600, p ? 1252 : 704, p ? 118 : 98);
+  g.restore();
+}
+function vessel() {
+  const clay = wash(-136, 0, 143, 0, "#6F2915", "#CC743F", "#FFC374", "#FCCD88", "#D98445", "#944322", "#502217");
+  const paintColor = "#5C2617";
+  // Return handles, open mouth, thrown body, ring foot.
+  for (const side of [-1, 1])
+    place(0, 0, side, 1, () => {
+      const loop = wash(124, 84, 154, 179, "#DC9558", "#AD532F", "#6C2E18", "#2B140F");
+      path("M101 97C187 33 193 153 126 189L121 168C165 135 161 70 111 121Z", loop, ink, 3);
+      line("M118 100C174 58 180 147 126 178", paintColor, 5);
+      line("M128 91Q153 77 163 100", "#FFD496", 2);
+      line("M120 110C150 84 164 111 139 149", "#441A0E", 2.5);
+    });
+  path("M-44 273Q-39 297 -63 303V316Q0 328 63 316V303Q41 298 44 273Z", clay, ink, 3);
+  line("M-61 307Q0 318 61 307", paintColor, 6);
+  path("M-44 277L44 277Q41 294 54 299Q0 312 -43 294Z", "#35160F85");
+  line("M-58 312Q-32 318 -11 317", "#FFDF99", 1.5);
+  const body = path(
+    "M-90 17Q-66 64 -97 80C-176 117 -139 235 -71 272Q0 313 71 272C139 235 176 117 97 80Q66 64 90 17Z",
+    clay,
+    ink,
+    3,
+  );
+  g.save();
+  g.clip(body);
+  glaze(-45, 109, 98, 126, "#FFE3A779");
+  for (let j = 0; j < 65; j++) {
+    const y = 24 + j * 4;
+    line(`M-150 ${y}Q0 ${y + 31} 150 ${y}`, j % 3 ? "#5A1F0F1C" : "#FFF6D239", 0.54);
+  }
+  for (const [y, w] of [
+    [26, 9],
+    [55, 3],
+    [62, 6],
+    [73, 3],
+    [92, 5],
+    [102, 11],
+    [114, 2],
+    [205, 3],
+    [214, 8],
+    [228, 3],
+    [253, 4],
+    [264, 9],
+    [280, 8],
+  ]) {
+    line(`M-149 ${y - 9}Q0 ${y + 20} 149 ${y - 9}`, paintColor, w);
+  }
+  for (let i = -6; i <= 6; i++) {
+    const x = i * 19,
+      y = 234 - 0.00065 * x * x;
+    path(`M${x - 9} ${y}l9 21l9 -21l-9 12Z`, paintColor, paintColor, 1.6);
+    if (Math.abs(i) < 5) line(`M${x - 10} 36l10 16l10 -16`, paintColor, 3);
+  }
+  for (const side of [-1, 1])
+    place(0, 0, side, 1, () => {
+      for (let i = 0; i < 4; i++) {
+        const x = 86 + i * 12;
+        line(`M${x} 116q-16 42 0 93`, paintColor, i % 2 ? 2 : 5);
+        for (let j = 0; j < 8; j++) line(`M${x - 5} ${126 + j * 9}l10 -7`, paintColor, 1.5);
+      }
+    });
+  // The rim, recessed neck and lower belly turn away from the light.
+  glaze(1, 25, 121, 25, "#2F100AE3");
+  glaze(-35, 76, 54, 17, "#FFEABD78");
+  glaze(101, 110, 46, 45, "#35100881");
+  glaze(-112, 110, 32, 36, "#3510085A");
+  g.fillStyle = wash(0, 186, 0, 292, "#38130400", "#4A190D4B", "#290C07E0");
+  g.fillRect(-150, 186, 300, 110);
+  glaze(-62, 135, 38, 104, "#FFEABE61");
+  line("M-109 96Q-145 137 -131 185", "#F8AA5EAC", 3);
+  const rng = createRng(53);
+  for (let i = 0; i < 5400; i++) {
+    g.fillStyle = i % 2 ? "#FFEBBA40" : "#29100836";
+    g.fillRect(rng() * 290 - 145, rng() * 300, 1.6 * rng(), 1);
+  }
+  g.restore();
+  oval(0, 16, 95, 13, clay, ink, 3);
+  oval(0, 14, 86, 8, wash(0, 6, 0, 23, "#190D08", "#35120A", "#904525"), ink, 1.7);
+  line("M-79 20Q0 30 79 20", "#FFE1A6", 1.5);
+}
+const jar = plate(372, 344, 3, () => {
+  g.translate(186, 7);
+  vessel();
+});
+
+// Lay down the silhouette first, then the wing, feet, and stamped rosettes.
+function paintBird(t) {
+  g.drawImage(jar, -186, -7, 372, 344);
+  const u = smoothstep(19.32, 20.95, t);
+  if (u <= 0) return;
+  const paintColor = "#542011";
+  g.save();
+  const brush = new Path2D();
+  brush.moveTo(-77, 116);
+  for (let y = 116; y <= 206; y += 2) {
+    brush.lineTo(lerp(-74, 79, u) + noise2D(y * 0.12, 3) * 5, y);
+  }
+  brush.lineTo(-77, 206);
+  g.clip(brush);
+  path(
+    "M-61 137L-29 126Q-14 123 -13 139C-10 160 -45 159 -26 172Q1 145 36 160L66 132L57 161Q31 191 -12 187C-71 184 -25 151 -24 142Q-23 129 -61 137Z",
+    wash(-58, 0, 66, 0, "#783018", paintColor, "#3A180E"), ink, 1.9,
+  );
+  oval(-26, 133, 4.5, 4.5, "#EDB973");
+  oval(-26, 133, 2.3, 2.3, ink);
+  const wing = path("M-20 174Q-2 147 47 164Q21 181 -20 174Z", "#F8C37B", ink, 1.5);
+  g.clip(wing);
+  for (let j = 0; j < 9; j++) {
+    const v = smoothstep(20.62 + j * 0.065, 20.83 + j * 0.065, t);
+    if (v > 0) line(`M${-18 + j * 7} 176l${v * 17} ${-v * 22}`, paintColor, 2.4);
+  }
+  g.restore();
+  const feet = smoothstep(20.74, 21.07, t);
+  if (feet > 0) {
+    g.save();
+    g.setLineDash([feet * 28, 40]);
+    line("M-7 185L-10 199L-22 202M10 185L13 199L2 203", paintColor, 3);
+    g.restore();
+  }
+  const flowers = [[-56, 159], [18, 137], [58, 187]];
+  flowers.forEach(([x, y], j) => {
+    const start = 21.16 + j * 0.52;
+    if (t < start) return;
+    place(x, y, 1, 1, () => {
+      oval(0, 0, 2.8, 2.8, paintColor);
+      for (let i = 0; i < 8; i++) {
+        const v = smoothstep(start + i * 0.048, start + i * 0.048 + 0.16, t);
+        g.rotate(TAU / 8);
+        if (v > 0) oval(0, 4 + 3 * v, 1.9 * v, 4 * v, paintColor);
+      }
+    });
+  });
+}
+function pottery(t, st) {
+  const p = st.isPortrait, u = clamp((t - 18.8) / 5.2);
+  const reveal = smoothstep(18.8, 19.42, t);
+  // The specimen sits on its own deckled leaf; the map continues under it.
+  const edge = p ? lerp(1570, 728, reveal) : lerp(-55, 887, reveal);
+  let border = p ? "" : "M-5 -5";
+  for (let i = -5; i <= (p ? st.W : st.H) + 5; i += 5) {
+    const n = edge + 11 * noise2D(i * 0.013, 5) + 4 * noise2D(i * 0.21, 5);
+    if (p) border += (i === -5 ? "M" : "L") + `${i} ${n}`;
+    else border += `L${n} ${i}`;
+  }
+  border += p ? `V${st.H}H-5Z` : "H-5Z";
+  g.save();
+  g.shadowColor = "#391D1277";
+  g.shadowBlur = 24;
+  g.shadowOffsetX = p ? 0 : 12;
+  g.shadowOffsetY = p ? -9 : 4;
+  path(border, wash(0, 0, p ? 0 : edge, p ? st.H : 700, "#E5B874", "#FFF4D9", "#E8C387"), "#976B39", 2);
+  g.restore();
+  if (reveal === 0) return;
+  const cx = p ? 540 : 444,
+    baseline = p ? 1448 : 842,
+    s = (p ? 1.37 : 1.54) + 0.12 * u + 0.15 * smoothstep(19.45, 23.75, t);
+  g.save();
+  g.translate(p ? 0 : edge - 887, p ? edge - 728 : 0);
+  if (reveal > 0.95) {
+    g.save();
+    g.globalAlpha = smoothstep(19.34, 19.52, t);
+    label("Painted pottery", cx, p ? 813 : 155, p ? 71 : 76, p ? 785 : 721, { role: "title" });
+    rule(cx, p ? 875 : 225, p ? 280 : 259);
+    g.restore();
+  }
+  glaze(cx, baseline - 205 * s, 217 * s, 166 * s, "#FFF7E7B5");
+  glaze(cx + 45 * s, baseline - 5, 154 * s, 37, "#613419A6");
+  glaze(cx, baseline - 1, 87 * s, 15, "#210D06FD");
+  place(cx, baseline - 323 * s, s, s, () => paintBird(t));
+  g.restore();
+}
+stage.start((t, st) => {
+  g.save();
+  g.lineJoin = g.lineCap = "round";
+  if (t < 4) opening(t, st);
+  else {
+    if (t < 11.8) overview(t, st);
+    else {
+      survey(t, st);
+      if (t >= 18.8) pottery(t, st);
+    }
+    caption(t, st);
+  }
+  g.restore();
+});
+</script>
+</body>
+</html>

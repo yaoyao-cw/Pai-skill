@@ -1,0 +1,1078 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Inside a Processor · Branch Hardware 3D</title>
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import * as T from 'three';
+import { ExplainerStage } from '/core/runtime/stage.js';
+import { createPhysicalWorld, PhysicalMaterials } from '/core/runtime/physical-world.js';
+import { TAU, clamp, lerp, createRng, noise2D, smoothstep as ease } from '/core/runtime/motion.js';
+
+const st = new ExplainerStage({
+  id: 'branch-hardware-3d', title: 'Inside a Processor', duration: 24, fps: 30,
+  events: [
+    {t:0.68,sfx:'data_tick',gain:0.55}, {t:2.05,sfx:'chime',gain:0.36},
+    {t:4.8,sfx:'whoosh',gain:0.6}, {t:6.4,sfx:'click',gain:0.6},
+    {t:9.6,sfx:'whoosh',gain:0.45}, {t:11.2,sfx:'data_tick',gain:0.45},
+    {t:14.4,sfx:'sub_drop',gain:0.36}, {t:16.05,sfx:'click',gain:0.64},
+    {t:19.2,sfx:'whoosh',gain:0.6}, {t:22.42,sfx:'click',gain:0.8},
+    {t:22.65,sfx:'chime',gain:0.5}
+  ]
+});
+const {scene, camera, renderer, sun, hemi, rim} = createPhysicalWorld('noir-maquette',
+  {floor:false, fov:32, fogDensity:0, exposure:1.02, shadowSpan:9});
+const V = (x,y,z) => new T.Vector3(x,y,z);
+const PI = Math.PI, cyan = '#28dcff', yellow = '#ffe03d';
+camera.near=.35;
+sun.position.set(-6,13,7);
+sun.color.set('#fff6ec');
+sun.intensity = 2.16;
+sun.shadow.normalBias = .009;
+sun.shadow.bias = -.00014;
+rim.color.set('#e4f3ff');
+rim.position.set(3,5,-9);
+rim.intensity = 1.64;
+hemi.color.set('#fffefe');
+hemi.groundColor.set('#d2c5b7');
+hemi.intensity = .59;
+const accent = new T.PointLight(0xffb52d, 0, 4);
+scene.add(accent);
+
+function surface(w,h,paint) {
+  const c = document.createElement('canvas');
+  c.width=w; c.height=h;
+  paint(c.getContext('2d'),w,h);
+  const tex = new T.CanvasTexture(c);
+  tex.colorSpace = T.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return tex;
+}
+// Long white light cards and black flags give machined edges a moving reflection.
+const studio = surface(1024,512,(g,w,h)=>{
+  g.fillStyle='#363738'; g.fillRect(0,0,w,h);
+  g.fillStyle='#131315'; g.fillRect(0,215,w,122);
+  for (const [x,y,a,b,col] of [[0,16,1024,70,'#cac9c1'],[45,85,228,115,'#fff7e9'],
+    [330,129,50,180,'#dfebff'],[424,98,312,85,'#fff'],[760,163,30,126,'#ffffff'],
+    [819,116,146,96,'#b3c7da'],[75,353,811,46,'#827970']]) {
+    g.fillStyle=col; g.fillRect(x,y,a,b);
+  }
+});
+studio.mapping=T.EquirectangularReflectionMapping;
+scene.environment=studio;
+scene.environmentIntensity=.74;
+
+// A broad pool of light on the charcoal sweep, with a much finer stipple.
+// The pale version tiles in world space on the workbench.
+function finish(daylight) {
+  const n=512;
+  return surface(n,n,g=>{
+    const pixels=g.createImageData(n,n), rng=createRng(39);
+    for(let y=0;y<n;y++) for(let x=0;x<n;x++){
+      const u=x/n,v=y/n, edge=Math.sin(u*PI)*Math.sin(v*PI);
+      const cloud=4*noise2D(u*6,v*6)+2.5*noise2D(u*31,v*31)+2*noise2D(u*84,v*84);
+      const light=18*Math.exp(-((u-.34)**2*5+(v-.81)**2*4));
+      const value=daylight ? 248+edge*cloud*1.6+(rng()-.5)*7 :
+        31+light+cloud+(rng()-.5)*3;
+      pixels.data.set([value,value,value,255],4*(y*n+x));
+    }
+    g.putImageData(pixels,0,0);
+  });
+}
+const sweep=finish(false);
+
+const pbr = (color,metalness=.1,roughness=.48,extra={}) =>
+  new T.MeshStandardMaterial({color,metalness,roughness,...extra});
+const metal = PhysicalMaterials.brushedMetal('#c6c5bf',.79,.38);
+const tin = pbr('#c8ced2',.85,.26), gunmetal = pbr('#55565b',.73,.32);
+const black = pbr('#17191b',.16,.52), resin = pbr('#323336',.25,.55);
+const white = pbr('#edeae0'), mask = pbr('#205048'), gold = pbr('#ffc666',.81,.26);
+const copper = pbr('#db8651',.76,.28), bronze = pbr('#a75834',.7,.35);
+const ceramic = pbr('#baa284',.24), rubber = pbr('#222022',0,.76);
+const dieBlack = pbr('#242431',.67,.19);
+const boardEdge = pbr('#384841',.38);
+const nickel = PhysicalMaterials.brushedMetal('#a4aaac',.69,.39);
+const glow = (color, power=1) => pbr(color,.33,.32,{emissive:color,emissiveIntensity:power});
+const geometry = new Map();
+function cached(key,build) {
+  if (!geometry.has(key)) geometry.set(key,build());
+  return geometry.get(key);
+}
+function add(parent,obj,x=0,y=0,z=0) {
+  parent.add(obj); obj.position.set(x,y,z); return obj;
+}
+const group = (parent,x,y,z) => add(parent,new T.Group(),x,y,z);
+function mesh(parent,geo,m,x,y,z) {
+  const o = add(parent,new T.Mesh(geo,m),x,y,z);
+  o.castShadow = !m.transparent; o.receiveShadow = true;
+  return o;
+}
+// Bevel the twelve edges, keeping the six faces flat even on shallow lids.
+function rounded(w,h,d,r) {
+  return cached([w,h,d,r].join('/'),()=>{
+    const geo=new T.BoxGeometry(w,h,d,5,5,5);
+    const {position,normal}=geo.attributes;
+    const half=V(w/2,h/2,d/2);
+    for(let i=0;i<position.count;i++) {
+      const v=new T.Vector3().fromBufferAttribute(position,i);
+      const n=V(0,0,0);
+      for(const k of ['x','y','z']) {
+        const sign=Math.sign(v[k]);
+        const step=Math.round(Math.abs(v[k])/half[k]*5);
+        n[k]=sign*(step-1)/4;
+        v[k]=sign*(half[k]-r);
+      }
+      n.normalize(); v.addScaledVector(n,r);
+      position.setXYZ(i,v.x,v.y,v.z); normal.setXYZ(i,n.x,n.y,n.z);
+    }
+    return geo;
+  });
+}
+const cube=new T.BoxGeometry();
+function box(p,m,x,y,z,w,h,d,r=0) {
+  const obj=mesh(p,r ? rounded(w,h,d,Math.min(r,w/2,h/2,d/2)) : cube,m,x,y,z);
+  if (!r) obj.scale.set(w,h,d);
+  return obj;
+}
+function cyl(p,m,x,y,z,r,h,sides=32) {
+  const obj=mesh(p,cached('c'+sides,()=>new T.CylinderGeometry(1,1,1,sides)),m,x,y,z);
+  obj.scale.set(r,h,r); return obj;
+}
+function ring(p,m,x,y,z,r,wire) {
+  const o=mesh(p,cached('o'+r+'/'+wire,()=>new T.TorusGeometry(r,wire,8,40)),m,x,y,z);
+  o.rotation.x=PI/2; return o;
+}
+function top(p,m,x,y,z,w,d) {
+  const o=mesh(p,cached('plane',()=>new T.PlaneGeometry()),m,x,y,z);
+  o.rotation.x=-PI/2; o.scale.set(w,d,1); o.castShadow=false; return o;
+}
+// Batch only rigid parts sharing a parent. Articulated layers keep their own transforms.
+function batch(p) {
+  const sets=new Map();
+  for(const obj of p.children) {
+    if(!obj.isMesh || obj.material.transparent || obj.isInstancedMesh) continue;
+    const key=obj.geometry.id+'/'+obj.material.id;
+    if(!sets.has(key)) sets.set(key,[]);
+    sets.get(key).push(obj);
+  }
+  for(const list of sets.values()) {
+    if(list.length<3) continue;
+    const a=list[0], inst=new T.InstancedMesh(a.geometry,a.material,list.length);
+    inst.castShadow=a.castShadow; inst.receiveShadow=true;
+    list.forEach((obj,i)=>{ obj.updateMatrix(); inst.setMatrixAt(i,obj.matrix); p.remove(obj); });
+    p.add(inst);
+  }
+}
+const haloTex=surface(128,128,g=>{
+  const r=g.createRadialGradient(64,64,0,64,64,64);
+  for(const [p,a] of [[0,1],[.18,.62],[.4,.22],[.72,.047],[1,0]]) r.addColorStop(p,'rgba(255,255,255,'+a+')');
+  g.fillStyle=r; g.fillRect(0,0,128,128);
+});
+function halo(p,color,x,y,z,size) {
+  const o=add(p,new T.Sprite(new T.SpriteMaterial({map:haloTex,color,transparent:true,
+    depthWrite:false,blending:T.AdditiveBlending,toneMapped:false})),x,y,z);
+  o.scale.setScalar(size);
+  return o;
+}
+function shadow(p,x,y,z,w,d,alpha=.74) {
+  return top(p,new T.MeshBasicMaterial({map:haloTex,color:0,opacity:alpha,transparent:true,
+    depthWrite:false}),x,y,z,w,d);
+}
+function screw(p,x,y,z,r=.135) {
+  cyl(p,gunmetal,x,y,z,r*1.32,.034);
+  cyl(p,tin,x,y+.032,z,r,.052);
+  for(const a of [.47,2.04]) box(p,black,x,y+.06,z,r*1.36,.006,r*.27).rotation.y=a;
+}
+
+// Short printed legends are surface marks, carried through the perspective
+// and reflections of the part. Explanatory text goes through the stage.
+function marking(p,lines,x,y,z,w,d,color='#d8dcd8') {
+  const map=surface(512,128,(g,W,H)=>{
+    g.fillStyle=color;
+    g.font='bold 46px Menlo, monospace';
+    lines.forEach((line,i)=>g.fillText(line,4,49+i*61,W-8));
+  });
+  return top(p,new T.MeshBasicMaterial({map,transparent:true,depthWrite:false,opacity:.76}),
+    x,y,z,w,d);
+}
+
+// Etched signal bundles with jogged corners, plated vias and a white silkscreen.
+function pcb(color,track,seed) {
+  return pbr('#ffffff',.31,.54,{map:surface(1536,1536,(g,w,h)=>{
+    const rng=createRng(seed);
+    g.fillStyle=color; g.fillRect(0,0,w,h);
+    for(let j=0;j<96;j++) {
+      g.save(); g.translate(rng()*w,rng()*h); g.rotate(Math.floor(rng()*4)*PI/2);
+      const length=rng()*335+50, run=35+rng()*100;
+      for(let i=0;i<8;i++) {
+        const y=i*7, x=length-i*2, end=x+run+38+rng()*80;
+        g.beginPath(); g.moveTo(0,y); g.lineTo(x,y); g.lineTo(x+run,y+run); g.lineTo(end,y+run);
+        g.strokeStyle='#122725'; g.lineWidth=4; g.stroke();
+        g.strokeStyle=track; g.lineWidth=2; g.stroke();
+        g.beginPath(); g.arc(end,y+run,3.4,0,TAU); g.fillStyle='#191e1c';g.fill();
+        g.strokeStyle='#ad9c79'; g.lineWidth=1.5; g.stroke();
+      }
+      g.restore();
+    }
+    g.font='bold 10px Menlo, monospace';
+    for(let i=0;i<194;i++) {
+      const x=rng()*w,y=rng()*h;
+      g.strokeStyle='#e3e2cc';g.lineWidth=1.5;
+      g.strokeRect(x,y,49,20);
+      for(let j=0;j<3;j++) {
+        g.fillStyle='#c6ba9f'; g.fillRect(x+5+j*15,y+4,8,12);
+      }
+      g.fillStyle='#d7d9cc'; g.fillText((i%2?'C':'R')+(120+i),x,y-4);
+    }
+    g.strokeStyle='#d0cdbc';g.lineWidth=2;
+    g.strokeRect(12,12,w-24,h-24);
+  })});
+}
+const graphite=pcb('#526361','#82918c',470), emerald=pcb('#0e5842','#438869',135);
+function smd(p,x,y,z,a=1,body=ceramic) {
+  box(p,tin,x,y+.037*a,z,.227*a,.071*a,.107*a);
+  box(p,body,x,y+.044*a,z,.144*a,.083*a,.112*a);
+}
+function ic(p,x,y,z,s) {
+  box(p,black,x,y+.08,z,s,.15,s,.033);
+  cyl(p,resin,x-s*.34,y+.16,z+s*.34,.04,.014,12);
+  for(let i=-4;i<=4;i++) for(const j of [-1,1]) {
+    box(p,tin,x+i*s*.1,y+.043,z+j*s*.52,.04,.062,s*.19);
+    box(p,tin,x+j*s*.52,y+.043,z+i*s*.1,s*.19,.062,.04);
+  }
+}
+function capacitor(p,x,z,m) {
+  box(p,black,x,.04,z,.4,.08,.4);
+  cyl(p,m,x,.28,z,.198,.48);
+  cyl(p,m===tin?metal:m,x,.526,z,.172,.022);
+  if(m===tin) box(p,gunmetal,x,.54,z,.2,.004,.044);
+}
+// Continuous mitred metal runs. The strip keeps its width on the diagonal
+// and the bevel catches a travelling reflection without overlapping faces.
+function traceGeometry(points,width,height,bevel) {
+  const path=points.map(v=>new T.Vector2(v.x,-v.z));
+  const perp=path.slice(1).map((v,i)=>{
+    const d=v.clone().sub(path[i]).normalize();
+    return new T.Vector2(d.y,-d.x);
+  });
+  function edge(sign) {
+    return path.map((v,i)=>{
+      const a=perp[Math.max(0,i-1)],b=perp[Math.min(i,perp.length-1)];
+      const m=a.clone().add(b).normalize();
+      return v.clone().addScaledVector(m,sign*(width/2-bevel)/m.dot(a));
+    });
+  }
+  const profile=new T.Shape([...edge(1),...edge(-1).reverse()]);
+  return new T.ExtrudeGeometry(profile,{depth:height-2*bevel,bevelSegments:2,
+    bevelSize:bevel,bevelThickness:bevel}).rotateX(-PI/2).translate(0,bevel-height/2,0);
+}
+function lid(p,w,d) {
+  box(p,black,0,.025,0,w,.05,d,.023);
+  box(p,metal,0,.104,0,w-.02,.147,d-.02,.067);
+  box(p,gunmetal,0,.171,0,w-.192,.033,d-.192,.016);
+  box(p,metal,0,.207,0,w-.24,.11,d-.24,.049);
+  for(const j of [-1,1]) for(const k of [-1,1])
+    box(p,metal,j*(w*.5-.18),.065,k*d*.5,.29,.115,.16,.035);
+  // Laser-etched alignment triangle, serial bars and a data matrix.
+  const rng=createRng(93);
+  const etch=surface(512,512,g=>{
+    g.fillStyle='#393637';g.beginPath(); g.moveTo(25,490);g.lineTo(25,463);g.lineTo(52,490);g.fill();
+    for(let i=0;i<18;i++) for(let j=0;j<18;j++) if(rng()<.51 || i===0 || j===17)
+      g.fillRect(417+i*3,403+j*3,3,3);
+    for(let i=0;i<84;i++) g.fillRect(57+i*2,425,1+rng(),18);
+    g.font='bold 23px Arial'; g.fillText('64-BIT PROCESSOR',60,99);
+    g.font='17px Menlo, monospace';
+    g.fillText('8C / 16T     3.60 GHz',61,134);
+    g.fillText('SR 04   L721B084',61,161);
+    g.fillText('1043A970',58,466);
+    // Fine directional tool marks break up the broad machined face.
+    for(let j=0;j<510;j++){
+      g.fillStyle=j%2?'#28231d10':'#fffef114';
+      g.fillRect(2+rng()*96,j,305+rng()*99,.72);
+    }
+  });
+  top(p,new T.MeshBasicMaterial({map:etch,transparent:true,depthWrite:false,opacity:.72}),0,.264,0,w-.3,d-.3);
+}
+
+// Orbit about a real target. The shorter dimension sets magnification in either format.
+function frame(target,az,el,span,cx=.5,cy=.5) {
+  const dist=span/(2*Math.tan(camera.fov*PI/360)*Math.min(1,st.W/st.H));
+  camera.position.set(Math.sin(az)*Math.cos(el),Math.sin(el),Math.cos(az)*Math.cos(el))
+    .multiplyScalar(dist).add(target);
+  camera.lookAt(target);
+  camera.setViewOffset(st.W,st.H,(.5-cx)*st.W,(.5-cy)*st.H,st.W,st.H);
+  camera.updateMatrixWorld();
+}
+const tags=[];
+function label(text,anchor,side,y,alpha,color=cyan,alignX,via) {
+  if(alpha>.01) tags.push({text,anchor,side,y,alpha,color,alignX,via});
+}
+
+// Hollow, keyed power connector with individual contacts.
+function socket(p,x,z,rows,turn=false) {
+  const part=group(p,x,0,z), d=rows*.325+.09;
+  if(turn) part.rotation.y=PI/2;
+  box(part,black,0,.093,0,.764,.182,d);
+  for(const side of [-1,0,1]) box(part,resin,side*.346,.401,0,.065,.541,d);
+  for(let j=0;j<=rows;j++) {
+    const a=(j-rows*.5)*.325;
+    box(part,resin,0,.399,a,.69,.539,.061);
+    if(j<rows) for(const k of [-1,1])
+      box(part,gold,.173*k,.342,a+.162,.058,.322,.058);
+  }
+  box(part,resin,.41,.486,0,.124,.197,.62);
+  batch(part);
+}
+function boardShot(p) {
+  box(p,boardEdge,0,-.126,2.42,16,.248,14.5,.04);
+  top(p,graphite,0,0,2.42,15.98,14.48);
+  const rng=createRng(374);
+  // DIMM slots with exposed pins, key breaks and pairs of end latches.
+  for(let j=0;j<4;j++) {
+    const x=3.13+j*.613;
+    shadow(p,x,.006,.68,1.64,20);
+    const m=j%2?resin:black;
+    box(p,m,x,.12,.68,.485,.24,9.43);
+    for(const sign of [-1,1]) {
+      box(p,m,x+sign*.155,.269,.68,.145,.295,9.42,.022);
+      box(p,tin,x+sign*.22,.417,.68,.015,.012,9.32);
+      box(p,j%2?gunmetal:resin,x,.35,.68+sign*4.81,.45,.66,.36,.041);
+      for(let i=0;i<96;i++) box(p,gold,x+sign*.078,.247,-3.94+i*.097,.052,.115,.028);
+    }
+    box(p,m,x,.32,1.23,.315,.15,.17);
+  }
+  // Rear I/O shield, folded port housings and stamped retention tabs.
+  box(p,gunmetal,-7.94,.95,-.47,.089,1.94,8.49,.023);
+  box(p,nickel,-7.873,1.897,-.47,.198,.041,8.49);
+  for(let i=0;i<5;i++) {
+    const z=-3.67+i*1.62, h=[1.56,1.12,.72,1.42,.95][i],w=i%2?1.51:1.79;
+    const x=-7.89+w/2;
+    box(p,nickel,x,h/2,z,w,h,1.383,.04);
+    box(p,gunmetal,x,h+.012,z,w-.15,.027,1.24);
+    box(p,nickel,x-.042,h+.023,z,w-.15,.03,1.17);
+    for(const k of [-1,1]) {
+      box(p,gunmetal,x+.096,h+.042,z+k*.33,.57,.009,.103);
+      box(p,nickel,x+.046,h+.049,z+k*.33,.403,.018,.078);
+      box(p,gunmetal,x+w/2,h*.44,z+k*.49,.028,h*.67,.12);
+    }
+    for(let j=0;j<7;j++) box(p,tin,x+w/2+.078,.067,z-.346+j*.114,.187,.101,.043);
+  }
+  socket(p,-3.81,-4.361,4,true);
+  socket(p,7.351,-.48,12);
+  // PCIe sockets, termination resistors and mounting holes.
+  for(let i=0;i<3;i++) {
+    const z=4.45+i*1.44;
+    box(p,black,-1.55,.253,z,8,.505,.457,.034);
+    box(p,tin,-1.55,.51,z,7.93,.035,.335);
+    box(p,black,-1.55,.53,z,7.76,.024,.22);
+    for(let j=0;j<74;j++) box(p,gold,-5.36+j*.104,.545,z,.034,.011,.132);
+    box(p,resin,2.53,.41,z,.37,.6,.56,.05);
+  }
+  for(let i=0;i<16;i++) {
+    ic(p,6.27,0,-3.75+i*.77,.5);
+    for(let j=0;j<4;j++) smd(p,6.794,0,-3.76+i*.77+j*.157,.8);
+  }
+  for(const [x,z] of [[1.55,3.44],[-5.37,-3.73],[3.6,6.9]]) ic(p,x,0,z,1.11);
+  for(const x of [-5.74,2.27,7.47]) for(const z of [-4.29,3.14,8.3]) screw(p,x,0,z,.18);
+  for(let i=0;i<27;i++) {
+    for(const x of [-5.66,-5.388,-5.116,5.72]) {
+      if(rng()<.21) continue;
+      smd(p,x,0,-2.86+i*.197,.65+rng()*.39,i%3?ceramic:black);
+    }
+    for(const z of [-4.488,-4.277]) smd(p,-2.71+i*.196,0,z,.695,i%2?resin:ceramic);
+  }
+  // Anodized M.2 heat spreader and its mounting ears.
+  box(p,black,-2.75,.174,3.41,5.37,.332,1.12,.066);
+  box(p,gunmetal,-2.75,.369,3.41,5.264,.117,1.038,.039);
+  for(let j=0;j<9;j++) box(p,nickel,-4.83+j*.222,.431,3.41,.12,.012,.98).rotation.y=-.39;
+  for(const x of [-5.226,-.276]) screw(p,x,.436,3.41,.099);
+  marking(p,['M.2   SHIELD'],-1.72,.433,3.46,2.015,.458);
+  for(let i=0;i<5;i++) capacitor(p,-5.48+.483*i,2.51,tin);
+  for(let i=0;i<3;i++) capacitor(p,2.366,-3.25+i*.456,tin);
+  // Small bypass capacitors and two rows of header pins beside the socket.
+  for(let i=0;i<18;i++) {
+    smd(p,2.604,0,-1.94+i*.208,1.14,i%4?ceramic:resin);
+    for(const k of [-1,1]) {
+      box(p,black,-4.77+.14*k,.121,-2.7+i*.278,.275,.24,.272);
+      box(p,gold,-4.77+.14*k,.354,-2.7+i*.278,.059,.43,.059);
+    }
+  }
+  for(let j=0;j<2;j++) for(let i=0;i<16;i++) smd(p,-2.085+i*.264,0,2.55+.189*j,.907);
+  // LGA carrier, retention bracket, hinge, bent locking arm, package.
+  shadow(p,0,.004,0,7.8,7.8);
+  box(p,black,0,.135,0,4.02,.26,4,.069);
+  box(p,mask,0,.288,0,3.25,.15,3.25,.041);
+  for(const k of [-1,1]) {
+    box(p,gunmetal,k*1.578,.362,0,.075,.058,3.073);
+    for(let j=0;j<18;j++) box(p,gold,k*1.516,.372,-1.22+.143*j,.055,.019,.064);
+  }
+  const cap=group(p,0,.365,0);
+  lid(cap,2.97,2.97);
+  for(const sign of [-1,1]) {
+    box(p,tin,sign*1.77,.337,0,.41,.15,3.87,.054);
+    box(p,metal,0,.357,sign*1.784,3.65,.19,.338,.046);
+    for(const j of [-1,1]) screw(p,1.753*j,.427,sign*1.745);
+    cyl(p,gunmetal,sign*.94,.49,-1.974,.11,.93).rotation.z=PI/2;
+    box(p,metal,sign*1.576,.435,0,.216,.132,.94,.05);
+  }
+  const rod=new T.CatmullRomCurve3([[1.6,.46,-1.9],[2.04,.46,-1.89],[2.14,.41,-1.65],
+    [2.14,.29,1.34],[2.29,.33,1.61],[2.33,.45,2.12],[2.17,.566,2.22]].map(v=>V(...v)));
+  mesh(p,new T.TubeGeometry(rod,60,.057,10,false),tin,0,0,0);
+  // Two regulator banks light in order. Real geometry carries the highlight.
+  shadow(p,-3.06,.005,0,4,9.7);
+  shadow(p,0,.005,-3.06,9.7,4);
+  const phases=[];
+  for(const back of [true,false]) for(let i=0;i<6;i++) {
+    const at=(offset)=>back?[i*.74-2,-offset]:[-offset,i*.74-1.97];
+    const [x,z]=at(3.02), [a,b]=at(2.378), [c,d]=at(3.73);
+    // Bypass the ACES shoulder on the teaching highlight only. Otherwise a
+    // saturated yellow and the white specular highlight both map to cream.
+    const m=pbr('#686769',.32,.46,{toneMapped:false,envMapIntensity:.36});
+    box(p,m,x,.288,z,.599,.558,.599,.065);
+    box(p,gunmetal,x,.06,z,.628,.097,.622,.023);
+    for(const k of [-1,1]) box(p,tin,x+k*.243,.042,z,.119,.072,.653);
+    box(p,black,c,.133,d,.52,.261,.54,.028);
+    for(let j=-2;j<=2;j++) {
+      box(p,tin,c+j*.086,.052,d,.046,.082,.666);
+      box(p,tin,c,.052,d+j*.086,.666,.082,.046);
+    }
+    capacitor(p,a,b,m);
+    box(p,m,c,.276,d,.36,.035,.321,.011);
+    for(let j=-1;j<=1;j++) {
+      const [e,f]=at(4.111);
+      smd(p,e+(back?j*.214:0),0,f+(back?0:j*.214),.65,j===0?black:ceramic);
+    }
+    const bloom=halo(p,'#ffbf11',x,.6,z,1.88);
+    phases.push({m,bloom});
+  }
+  batch(p);
+  const cold=new T.Color('#686769'), hot=new T.Color('#75521a');
+  return (s,u,P)=>{
+    const power=ease(.45,1.9,s)*(1-ease(3.22,4.65,s)*.68);
+    phases.forEach(({m,bloom},i)=>{
+      const on=ease(-.38+i*.148,.03+i*.148,s)*(1-.69*ease(3.22,4.65,s));
+      m.color.copy(cold).lerp(hot,on);
+      m.emissive.set('#ffdc37').multiplyScalar(on*.806);
+      bloom.material.opacity=on*.32;
+    });
+    accent.position.set(-1.3,1,-2.96); accent.intensity=power*1.67;
+    const push=ease(2.65,5.18,s);
+    frame(V(lerp(-.49,0,u),.12,lerp(.21,-.17,u)),lerp(.405,.154,u),
+      lerp(.61,.876,u),P?10.94-1.55*u-1.84*push:12.36-2.98*u-2.27*push,
+      P ? .54 : .458+.038*push,P ? .53 : .641-.086*push);
+    label('VRM',V(-.52,.57,-3.02),-1,P ? .145 : .186,
+      ease(.47,.91,s)*(1-ease(2.57,3.04,s)),yellow,P?undefined:.451);
+    label('Processor',V(.69,.634,.21),1,P ? .822 : .242,ease(2.12,2.56,s));
+  };
+}
+
+// Lithography: distinct mirrored tiles, cache banks and narrow metal streets.
+const silicon=pbr('#ffffff',.34,.52,{envMapIntensity:.27,map:surface(1024,768,(g,w,h)=>{
+  const rng=createRng(660);
+  g.fillStyle='#302f3c'; g.fillRect(0,0,w,h);
+  for(let i=0;i<4;i++) for(let j=0;j<2;j++) {
+    const x=10+252*i, y=10+381*j;
+    for(let a=0;a<3;a++) for(let b=0;b<5;b++) {
+      const X=x+a*81,Y=y+b*60;
+      g.fillStyle=['#bc6844','#734a91','#275d75','#caa344','#268d7b'][Math.floor(rng()*5)];
+      g.fillRect(X,Y,77,56); g.fillStyle='#15162b';
+      for(let k=0;k<14;k++) g.fillRect(X+3,Y+2+k*3.83,71,1.92);
+      g.fillStyle='#ffe6ae';
+      for(let k=0;k<9;k++) g.fillRect(X+k*9,Y+52,4,2);
+    }
+    for(let n=0;n<12;n++){
+      g.fillStyle=n%3?'#236069':'#314075';
+      g.fillRect(x+n*20,y+303,17,52);
+      g.fillStyle='#76c9b4';
+      for(let r=0;r<4;r++) g.fillRect(x+n*20+3*r,y+304,1,49);
+    }
+    g.fillStyle='#e0ae69';g.fillRect(x+245,y,2,360);g.fillRect(x,y+363,246,3);
+  }
+})});
+function packageShot(p) {
+  const layers=[];
+  const core=pcb('#30383b','#b77c48',605);
+  for(let i=0;i<3;i++) {
+    const layer=group(p);
+    layers.push(layer);
+    box(layer,boardEdge,0,-.08,0,8.3,.153,6.39,.053);
+    top(layer,[graphite,core,emerald][i],0,0,0,8.26,6.34);
+    box(layer,copper,0,-.13,0,8.31,.024,6.4);
+    for(const sign of [-1,1]) for(let j=0;j<30;j++){
+      const x=sign*(.32+j*.114);
+      box(layer,j%5?bronze:gold,x,-.06,3.197,.053,.087,.014);
+    }
+    for(let j=0;j<4;j++) for(const k of [-1,1]) {
+      const x=k*3.78,z=j*1.88-2.82;
+      cyl(layer,gold,x,.012,z,.179,.029);
+      cyl(layer,black,x,.032,z,.103,.02);
+    }
+    if(i===2) for(const k of [-1,1]) {
+      for(let j=0;j<4;j++) ic(layer,3.09*k,0,-1.96+j*1.33,.94);
+      for(let j=0;j<18;j++) smd(layer,-2.43+j*.286,0,2.614*k,.97,j%3?ceramic:black);
+    }
+    batch(layer);
+  }
+  const sub=group(p),die=group(p),cover=group(p);
+  box(sub,mask,0,-.09,0,4.62,.17,4.27,.036);
+  top(sub,pcb('#185855','#449980',946),0,0,0,4.61,4.26);
+  box(sub,dieBlack,0,.006,0,3.22,.011,2.37);
+  for(let j=0;j<24;j++) for(let k=0;k<17;k++)
+    cyl(sub,gold,-1.46+j*.127,.015,-1.02+k*.126,.034,.009,8);
+  box(sub,gold,0,-.123,0,4.63,.015,4.28);
+  const ball=new T.SphereGeometry(.087,12,8);
+  for(let i=-10;i<=10;i++) for(let j=-9;j<=9;j++) {
+    const x=i*.21,z=j*.218;
+    mesh(sub,ball,tin,x,-.255,z);
+    cyl(layers[2],gold,x,.017,z,.093,.029,12);
+  }
+  for(const k of [-1,1]) for(let i=0;i<14;i++) {
+    smd(sub,-1.95+i*.293,0,k*1.775,.96);
+    smd(sub,k*1.977,0,-1.39+i*.213,1.32);
+  }
+  box(die,dieBlack,0,.158,0,3.19,.233,2.32,.034);
+  box(die,nickel,0,.248,0,3.198,.024,2.328,.009);
+  top(die,silicon,0,.277,0,3.164,2.294);
+  for(let i=0;i<24;i++) for(let j=0;j<17;j++)
+    cyl(die,gold,-1.46+i*.127,.03,-1.02+j*.126,.043,.06,8);
+  lid(cover,4.39,4.03);
+  batch(layers[2]); batch(sub); batch(die);
+  shadow(p,0,-.792,0,12,9);
+  return (s,u,P)=>{
+    // Unseat the lid first, then part the die, solder balls and board.
+    const open=ease(.26,2.18,s),q=P?1.54:1, dive=ease(3.29,4.99,s);
+    layers.forEach((o,i)=>o.position.y=-.42+i*(.195+open*.262*q));
+    sub.position.y=layers[2].position.y+.385+ease(.41,2.04,s)*.936*q;
+    die.position.y=sub.position.y+.022+ease(.11,1.62,s)*1.084*q;
+    cover.position.y=die.position.y+.296+(ease(-.13,1.31,s)*1.486+dive*(P?2.37:1.49))*q;
+    const center=lerp(.47,2.33*q,ease(.04,2.02,s));
+    frame(V(0,lerp(center,die.position.y+.24,dive),-.1),lerp(-.33,.178,u),
+      lerp(.432,.295,ease(0,1.64,s))+.313*dive,
+      (P?11.15:9.77)-.48*u-dive*(P?6.05:5.6),P ? .5 : .61-.106*dive,P ? .49 : .432+.066*dive);
+    // In portrait route the pointer beside the lid, then along the exposed die.
+    label('Silicon die',V(-1.17,die.position.y+.28,.67),P?1:-1,P ? .192 : .223,
+      ease(.56,1.01,s)*(1-ease(3.45,3.95,s)),cyan,P ? .46 : .275,
+      P ? V(-3.53,die.position.y+.28,.67) : undefined);
+    label('Circuit board',V(-2.79,layers[2].position.y+.033,2.837),-1,P ? .936 : .597,
+      ease(1.13,1.55,s)*(1-ease(3.18,3.65,s)),cyan,P?undefined:.275);
+  };
+}
+
+// A bright specular core inside a softer additive falloff, depth-tested in 3D.
+const carrier=glow('#29c9fb',.93);
+const orb=new T.SphereGeometry(1,20,12);
+function electron(p,r) {
+  const o=group(p);
+  mesh(o,orb,carrier,0,0,0).scale.setScalar(r);
+  halo(o,'#1bcaff',0,r*.38,r*.62,r*6.2).material.opacity=.67;
+  return o;
+}
+function wireShot(p) {
+  const route=[[-1.37,0,12],[-1.37,0,3],[-.17,0,1.8],[-.17,0,-1.75],
+    [1.09,0,-3.01],[1.09,0,-14]].map(x=>V(...x));
+  const path=new T.CurvePath();
+  for(let i=1;i<route.length;i++) path.add(new T.LineCurve3(route[i-1],route[i]));
+  const len=path.getLength(), current=glow('#ffad26',.84);
+  const track=traceGeometry(route,.339,.248,.013);
+  const liner=traceGeometry(route,.369,.052,.007);
+  const plated=pbr('#b4663f',.75,.34);
+  const passivation=pbr('#31444e',.44,.33);
+  box(p,dieBlack,0,-1.42,-2,29,.415,31);
+  for(let i=-17;i<=17;i++) {
+    const x=i*.624;
+    box(p,i%3?bronze:tin,x,-.993,-2,.385,.292,24,.039);
+    for(let j=-6;j<=4;j++) {
+      const z=j*1.68;
+      if((j+i)%3===0) {
+        cyl(p,copper,x,-.635,z,.151,.55,16);
+        cyl(p,gold,x,-.42,z,.189,.081,16);
+      }
+    }
+  }
+  for(let i=-20;i<=19;i++) {
+    box(p,i%4?plated:passivation,0,-.521,i*.562,22,.21,.336,.023);
+  }
+  for(let i=-21;i<=20;i++) {
+    const dx=.577*i;
+    mesh(p,track,i===0?gold:i%4?copper:plated,dx,0,0);
+    mesh(p,liner,bronze,dx,-.129,0);
+    if(i===0) mesh(p,traceGeometry(route,.113,.028,.006),current,0,.133,0);
+    let last;
+    for(let j=-5;j<=3;j++) {
+      const z=j*1.686;
+      if(i===0 || (i+2*j)%4) continue;
+      // Intersect the routed centerline with the crossbar at exactly z.
+      const k=route.findIndex(v=>v.z<=z), a=route[k-1], b=route[k];
+      const x=lerp(a.x,b.x,(z-a.z)/(b.z-a.z))+dx;
+      cyl(p,bronze,x,-.234,z,.135,.48,24);
+      cyl(p,gold,x,.124,z,.21,.066,24);
+      if(Math.abs(i)<3 || (j+2*i)%5===0) continue;
+      const level=i%3===0?.878:1.19;
+      cyl(p,plated,x,level/2+.047,z,.159,level-.123);
+      for(const y of [.201,level-.098]) ring(p,gold,x,y,z,.159,.026);
+      box(p,copper,x,level,z,.422,.211,.636,.041);
+      cyl(p,gold,x,level+.111,z,.152,.018,24);
+      if(last && z-last.z<3.4) {
+        const mid=last.clone().lerp(V(x,level,z),.5);
+        box(p,copper,mid.x,mid.y,mid.z,.317,.167,Math.hypot(x-last.x,z-last.z),.023)
+          .rotation.y=Math.atan2(x-last.x,z-last.z);
+      }
+      last=V(x,level,z);
+    }
+  }
+  batch(p);
+  const beads=Array.from({length:31},()=>electron(p,.112));
+  return (s,u,P)=>{
+    const distance=8.86+8.01*(.24*u+.76*s/4.8);
+    // The camera eases through corners. The carriers and pointer stay on the conductor.
+    const at=d=>path.getPoint((distance+d)/len);
+    const focus=at(-.74).add(at(-.34)).add(at(0)).add(at(.34)).add(at(.74)).multiplyScalar(.2);
+    beads.forEach((o,i)=>{
+      const f=(i/beads.length+s*2.22/len)%1;
+      o.position.copy(path.getPoint(f)); o.position.y=.271;
+    });
+    accent.position.copy(focus); accent.position.y=1.1; accent.intensity=2.33;
+    frame(focus,lerp(.46,-.29,u),lerp(.55,.966,u),P?5.26-.72*u:5.91-1.52*u,P ? .49 : .572,P ? .53 : .54);
+    label('Copper trace',at(0).add(V(0,.16,0)),-1,P ? .122 : .178,
+      ease(.29,.81,s)*(1-ease(3.94,4.55,s)),yellow);
+  };
+}
+
+function transistorShot(p) {
+  const bulk=pbr('#465d71',.42,.4), doped=pbr('#157887',.37,.33);
+  const oxide=pbr('#eee5d5',.23,.33), oxideDark=pbr('#859599',.53,.39);
+  const electrode=PhysicalMaterials.brushedMetal('#df9956',.63,.3);
+  const conducting=glow('#30cde9',0);
+  function cell(parent,active) {
+    // Cut face at z = 1.5. The exposed channel runs underneath the dielectric.
+    box(parent,bulk,0,-1.27,0,9.6,1.413,3,.043);
+    box(parent,bulk,0,-.292,0,2.44,.59,3);
+    box(parent,gunmetal,0,-1.997,0,9.59,.072,2.99,.026);
+    box(parent,dieBlack,0,-2.106,0,9.58,.155,2.96,.038);
+    for(const side of [-1,1]) {
+      box(parent,doped,side*2.35,-.281,0,2.26,.562,3,.047);
+      box(parent,oxideDark,side*4.14,-.281,0,1.32,.562,3,.035);
+      box(parent,metal,side*2.42,.074,0,1.529,.134,2.91,.047);
+      box(parent,gunmetal,side*2.42,.013,0,1.788,.045,2.956,.018);
+      for(const z of [-.967,0,.967]) {
+        const x=side*2.42;
+        cyl(parent,bronze,x,.219,z,.384,.171);
+        cyl(parent,copper,x,.921,z,.318,1.39);
+        ring(parent,gold,x,.289,z,.313,.029);
+        ring(parent,bronze,x,1.539,z,.334,.055);
+      }
+      box(parent,copper,side*2.42,1.803,0,1.338,.434,3.09,.077);
+      box(parent,gold,side*2.42,1.968,0,1.341,.027,3.084);
+      box(parent,bronze,side*2.42,1.612,0,1.275,.086,3.088,.031);
+      box(parent,oxide,side*1.155,.48,0,.225,.926,2.914,.098);
+      box(parent,metal,side*1.046,.461,0,.062,.883,2.87);
+    }
+    box(parent,oxide,0,.085,0,2.65,.17,3.008,.024);
+    box(parent,active?electrode:copper,0,.612,0,2.07,.869,2.94,.073);
+    box(parent,metal,0,1.109,0,2.101,.14,2.97,.045);
+    for(const z of [-.8,.8]){
+      cyl(parent,copper,0,1.49,z,.277,.63);
+      cyl(parent,bronze,0,1.225,z,.333,.092);
+      ring(parent,gold,0,1.27,z,.284,.016);
+    }
+    box(parent,copper,0,1.895,0,.94,.35,2.92,.062);
+    if(active) {
+      // Dopant sites on the polished section, cut at a regular lattice.
+      const impurity=pbr('#70c4c0',.29,.36), lattice=pbr('#667e8e',.33,.46);
+      box(parent,tin,0,.145,1.504,2.535,.017,.01);
+      box(parent,bronze,0,.212,1.464,1.976,.033,.021);
+      for(let i=-25;i<=25;i++) for(let j=0;j<10;j++) {
+        const x=i*.182+(j%2)*.084,y=-.19-j*.179;
+        const source=Math.abs(x)<3.42 && Math.abs(x)>1.258 && j<2;
+        mesh(parent,orb,source?impurity:lattice,x,y,1.495).scale.setScalar(source ? .037 : .019);
+      }
+    }
+    batch(parent);
+  }
+  const center=group(p);
+  cell(center,true);
+  const row=group(p,0,-.06,-4.18);
+  cell(row,false);
+  for(const k of [-1,0,1]) for(let j=1;j<=3;j++) {
+    if(k===0 && j===1) continue;
+    add(p,row.clone(),k*10.39,-.06,-j*4.18);
+  }
+  for(const k of [-1,1]) add(p,row.clone(),k*10.39,-.06,0);
+  const channel=box(p,conducting,0,-.106,1.508,2.62,.166,.032,.013);
+  const beads=Array.from({length:14},()=>electron(p,.092));
+  const bloom=halo(p,'#22d7ff',0,-.115,1.631,1);
+  bloom.scale.set(4.93,.91,1);
+  return (s,u,P)=>{
+    const gate=ease(.77,1.38,s),on=ease(1.37,1.81,s);
+    electrode.emissive.set('#ff9504').multiplyScalar(gate*.76);
+    channel.visible=on>.001;
+    conducting.emissiveIntensity=on*1.35; channel.scale.x=Math.max(.0001,on);
+    bloom.material.opacity=on*.48;
+    beads.forEach((o,i)=>{
+      const t=(i/14+Math.max(0,s-1.61)*.54)%1;
+      o.visible=on>.001;
+      o.position.set(lerp(-2.93,2.93,t),-.113-.163*ease(.24,.47,Math.abs(t-.5)),1.612);
+      o.scale.setScalar(Math.max(.0001,on*ease(0,.065,t)*(1-ease(.935,1,t))));
+    });
+    accent.position.set(0,.782,2.14); accent.intensity=gate*1.65;
+    frame(V(0,.37-.27*on,.915),lerp(.34,-.172,u),lerp(.32,.124,u),P?10.17-1.9*u:lerp(7.61,5.55,u),
+      .5,P ? .51 : .497);
+    label('Gate',V(0,.677,1.48),-1,P ? .164 : .148,ease(.1,.6,s),yellow);
+    label('Electron flow',V(.74,-.12,1.61),1,P ? .832 : .824,ease(1.82,2.28,s));
+  };
+}
+
+// Original landscape for the display glass, generated once in panel UV space.
+function sunset(g,w,h) {
+  const rng=createRng(217);
+  const ramp=g.createLinearGradient(0,0,0,h);
+  for(const [v,c] of [[0,'#144084'],[.23,'#50c4dc'],[.435,'#ffad79'],[.61,'#ffe49c'],
+    [.64,'#fac78c'],[.72,'#46b5bc'],[1,'#123959']]) ramp.addColorStop(v,c);
+  g.fillStyle=ramp; g.fillRect(0,0,w,h);
+  const fleck=(x,y,a,b,c)=>{
+    g.fillStyle=c;g.beginPath();g.ellipse(x,y,a,b,0,0,TAU);g.fill();
+  };
+  for(let i=0;i<36;i++){
+    const x=rng()*w,y=rng()*263;
+    for(let j=0;j<28;j++){
+      const r=rng()*23;
+      fleck(x+(rng()-.5)*178,y-rng()*r,8+r*2,r*.55,'#fff1d42d');
+    }
+  }
+  g.shadowColor='#ffca54';g.shadowBlur=52;g.fillStyle='#fff5bb';
+  g.beginPath();g.arc(586,228,72,0,TAU);g.fill();g.shadowBlur=0;
+  for(let i=0;i<16;i++) {
+    const x=520+rng()*229,y=74+rng()*108,r=2+rng()*6;
+    g.strokeStyle='#314358'; g.lineWidth=1.8;
+    g.beginPath();g.moveTo(x-r,y);g.lineTo(x,y+r*.45);g.lineTo(x+r,y-r*.16);g.stroke();
+  }
+  function ridge(base,slope,amp,col) {
+    g.beginPath();g.moveTo(0,base);
+    let n=0;
+    for(let x=0;x<=w;x+=4) {
+      n=.84*n+rng()-.5;
+      const y=base-Math.abs(x-578)*slope-amp*(.39*Math.sin(x*.021)+.16*Math.cos(x*.056)+n*.23+.51);
+      g.lineTo(x,y);
+    }
+    g.lineTo(w,base);g.fillStyle=col;g.fill();
+  }
+  ridge(334,.16,126,'#c67776');ridge(345,.237,79,'#65507e');ridge(356,.192,54,'#23526a');
+  // A distant hill town separating the two ridges.
+  for(let i=0;i<67;i++){
+    const x=650+rng()*207,y=241+Math.abs(772-x)*.6-rng()*46,a=4+rng()*13;
+    g.fillStyle='#354264';g.fillRect(x,y,a,352-y);
+    g.fillStyle='#f79564';g.fillRect(x,y,2.5,330-y);
+    g.fillStyle='#713657';g.beginPath();g.moveTo(x-2,y);g.lineTo(x+a*.5,y-a*1.76);
+    g.lineTo(x+a+2,y);g.fill();
+    for(let j=0;j<4;j++) g.fillRect(x+4,y+6+j*7,2,3);
+  }
+  for(let j=0;j<650;j++) {
+    const y=357+rng()*210;
+    g.fillStyle=j%2?'#f6ab935c':'#83d2ed47';g.fillRect(rng()*w,y,rng()*81,1+rng()*3);
+    g.fillStyle='#ffe89d9e';g.fillRect(575+(rng()-.5)*(y-260)*1.2,y,5+rng()*34,1);
+  }
+  for(const side of [0,1]) {
+    g.save();if(side){g.translate(w,0);g.scale(-1,1);}
+    g.fillStyle='#153349';g.beginPath();g.moveTo(0,320);g.lineTo(420,534);
+    g.lineTo(602,h);g.lineTo(0,h);g.fill();
+    for(let i=0;i<72;i++){
+      const x=rng()*412,y=337+x*.503,ht=(427-x)*(.2+rng()*.66);
+      const green=i%3?'#16303f':'#16515b';
+      g.fillStyle=green;g.fillRect(x-1,y-ht,3,ht+17);
+      for(let j=0;j<36;j++){
+        const a=ht*(j+1)*(.0017+rng()*.004),b=y-ht+j*ht/39;
+        g.fillStyle=j%5?green:'#307168';g.beginPath();g.moveTo(x,b);
+        g.lineTo(x-a,b+ht*.158);g.lineTo(x+a,b+ht*.11);g.fill();
+      }
+    }
+    for(let i=0;i<130;i++){
+      const x=rng()*493,y=394+x*.362+(rng()-.56)*164;
+      const c=['#5d273f','#a73330','#d5542f','#f79a38','#ffba51'];
+      for(let j=0;j<29;j++){
+        const dy=(rng()-.5)*43;
+        fleck(x+(rng()-.5)*55,y+dy,3+rng()*9,2+rng()*6,c[Math.floor((24-dy)*.083)]);
+      }
+    }
+    g.restore();
+  }
+  // Warm striped balloon, lit from the right.
+  g.save();g.translate(354,149);g.rotate(-.105);g.scale(.76,1);
+  g.fillStyle='#352239';g.fillRect(-14,111,28,17);
+  for(const k of [-1,1]){
+    g.strokeStyle='#472739';g.lineWidth=2.5;
+    g.beginPath();g.moveTo(k*17,81);g.lineTo(k*11,114);g.stroke();
+  }
+  const stripes=['#752040','#c53138','#ffad39','#ef4524','#ffc547','#ef4524','#ffea89'];
+  for(let j=0;j<stripes.length;j++){
+    const a=Math.cos(j*PI/14);
+    g.fillStyle=stripes[j];
+    g.beginPath();g.moveTo(0,-87);
+    g.bezierCurveTo(-222*a,-80,-110*a,48,-44*a,93);
+    g.lineTo(44*a,93);g.bezierCurveTo(110*a,48,222*a,-80,0,-87);g.fill();
+  }
+  g.restore();
+}
+// The mating edge of each grip is straight. Only the two outside corners
+// have a full radius, independent of the moulding's thickness.
+function grip(p,m,k,y,h) {
+  const g=cached('grip/'+h,()=>{
+    const s=new T.Shape();
+    s.moveTo(-.732,-2.301);s.lineTo(.114,-2.301);
+    s.quadraticCurveTo(.732,-2.301,.732,-1.662);
+    s.lineTo(.732,1.662);s.quadraticCurveTo(.732,2.301,.114,2.301);
+    s.lineTo(-.732,2.301);s.closePath();
+    return new T.ExtrudeGeometry(s,{depth:h-.142,bevelThickness:.071,bevelSize:.071,
+      bevelSegments:4,curveSegments:14}).rotateX(-PI/2).translate(0,.071-h/2,0);
+  });
+  const shell=mesh(p,g,m,0,y,0);
+  if(k<0) shell.rotation.y=PI;
+}
+function handheldShot(p) {
+  const base=group(p), board=group(p), display=group(p);
+  const mint=pbr('#81eacf',.065,.32), coral=pbr('#ff746b',.061,.34);
+  const flex=pbr('#dc7625',.4,.36), gasket=pbr('#101114',.15,.61);
+  const trim=PhysicalMaterials.brushedMetal('#93949b',.75,.285);
+  box(base,black,0,-.048,0,8.054,.334,4.756,.15);
+  box(base,gunmetal,0,.122,0,7.83,.068,4.576,.031);
+  // Recessed back pan, shields, foam pads and a perimeter lip.
+  for(const x of [-2.78,-1.253,.294,1.817,3.163]) {
+    box(base,x<0?rubber:resin,x,.186,0,x>3?.987:1.424,.058,3.525,.027);
+    for(const z of [-1.871,1.871]) cyl(base,tin,x,.198,z,.077,.082);
+  }
+  for(const k of [-1,1]) {
+    const m=k<0?mint:coral;
+    box(base,black,k*3.949,.197,0,.156,.242,4.61,.041);
+    box(base,black,0,.197,k*2.284,8.036,.242,.185,.044);
+    box(base,nickel,0,.284,k*2.166,7.779,.036,.084);
+    const back=group(base,k*4.871,0,0), mid=group(board,k*4.871,0,0);
+    const pad=group(display,k*4.871,-.108,0);
+    grip(back,m,k,.003,.424);
+    grip(mid,m,k,.052,.409);
+    grip(pad,m,k,0,.569);
+    box(back,mask,0,.23,0,1.24,.049,3.807,.021);
+    box(back,resin,0,.257,0,1.11,.04,2.332,.018);
+    box(mid,mask,0,.268,0,1.257,.062,3.938,.027);
+    top(mid,emerald,0,.301,0,1.248,3.923);
+    ic(mid,.037,.301,.125,.531);
+    box(mid,flex,-k*.409,.326,-.718,.142,.04,1.796);
+    for(let j=0;j<6;j++) smd(mid,k*.419,.302,.587+j*.132,.61);
+    for(const j of [-1,1]) {
+      box(mid,gunmetal,0,.359,j*1.351,.881,.126,.516,.06);
+      box(mid,tin,0,.419,j*1.351,.684,.036,.423,.016);
+      screw(mid,-k*.528,.305,j*1.746,.074);
+    }
+    box(pad,black,0,-.112,-2.164,1.224,.316,.624,.141);
+    box(pad,gunmetal,0,-.291,-2.172,1.072,.069,.526,.028);
+    const z=k*.907;
+    cyl(pad,resin,0,.301,z,.446,.044,48);
+    cyl(pad,black,0,.367,z,.339,.113,48);
+    cyl(pad,rubber,0,.493,z,.378,.186,48);
+    for(let i=0;i<3;i++) ring(pad,resin,0,.439+i*.046,z,.376,.008);
+    ring(pad,black,0,.581,z,.323,.038);
+    cyl(pad,resin,0,.59,z,.291,.014,48);
+    for(let i=0;i<4;i++) ring(pad,rubber,0,.596,z,.095+.048*i,.005);
+    for(let j=0;j<4;j++) {
+      const a=j*PI/2,x=Math.cos(a)*.373,b=-z+Math.sin(a)*.379;
+      cyl(pad,gunmetal,x,.294,b,.173,.047);
+      cyl(pad,black,x,.361,b,.142,.103);
+      ring(pad,resin,x,.406,b,.127,.014);
+      cyl(pad,resin,x,.413,b,.126,.012);
+      const glyph=surface(64,64,g=>{
+        g.textAlign='center';g.fillStyle='#d7d7ce';g.font='bold 46px Arial';
+        g.fillText((k>0?'ABYX':'▶▼◀▲')[j],32,49);
+      });
+      top(pad,new T.MeshBasicMaterial({map:glyph,transparent:true,depthWrite:false}),
+        x,.422,b,.186,.186);
+    }
+    box(pad,black,-k*.423,.31,-1.82,.271,.071,.09,.025);
+    if(k>0) box(pad,black,-k*.423,.311,-1.82,.09,.077,.271,.024);
+    cyl(pad,gunmetal,-k*.274,.303,1.82,.145,.052);
+    cyl(pad,black,-k*.274,.349,1.82,.117,.053);
+    ring(pad,nickel,-k*.274,.373,1.82,.082,.009);
+    batch(pad);batch(mid);
+    for(const j of [-1,1]) screw(base,k*3.717,.196,j*2.023,.108);
+  }
+  // The PCB nests inside the middle housing, below the display gasket.
+  box(board,mask,0,0,0,7.657,.144,4.218,.044);
+  top(board,emerald,0,.074,0,7.646,4.207);
+  for(const k of [-1,1]) {
+    box(board,gasket,k*3.934,.207,0,.176,.519,4.584,.042);
+    box(board,trim,k*4.048,.214,0,.071,.531,4.343,.031);
+    box(board,black,0,.207,k*2.281,8.04,.52,.191,.043);
+    box(board,trim,0,.452,k*2.198,7.883,.037,.096);
+    for(const j of [-1,1]) {
+      const x=k*3.752,z=j*1.992;
+      cyl(board,nickel,x,.216,z,.11,.33);
+      screw(board,x,.389,z,.091);
+      box(board,tin,k*3.847,.236,j*1.358,.116,.402,.331,.021);
+    }
+    for(let i=0;i<9;i++){
+      box(board,gasket,k*(2.024+i*.131),.207,2.378,.065,.183,.018,.009);
+      box(board,nickel,k*(2.024+i*.131),.115,2.38,.065,.013,.016);
+    }
+    cyl(board,gunmetal,k*.629,.213,2.383,.067,.022).rotation.x=PI/2;
+    box(board,black,k*.629,.213,2.397,.091,.017,.009);
+  }
+  box(board,nickel,0,.206,2.374,.548,.215,.096,.047);
+  box(board,gasket,0,.206,2.416,.466,.154,.064,.032);
+  box(board,gunmetal,0,.206,2.448,.347,.032,.018);
+  for(let i=-5;i<=5;i++) box(board,gold,i*.027,.219,2.455,.014,.009,.006);
+  box(board,black,-2,.242,0,3.35,.344,3.729,.092);
+  box(board,rubber,-2,.419,0,3.206,.027,3.472,.013);
+  for(const k of [-1,1]) box(board,resin,-2+k*1.52,.438,0,.072,.017,3.41);
+  marking(board,['Li-ion  +    −','3.8 V   16 Wh'],-2.049,.437,-.928,1.859,.55,'#939699');
+  box(board,flex,-2.063,.108,1.981,3.092,.037,.132);
+  for(let j=0;j<3;j++) box(board,gold,-2.073,.129,1.94+.038*j,3.051,.01,.009);
+  box(board,black,-.361,.147,1.97,.267,.139,.217);
+  for(let j=0;j<6;j++) box(board,tin,-.464+.041*j,.229,1.97,.022,.036,.186);
+  ic(board,1,.071,0,1.59);
+  box(board,metal,1,.267,0,1.36,.142,1.36,.049);
+  for(const k of [-1,1]) {
+    ic(board,.93,.073,k*1.49,.674);
+    ic(board,2.23,.073,k*.89,.711);
+    for(let j=0;j<12;j++) smd(board,.14+j*.287,.08,2.012*k,.83);
+    for(let j=0;j<6;j++) smd(board,1.636,.076,k*(1.113+j*.142),.689,j%2?ceramic:black);
+    for(let j=0;j<6;j++) smd(board,.024,.076,k*(1.08+j*.143),.753);
+    for(let j=0;j<3;j++) box(board,copper,-.033,.216,k*(.58+j*.11),.57,.024,.088);
+  }
+  marking(board,['SoC'],1.196,.342,.073,1.034,.34,'#3b3635');
+  // Centrifugal fan, shroud and exhaust fins.
+  cyl(board,black,3.119,.217,0,.724,.283);
+  const rotor=group(board,3.119,.37,0);
+  cyl(rotor,tin,0,0,0,.232,.045);
+  cyl(rotor,black,0,.032,0,.191,.027);
+  cyl(rotor,nickel,0,.051,0,.051,.014);
+  ring(board,gunmetal,3.119,.387,0,.697,.049);
+  for(let j=0;j<22;j++) {
+    const a=j*TAU/22;
+    box(rotor,gunmetal,.452*Math.cos(a),.009,.452*Math.sin(a),.446,.09,.049).rotation.y=.414-a;
+  }
+  batch(rotor);
+  for(let j=0;j<20;j++) box(board,copper,2.678+j*.05,.21,-1.394,.022,.266,.953);
+  for(let j=0;j<4;j++) smd(board,3.187,.084,1.008+j*.206,1.02);
+  for(const k of [-1,1]) {
+    box(display,black,k*3.949,-.126,0,.145,.125,4.64,.019);
+    box(display,gasket,0,-.128,k*2.295,8.034,.126,.161,.019);
+    box(display,black,k*2.963,-.117,1.756,1.227,.124,.553,.053);
+    for(const j of [-1,1]) box(display,nickel,k*3.792,-.108,j*2.042,.26,.153,.251,.016);
+  }
+  box(display,trim,0,-.048,0,8.073,.144,4.763,.056);
+  box(display,nickel,0,.036,0,8.045,.079,4.737,.031);
+  box(display,gasket,0,.122,0,7.994,.119,4.691,.056);
+  const screen=new T.MeshBasicMaterial({map:surface(1024,576,sunset),toneMapped:false});
+  top(display,screen,0,.191,0,7.306,4.109);
+  const glass=pbr('#373c47',.48,.218,{transparent:true,opacity:.145,depthWrite:false});
+  top(display,glass,0,.196,0,7.855,4.528);
+  for(const k of [-1,1]){
+    for(let i=0;i<11;i++) box(display,resin,k*3.799,.201,-.405+i*.083,.076,.011,.036);
+    box(display,gunmetal,0,.181,k*2.265,7.81,.013,.018);
+    box(display,trim,k*3.939,.175,0,.013,.011,4.471);
+  }
+  box(display,black,-2.625,.029,-2.402,.715,.105,.12,.037);
+  box(display,black,-3.311,.029,-2.402,.273,.105,.12,.037);
+  batch(base);batch(board);batch(display);
+  // Soft contact, with shallow scored lines visible across the worktop.
+  const stone=PhysicalMaterials.stone('#babbb5');
+  stone.map=finish(true);
+  stone.map.wrapS=stone.map.wrapT=T.RepeatWrapping;
+  stone.map.repeat.set(22,22);
+  const floor=box(p,stone,0,-.581,0,380,.72,380);
+  floor.castShadow=false;
+  for(const k of [-1,1]) shadow(p,k*4.46,-.214,0,5.7,9,.71);
+  shadow(p,0,-.216,0,22,10.36,.82);
+  const groove=pbr('#a6a7a3',.04,.78);
+  box(p,groove,0,-.223,3.012,64,.011,.021).castShadow=false;
+  for(let j=-7;j<=7;j++) box(p,groove,j*1.416,-.223,8.04,.014,.011,10.04).castShadow=false;
+  return (s,u,P)=>{
+    const q=P?1.89:1, seat=ease(1.68,2.76,s), close=ease(2.05,3.235,s);
+    const tilt=ease(2.11,4.79,s), gap=(1-close)*q;
+    board.position.y=.365+q*(1-seat)*(1.03+.145*ease(0,1.33,s));
+    display.position.y=1.009+gap*(2.346+.187*ease(0,1.33,s));
+    rotor.rotation.y=-s*1.491;
+    screen.color.setScalar(.832+.168*ease(3.12,3.52,s));
+    frame(V(0,.488+gap*1.212,0),lerp(-.062,.049,u)-.029*tilt,
+      .571-.207*ease(-.32,2.39,s)+tilt*.714,
+      P?14.47-.68*u:9.41-.42*u-tilt*.927,.5,P ? .508 : .475+.035*tilt);
+    const visible=1-ease(1.64,2.04,s);
+    label('Battery',V(-2.33,board.position.y+.44,1.28),-1,P ? .809 : .942,
+      visible*ease(.44,.724,s),'#11677c');
+    label('Processor',V(1,board.position.y+.343,.387),1,P ? .809 : .942,
+      visible*ease(.714,.992,s),'#11677c');
+  };
+}
+
+// Fine fixed grain keeps dark cycloramas from looking like a solid UI fill.
+const grain = surface(320,320,(g,w,h)=>{
+  const rng=createRng(323), pixels=g.createImageData(w,h);
+  for(let i=0;i<pixels.data.length;i+=4){
+    const v=rng()*255;
+    pixels.data.set([v,v,v,255],i);
+  }
+  g.putImageData(pixels,0,0);
+});
+const grainPattern = st.ctx.createPattern(grain.image,'repeat');
+const shots=[boardShot,packageShot,wireShot,transistorShot,handheldShot].map(build=>{
+  const root=group(scene);
+  return {root,animate:build(root)};
+});
+const backdrops=['#1E1E1E','#242424','#34282a','#232323','#BEBFBA'];
+function drawLabels() {
+  const {ctx,safe,W,H,isPortrait:P}=st;
+  for(const {text,anchor,side,y,alpha,color,alignX,via} of tags) {
+    const ndc=anchor.clone().project(camera);
+    const ax=(1+ndc.x)*W*.5,ay=(1-ndc.y)*H*.5;
+    const left=side<0, x=alignX ? W*alignX : left?safe.left+34:safe.right-34;
+    const size=P?58:56, ly=safe.y+y*safe.h, bright=color==='#11677c';
+    const outline=bright?'#ffffffdd':'#101113e8';
+    ctx.save(); ctx.globalAlpha=alpha;
+    ctx.shadowColor=bright?'#f4f7f5':color===yellow?'#ff9700':'#009dea';
+    ctx.shadowBlur=bright?7:13;
+    const {width}=st.drawText(text,x,ly,{size,weight:500,letterSpacing:1.25,
+      family:'"Avenir Next", Verdana, "Trebuchet MS", sans-serif',
+      color,align:left&&!alignX?'left':'right',baseline:'middle',
+      maxWidth:alignX?x-safe.left-19:P?530:430,
+      strokeColor:outline,strokeWidth:bright?2.8:color===yellow?3.3:2,role:'component'});
+    const base=ly+(ay<ly ? -1 : 1)*size*.642;
+    const start=alignX&&left?x-width+4:x-side*4;
+    const elbow=alignX&&left?x+6:x-side*(width+6);
+    ctx.lineJoin='round'; ctx.lineCap='round';
+    ctx.beginPath();ctx.moveTo(start,base);ctx.lineTo(elbow,base);
+    if(via) {
+      const v=via.clone().project(camera);
+      ctx.lineTo((1+v.x)*W*.5,(1-v.y)*H*.5);
+    }
+    ctx.lineTo(ax,ay);
+    ctx.lineWidth=6.5;ctx.strokeStyle=outline;ctx.stroke();
+    ctx.strokeStyle=color;ctx.lineWidth=4;ctx.stroke();
+    ctx.beginPath();ctx.arc(ax,ay,4.75,0,TAU);ctx.fillStyle=color;ctx.fill();
+    ctx.restore();
+  }
+}
+st.start((t,st)=>{
+  const i=Math.min(4,Math.floor(t/4.8)), s=t-i*4.8, u=ease(-.64,5.29,s);
+  const {W,H,ctx}=st;
+  shots.forEach(({root},k)=>root.visible=k===i);
+  tags.length=0; accent.intensity=0; accent.position.set(0,0,0);
+  camera.fov=i===4?24:32;
+  sun.position.set(i===4?-3:-6,13,i===4?3.7:7);
+  shots[i].animate(s,u,st.isPortrait);
+  if(renderer.domElement.width!==W || renderer.domElement.height!==H) renderer.setSize(W,H,false);
+  scene.background=i<2 ? sweep : new T.Color(backdrops[i]);
+  scene.fog=i===2 || i===3 ? new T.Fog(backdrops[i],camera.position.length()+1.6,camera.position.length()+11) : null;
+  renderer.render(scene,camera);
+  ctx.drawImage(renderer.domElement,0,0,W,H);
+  const vignette=ctx.createRadialGradient(W*.49,H*.44,H*.12,W*.5,H*.5,Math.hypot(W,H)*.53);
+  vignette.addColorStop(0,'rgba(10,8,5,0)');
+  vignette.addColorStop(1,i===4?'rgba(19,21,20,.106)':'rgba(9,9,10,.33)');
+  ctx.fillStyle=vignette;ctx.fillRect(0,0,W,H);
+  ctx.save();
+  ctx.globalAlpha=.016;ctx.fillStyle=grainPattern;ctx.fillRect(0,0,W,H);
+  ctx.restore();
+  drawLabels();
+});
+</script>
+</body>
+</html>

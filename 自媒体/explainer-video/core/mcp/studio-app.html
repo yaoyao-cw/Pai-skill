@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Explainer Video Studio</title>
+  <style>
+    :root {
+      --bg-primary: var(--color-background-primary, #0b0f17);
+      --bg-secondary: var(--color-background-secondary, #131926);
+      --bg-tertiary: var(--color-background-tertiary, #1c2436);
+      --text-primary: var(--color-text-primary, #f8fafc);
+      --text-secondary: var(--color-text-secondary, #94a3b8);
+      --border-primary: var(--color-border-primary, rgba(148, 163, 184, 0.18));
+      --accent: #38bdf8;
+      --accent-strong: #0284c7;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 16px;
+      background: var(--bg-primary);
+      color: var(--text-primary);
+      font-family: var(--font-sans, Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
+      font-size: 13px;
+      line-height: 1.45;
+    }
+    .header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border-primary);
+      margin-bottom: 12px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 800;
+      font-size: 15px;
+      letter-spacing: -0.01em;
+    }
+    .badge {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.14);
+      color: var(--accent);
+      border: 1px solid rgba(56, 189, 248, 0.32);
+    }
+    .composer {
+      background: var(--bg-secondary);
+      border: 1px solid var(--border-primary);
+      border-radius: 12px;
+      padding: 12px;
+      margin-bottom: 12px;
+    }
+    .composer label {
+      display: block;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-secondary);
+      margin-bottom: 6px;
+    }
+    .composer-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    input[type="text"] {
+      flex: 1;
+      min-width: 180px;
+      padding: 8px 11px;
+      border-radius: 8px;
+      border: 1px solid var(--border-primary);
+      background: var(--bg-primary);
+      color: var(--text-primary);
+      font-size: 13px;
+      outline: none;
+    }
+    input[type="text"]:focus {
+      border-color: var(--accent);
+    }
+    .aspect-toggle {
+      display: inline-flex;
+      border-radius: 8px;
+      border: 1px solid var(--border-primary);
+      overflow: hidden;
+    }
+    .aspect-toggle button {
+      border: none;
+      background: var(--bg-primary);
+      color: var(--text-secondary);
+      padding: 7px 10px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .aspect-toggle button.active {
+      background: var(--accent-strong);
+      color: #ffffff;
+    }
+    .filters {
+      display: flex;
+      gap: 6px;
+      overflow-x: auto;
+      padding-bottom: 8px;
+      margin-bottom: 10px;
+    }
+    .pill {
+      white-space: nowrap;
+      border: 1px solid var(--border-primary);
+      background: var(--bg-secondary);
+      color: var(--text-secondary);
+      border-radius: 999px;
+      padding: 5px 11px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .pill.active {
+      background: var(--text-primary);
+      color: var(--bg-primary);
+      border-color: var(--text-primary);
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(235px, 1fr));
+      gap: 10px;
+    }
+    .card {
+      background: var(--bg-secondary);
+      border: 1px solid var(--border-primary);
+      border-radius: 12px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      transition: transform 0.15s ease, border-color 0.15s ease;
+    }
+    .card:hover {
+      transform: translateY(-2px);
+      border-color: var(--accent);
+    }
+    .swatch {
+      width: 100%;
+      height: 112px;
+      display: block;
+      background: #090d16;
+    }
+    .card-body {
+      padding: 10px 12px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      flex: 1;
+    }
+    .card-title {
+      font-weight: 700;
+      font-size: 13.5px;
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 6px;
+    }
+    .slug {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+    .tagline {
+      font-size: 12px;
+      color: var(--text-secondary);
+      flex: 1;
+    }
+    .palette-row {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      margin-top: 2px;
+    }
+    .dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      border: 1px solid rgba(255,255,255,0.22);
+    }
+    .actions {
+      display: flex;
+      gap: 6px;
+      margin-top: 6px;
+    }
+    .btn {
+      flex: 1;
+      padding: 6px 9px;
+      border-radius: 7px;
+      border: 1px solid var(--border-primary);
+      background: var(--bg-tertiary);
+      color: var(--text-primary);
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+      text-align: center;
+    }
+    .btn-primary {
+      background: var(--accent-strong);
+      border-color: var(--accent-strong);
+      color: #ffffff;
+    }
+    .toast {
+      position: fixed;
+      bottom: 14px;
+      right: 14px;
+      background: #10b981;
+      color: #052e16;
+      font-weight: 700;
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 12px;
+      display: none;
+      z-index: 50;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="brand">
+      <span>🎬 Explainer Video Studio</span>
+      <span class="badge" id="count-badge">100+ YouTube 3D &amp; Animation Styles · $0 API</span>
+    </div>
+    <div class="aspect-toggle">
+      <button id="asp-16" class="active" type="button">16:9 YouTube</button>
+      <button id="asp-9" type="button">9:16 Shorts</button>
+    </div>
+  </div>
+
+  <div class="composer">
+    <label for="topic-input">Your Topic, Script, or URL (Optional — pre-fills one-click prompt)</label>
+    <div class="composer-row">
+      <input id="topic-input" type="text" placeholder="e.g., Why $29 budget flights make more profit than luxury airlines" />
+      <input id="search-input" type="text" placeholder="Search styles, channels or @handles" style="max-width: 240px;" />
+    </div>
+  </div>
+
+  <div class="filters" id="station-bar"></div>
+  <div class="grid" id="styles-grid"></div>
+  <div class="toast" id="toast">Prompt copied!</div>
+
+  <script>
+    const state = {
+      aspect: "16:9",
+      station: "all",
+      query: "",
+      allStyles: [],
+      stations: [],
+      canSendMessage: false,
+      rpcId: 1,
+      pending: new Map(),
+    };
+
+    function sendRpc(method, params) {
+      const id = state.rpcId++;
+      window.parent.postMessage({ jsonrpc: "2.0", id, method, params }, "*");
+      return new Promise((resolve) => {
+        state.pending.set(id, resolve);
+        setTimeout(() => state.pending.delete(id), 8000);
+      });
+    }
+
+    function sendNotification(method, params) {
+      window.parent.postMessage({ jsonrpc: "2.0", method, params }, "*");
+    }
+
+    function applyHostContext(ctx) {
+      if (!ctx) return;
+      if (ctx.styles && ctx.styles.variables) {
+        for (const [k, v] of Object.entries(ctx.styles.variables)) {
+          if (v) document.documentElement.style.setProperty(k, v);
+        }
+      }
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.style.display = "block";
+      setTimeout(() => { el.style.display = "none"; }, 2000);
+    }
+
+    function buildPrompt(style) {
+      const topic = document.getElementById("topic-input").value.trim() || style.demoTitleEn || "an engaging explainer topic";
+      return `Use the explainer-video skill in style "${style.id}" (${style.titleEn}) at ${state.aspect} aspect ratio to create a pure-code animated explainer video about: ${topic}. Include synchronized captions, procedural SFX/BGM at -14 LUFS, and pass dual-aspect readcheck.`;
+    }
+
+    function drawMiniPreview(canvas, style, t) {
+      const ctx = canvas.getContext("2d");
+      const W = canvas.width;
+      const H = canvas.height;
+      const pal = style.palette || ["#0F172A", "#F8FAFC", "#38BDF8", "#F43F5E"];
+      ctx.fillStyle = pal[0];
+      ctx.fillRect(0, 0, W, H);
+
+      const accent = pal[2] || "#38BDF8";
+      const accent2 = pal[3] || pal[1] || "#FACC15";
+      const ink = pal[1] || "#FFFFFF";
+
+      // Animated kinetic signature per station
+      const st = String(style.station || "");
+      ctx.save();
+      if (st === "04-documentary") {
+        ctx.fillStyle = ink;
+        ctx.globalAlpha = 0.08;
+        for (let y = 16; y < H; y += 16) ctx.fillRect(16, y, W - 32, 1);
+        ctx.globalAlpha = 0.85;
+        ctx.fillStyle = accent;
+        const hw = (W * 0.58) * (0.35 + 0.65 * Math.abs(Math.sin(t * 1.3)));
+        ctx.fillRect(22, 28, hw, 18);
+        ctx.fillStyle = ink;
+        ctx.fillRect(24, 33, W * 0.5, 8);
+        for (let i = 0; i < 4; i++) {
+          const bh = 18 + 38 * Math.abs(Math.sin(t * 1.5 + i * 0.7));
+          ctx.fillStyle = i === 2 ? accent2 : accent;
+          ctx.fillRect(28 + i * 48, H - 16 - bh, 30, bh);
+        }
+      } else if (st === "06-science-3d") {
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 1.6;
+        ctx.globalAlpha = 0.75;
+        for (let r = 14; r <= 44; r += 15) {
+          ctx.beginPath();
+          ctx.arc(W * 0.5, H * 0.5, r, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        const ang = t * 1.6;
+        ctx.fillStyle = accent;
+        ctx.beginPath();
+        ctx.arc(W * 0.5 + Math.cos(ang) * 29, H * 0.5 + Math.sin(ang) * 29, 5, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (st === "05-finance-maps") {
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        for (let x = 18; x < W - 18; x += 8) {
+          const u = (x - 18) / (W - 36);
+          const y = H - 22 - (u * 56 + Math.sin(u * 8 + t * 2.2) * 10);
+          if (x === 18) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      } else if (st === "03-ai-tech") {
+        ctx.strokeStyle = accent;
+        ctx.globalAlpha = 0.35;
+        ctx.beginPath();
+        ctx.arc(W * 0.5, H * 0.55, 42, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.globalAlpha = 0.9;
+        ctx.strokeStyle = accent2;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(42, H - 28);
+        ctx.quadraticCurveTo(W * 0.5, 10, W - 42, H - 34);
+        ctx.stroke();
+      } else {
+        for (let i = 0; i < 3; i++) {
+          ctx.strokeStyle = i === 1 ? accent : accent2;
+          ctx.globalAlpha = 0.75;
+          ctx.strokeRect(22 + i * 74, 24 + Math.sin(t * 2 + i) * 6, 62, H - 48);
+        }
+      }
+      ctx.restore();
+    }
+
+    function renderUI() {
+      const bar = document.getElementById("station-bar");
+      bar.innerHTML = "";
+      const allBtn = document.createElement("button");
+      allBtn.className = "pill" + (state.station === "all" ? " active" : "");
+      allBtn.textContent = `All (${state.allStyles.length})`;
+      allBtn.onclick = () => { state.station = "all"; renderUI(); };
+      bar.appendChild(allBtn);
+
+      for (const st of state.stations) {
+        const b = document.createElement("button");
+        b.className = "pill" + (state.station === st.id ? " active" : "");
+        b.textContent = st.titleEn;
+        b.onclick = () => { state.station = st.id; renderUI(); };
+        bar.appendChild(b);
+      }
+
+      const q = state.query.toLowerCase().trim();
+      const filtered = state.allStyles.filter((s) => {
+        if (state.station !== "all" && s.station !== state.station) return false;
+        if (!q) return true;
+        return [s.id, s.benchmarkChannel?.name, s.benchmarkChannel?.handle, s.titleEn, s.titleZh,
+          s.taglineEn, s.taglineZh, s.stationTitleEn, ...(s.bestForEn || []), ...(s.tech || [])]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase()
+          .includes(q);
+      });
+
+      document.getElementById("count-badge").textContent = `${filtered.length} Styles · $0 API · MIT`;
+
+      const grid = document.getElementById("styles-grid");
+      grid.innerHTML = "";
+      for (const style of filtered) {
+        const card = document.createElement("div");
+        card.className = "card";
+
+        const cvs = document.createElement("canvas");
+        cvs.className = "swatch";
+        cvs.width = 280;
+        cvs.height = 112;
+        cvs._styleObj = style;
+
+        const body = document.createElement("div");
+        body.className = "card-body";
+        body.innerHTML = `
+          <div class="card-title">
+            <span>${style.titleEn}</span>
+            <span class="slug">${style.id}</span>
+          </div>
+          <div class="tagline">${style.taglineEn || ""}</div>
+          <div class="palette-row">
+            ${(style.palette || []).map((c) => `<span class="dot" style="background:${c}"></span>`).join("")}
+          </div>
+        `;
+
+        const actions = document.createElement("div");
+        actions.className = "actions";
+
+        if (state.canSendMessage) {
+          const sendBtn = document.createElement("button");
+          sendBtn.className = "btn btn-primary";
+          sendBtn.textContent = "Direct in Chat →";
+          sendBtn.onclick = () => {
+            sendRpc("ui/message", {
+              role: "user",
+              content: [{ type: "text", text: buildPrompt(style) }],
+            });
+            showToast(`Sent ${style.id} to chat!`);
+          };
+          actions.appendChild(sendBtn);
+        }
+
+        const copyBtn = document.createElement("button");
+        copyBtn.className = state.canSendMessage ? "btn" : "btn btn-primary";
+        copyBtn.textContent = "Copy Prompt";
+        copyBtn.onclick = async () => {
+          const text = buildPrompt(style);
+          try {
+            await navigator.clipboard.writeText(text);
+          } catch {}
+          showToast(`Copied ${style.id} prompt!`);
+        };
+        actions.appendChild(copyBtn);
+
+        body.appendChild(actions);
+        card.append(cvs, body);
+        grid.appendChild(card);
+      }
+    }
+
+    // Animation loop for live style swatches
+    function animateSwatches(ms) {
+      const t = ms / 1000;
+      document.querySelectorAll("canvas.swatch").forEach((c) => {
+        if (c._styleObj) drawMiniPreview(c, c._styleObj, t);
+      });
+      requestAnimationFrame(animateSwatches);
+    }
+    requestAnimationFrame(animateSwatches);
+
+    document.getElementById("asp-16").onclick = () => {
+      state.aspect = "16:9";
+      document.getElementById("asp-16").classList.add("active");
+      document.getElementById("asp-9").classList.remove("active");
+    };
+    document.getElementById("asp-9").onclick = () => {
+      state.aspect = "9:16";
+      document.getElementById("asp-9").classList.add("active");
+      document.getElementById("asp-16").classList.remove("active");
+    };
+    document.getElementById("search-input").oninput = (e) => {
+      state.query = e.target.value;
+      renderUI();
+    };
+
+    window.addEventListener("message", (event) => {
+      const msg = event.data;
+      if (!msg || msg.jsonrpc !== "2.0") return;
+
+      if (msg.id !== undefined && state.pending.has(msg.id)) {
+        const resolve = state.pending.get(msg.id);
+        state.pending.delete(msg.id);
+        resolve(msg.result);
+        return;
+      }
+
+      if (msg.method === "ui/notifications/tool-result") {
+        const sc = msg.params && msg.params.structuredContent;
+        if (sc && sc.allStyles) {
+          state.allStyles = sc.allStyles;
+          state.stations = sc.stations || [];
+          if (sc.selectedAspect) state.aspect = sc.selectedAspect;
+          if (sc.initialStation) state.station = sc.initialStation;
+          if (sc.initialQuery) {
+            state.query = sc.initialQuery;
+            document.getElementById("search-input").value = sc.initialQuery;
+          }
+          renderUI();
+        }
+      } else if (msg.method === "ui/notifications/host-context-changed") {
+        applyHostContext(msg.params);
+      }
+    });
+
+    (async () => {
+      const initRes = await sendRpc("ui/initialize", {
+        appInfo: { name: "Explainer Video Studio", version: "1.0.0" },
+        appCapabilities: {},
+        protocolVersion: "2025-06-18",
+      });
+      if (initRes) {
+        if (initRes.hostCapabilities && initRes.hostCapabilities.message) {
+          state.canSendMessage = true;
+        }
+        applyHostContext(initRes.hostContext);
+        sendNotification("ui/notifications/initialized", {});
+        if (!state.allStyles.length) {
+          const toolRes = await sendRpc("tools/call", { name: "open_explainer_studio", arguments: {} });
+          if (toolRes && toolRes.structuredContent && toolRes.structuredContent.allStyles) {
+            state.allStyles = toolRes.structuredContent.allStyles;
+            state.stations = toolRes.structuredContent.stations || [];
+            renderUI();
+          }
+        }
+      }
+    })();
+  </script>
+</body>
+</html>

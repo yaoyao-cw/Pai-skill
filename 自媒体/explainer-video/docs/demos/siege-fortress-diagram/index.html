@@ -1,0 +1,956 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Candia · 21 Years Under Siege</title>
+<script type="importmap">{"imports":{"three":"../../vendor/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import { Matrix4, OrthographicCamera } from 'three';
+import { ExplainerStage } from '../../runtime/stage.js';
+import { createRng, lerp, smoothstep, noise2D, TAU } from '../../runtime/motion.js';
+
+const st = new ExplainerStage({
+  id: 'siege-fortress-diagram', title: 'Candia · 21 Years Under Siege', duration: 24,
+  chapters: [
+    {start:0, end:4, title:'21 years'}, {start:4, end:9, title:'Candia'},
+    {start:9, end:14, title:'Martinengo'}, {start:14, end:20, title:'The siege clock'},
+    {start:20, end:24, title:'1669'}
+  ],
+  events: [
+    {t:0.12,sfx:'sub_drop',gain:0.45}, {t:3.55,sfx:'paper_flip',gain:0.5},
+    {t:5.15,sfx:'marker',gain:0.25}, {t:8.7,sfx:'whoosh',gain:0.4},
+    {t:10.35,sfx:'stamp',gain:0.35}, {t:13.65,sfx:'riser',gain:0.3},
+    ...Array.from({length:21},(_,i)=>({t:14.5+(i+1)/4,sfx:'data_tick',gain:0.18})),
+    {t:19.84,sfx:'sub_drop',gain:0.55}, {t:20.42,sfx:'paper_flip',gain:0.4}
+  ]
+});
+const ctx=st.ctx, ink='#251c1b', cream='#ffefca', red='#9c202a';
+const {cos,sin,abs,hypot,PI}=Math;
+const ramp=(t,a,b)=>smoothstep(a,b,t);
+const mix=([x,y],[u,v],k)=>[lerp(x,u,k),lerp(y,v,k)];
+function sheet(w,h) {
+  const canvas=document.createElement('canvas');
+  canvas.width=w; canvas.height=h;
+  return canvas.getContext('2d');
+}
+function wash(c,x,y,u,v,...colors) {
+  const g=c.createLinearGradient(x,y,u,v);
+  colors.forEach((color,i)=>g.addColorStop(i/(colors.length-1),color));
+  return g;
+}
+function paint(c,path,fill,line,width=1) {
+  if(fill){ c.fillStyle=fill; c.fill(path); }
+  if(line){ c.strokeStyle=line; c.lineWidth=width; c.stroke(path); }
+}
+function poly(c,points,fill,line,width,closed=true) {
+  const path=new Path2D();
+  points.forEach(([x,y],i)=>i?path.lineTo(x,y):path.moveTo(x,y));
+  if(closed) path.closePath();
+  paint(c,path,fill,line,width);
+  return path;
+}
+const line=(c,pts,color,w=1)=>poly(c,pts,null,color,w,false);
+function oval(c,x,y,rx,ry,fill,stroke,w) {
+  const p=new Path2D(); p.ellipse(x,y,rx,ry,0,0,TAU); paint(c,p,fill,stroke,w);
+}
+function pen(c,d,fill,stroke=ink,w=1) { paint(c,new Path2D(d),fill,stroke,w); }
+function place(c,x,y,s,draw) {
+  c.save(); c.translate(x,y); c.scale(s,s); draw(c); c.restore();
+}
+
+// World coordinates in the map plane are [east, south]. The apex faces inland.
+const wall=[
+  [-338,-204],[-393,-222],[-381,-158],[-342,-139],[-318,-153],
+  [-279,-70],[-308,-52],[-315,5],[-251,-12],[-236,-36],
+  [-177,49],[-198,75],[-176,134],[-117,114],[-109,89],
+  [-45,177],[-78,206],[0,285],[77,210],[49,181],
+  [132,88],[146,117],[204,137],[217,80],[188,56],
+  [253,-37],[267,-9],[330,6],[319,-55],[292,-72],
+  [330,-156],[356,-140],[396,-158],[407,-225],[350,-206]
+];
+const tips=[1,7,12,17,22,27,33];
+// Intersect parallel offsets at each corner. A radial scale used to pinch
+// the stone at the shoulders and stretch it across the two coastal points.
+function contour(distance) {
+  const normals=wall.map(([x,z],i)=>{
+    const [u,v]=wall[(i+1)%wall.length],len=hypot(u-x,v-z);
+    return [(z-v)/len,(u-x)/len];
+  });
+  return wall.map(([x,z],i)=>{
+    const [a,b]=normals[(i+wall.length-1)%wall.length], [c,d]=normals[i];
+    const k=distance/(1+a*c+b*d);
+    return [x+k*(a+c),z+k*(b+d)];
+  });
+}
+const topEdge=contour(-3),walk=contour(-11),innerEdge=contour(-21),town=contour(-23);
+const coast=x=>-225+11*sin(x*.019)+6*sin(x*.063)+noise2D(x*.04,0)*5;
+function coastRoad(offset) {
+  const pts=[];
+  for(let x=-1600;x<=1600;x+=4) pts.push([x,coast(x)+offset]);
+  return pts;
+}
+
+// Fixed washes and intaglio marks are printed once. The camera moves the entire plate.
+function groundPlate() {
+  const c=sheet(4800,4200), rnd=createRng('the coast of Crete');
+  c.scale(1.5,1.5); c.translate(1600,1200);
+  c.lineJoin='round'; c.lineCap='round';
+  c.fillStyle=wash(c,0,-850,0,-198,'#0764ac','#088ce0','#29abf5','#70d4fc');
+  c.fillRect(-1600,-1200,3200,2800);
+  for(let i=0;i<20000;i++){
+    const x=3200*rnd()-1600,y=-190-rnd()*1000;
+    line(c,[[x,y],[x+3+rnd()*19,y-.7]],rnd()>.4?'#eaffff55':'#074c9f41',.45+rnd());
+  }
+  for(const gap of [24,14,7,3]) line(c,coastRoad(-gap),'#e4fffabd',gap===4?3:1);
+  const land=coastRoad(0);
+  land.push([1600,1600],[-1600,1600]);
+  c.save();
+  c.clip(poly(c,land,wash(c,0,-230,0,830,'#72aa3a','#4e8d32','#649339','#416c32'),ink,4));
+  for(let i=0;i<18000;i++){
+    const x=rnd()*3200-1600,z=rnd()*1860-260;
+    oval(c,x,z,6+rnd()*70,3+rnd()*19,rnd()>.52?'#fff4900d':'#1637080d');
+  }
+  for(let i=0;i<80000;i++){
+    const x=rnd()*2700-1350,z=rnd()*1750-250;
+    line(c,[[x,z],[x+1.8,z-1.2-rnd()*2]],rnd()>.48?'#1d401954':'#f6ffab59',.9);
+  }
+  for(const side of [-1,1]){
+    const road=[[0,58],[side*198,72],[side*319,126],[side*383,247],[side*427,266],[side*719,361],[side*1250,696]];
+    line(c,road,'#45312099',8); line(c,road,'#d1ad66',5.4); line(c,road,'#fff2b2',1.1);
+    // Vary the bends, density and hatching of the brown pen strokes on the field.
+    for(let j=0;j<5;j++){
+      const pts=[];
+      for(let a=0;a<174;a++){
+        const z=-167+a*4.4;
+        const x=side*(461+j*84-.47*(z+68)+26*sin(z*.047+j)+rnd()*12+abs(a%8-4)*6);
+        pts.push([x,z]);
+        if(a%2) line(c,[[x,z],[x+side*(5+rnd()*10),z+4]],'#392918ce',1.1);
+      }
+      line(c,pts,'#342116',3.1); line(c,pts,'#ba8350',1.22);
+    }
+    for(let i=0;i<64;i++){
+      const x=side*(330+rnd()*550),z=-120+rnd()*640;
+      for(let j=0;j<6;j++){
+        const u=x+rnd()*19,y=z+rnd()*6;
+        line(c,[[u-2,y-3],[u,y],[u+2,y-5]],'#1839186b',1.2);
+      }
+    }
+  }
+  c.restore();
+  // Olive groves on the margins. Keep the centre open under the tally.
+  for(let i=0;i<82;i++){
+    const x=(i%2?-1:1)*(i<35?385+rnd()*440:205+rnd()*650);
+    const z=i<35?-140+rnd()*613:530+rnd()*695;
+    for(let k=0;k<4;k++){
+      const u=x+rnd()*56;
+      let y=z+rnd()*29;
+      if(abs(u)<462 && y>414 && y<935)y+=525;
+      if(abs(u)<453 && y<58)continue;
+      oval(c,u+7,y+1,11,3,'#22321177');
+      line(c,[[u,y],[u,y-10]],ink,2.4);
+      oval(c,u,y-13,6,10,'#364b26',ink,1.1);
+      oval(c,u-2,y-15,4.5,7.6,'#a7b442');
+      for(let j=0;j<4;j++)line(c,[[u-4,y-16+j*2],[u+1,y-19+j*2]],'#344523',1);
+    }
+  }
+  // A curved stone quay with individually inked paving and mooring marks.
+  const quay=[[205,-194],[235,-266],[275,-288],[339,-289],[368,-277]];
+  for(const [color,w] of [[ink,17],['#ae8559',13],['#f8e0ae',9]])line(c,quay,color,w);
+  for(let i=1;i<quay.length;i++){
+    const [x,y]=quay[i-1],dx=quay[i][0]-x,dy=quay[i][1]-y,len=hypot(dx,dy);
+    for(let j=4;j<len;j+=10){
+      const u=x+dx*j/len,v=y+dy*j/len;
+      line(c,[[u-5*dy/len,v+5*dx/len],[u+5*dy/len,v-5*dx/len]],'#724727',1);
+    }
+  }
+  oval(c,368,-277,10,10,'#b68c66',ink,2);
+  oval(c,367,-279,7,7,cream,ink,1);
+  // A continuous, single blue wash with dark contact shadow, pale banks
+  // and broken fine reflections in place of concentric blue stripes.
+  // Wide joined strokes trim the tiny returns between neighbouring
+  // corners. Raw outward offsets here can cross and leave hairline holes.
+  const water=wash(c,0,-241,0,302,'#0a78b7','#32bcff','#0aa0ee');
+  c.save();
+  c.lineJoin='miter';c.miterLimit=1.68;
+  for(const [width,tone] of [[86,ink],[80,'#b18c63'],[75,'#f9e7bc'],[66,'#463c32'],[62,water],[54,'#bcf5ff'],[51,water]]){
+    poly(c,wall,water,tone,width);
+  }
+  c.restore();
+  c.save(); c.clip(poly(c,contour(23)));
+  for(let i=0;i<1900;i++){
+    const x=rnd()*914-457,y=rnd()*583-271;
+    line(c,[[x,y],[x+3+rnd()*8,y-.4]],i%4?'#dbffff9e':'#00508a99',.85);
+  }
+  poly(c,wall.map(([x,y])=>[x+11,y+11]),'#0c3457ad','#0a3c5aa3',5);
+  poly(c,contour(5),'#0a467db0');
+  c.restore();
+  poly(c,wall,'#76543d',ink,2);
+  poly(c,town,'#d9b584','#63472c',2);
+  return c.canvas;
+}
+const plate=groundPlate();
+
+// The orthographic camera supplies a common affine basis for the engraving,
+// raised masonry, roof faces, and attached annotations, even at the zenith.
+const camera=new OrthographicCamera(-1,1,1,-1,.1,5000), view=new Matrix4();
+function survey(t) {
+  const p=st.isPortrait;
+  const open=ramp(t,3.17,4.94), close=ramp(t,19.88,21.52);
+  const cover=1-open+close, section=ramp(t,8.12,10.47)-ramp(t,13.05,14.53);
+  const plan=ramp(t,4.2,6.47)-ramp(t,7.34,9.65);
+  const clock=ramp(t,13.58,14.46)-close;
+  const detail=ramp(t,10.39,11.79)-ramp(t,12.63,13.99);
+  // Pan out of the frontispiece, lift into plan, then bank through the
+  // section. Keep the foot of the cut steady as the lens moves past it.
+  const drift=ramp(t,14.25,19.93);
+  const bookAz=t<10 ? .155-.137*ramp(t,-.9,4.2):-.147+.105*ramp(t,20.52,25.2);
+  const az=lerp(lerp(-.092+.16*ramp(t,4.45,8.84),.096-.225*drift,clock),bookAz,cover)
+    +section*(-.337+.59*ramp(t,9.35,13.8));
+  const el=1.025+.44*plan-(p ? .34:.548)*section+.045*sin(.84*t)-.074*cover+clock*(.045-.21*drift);
+  camera.position.set(1800*cos(el)*sin(az),1800*sin(el),1800*cos(el)*cos(az));
+  camera.lookAt(0,0,0); camera.updateMatrixWorld();
+  const m=view.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).elements;
+  const push=t<10?ramp(t,-1.1,4.14):1-ramp(t,20.34,25.24);
+  const bookScale=(p ? .972:1.035)+push*(p ? .092:.105);
+  const planScale=(p?1.022:1.103)+.038*sin(t*1.12);
+  const wideScale=lerp(planScale,(p ? .989:1.001)+drift*(p ? .065:.144),clock);
+  const s=lerp(lerp(wideScale,bookScale,cover),(p?1.88:1.94)+detail*(p?2.54:2.32),section);
+  const a=m[0]*s,b=-m[1]*s,c=m[8]*s,d=-m[9]*s,h=-m[5]*s;
+  const wideY=lerp(p?895:593,p?900:499,clock);
+  const framedY=lerp(wideY,(p?875:686)+push*11,cover);
+  const ox=st.W/2+(p?0:397-34*push)*cover + (p?0:22)*sin(t*.77)*(1-cover) - c*238*detail;
+  const oy=lerp(lerp(framedY,p?982:522,section),(p?1170:713)-238*d,detail);
+  const project=([x,z],y=0)=>[ox+a*x+c*z,oy+b*x+d*z+h*y];
+  return {a,b,c,d,ox,oy,h,s,project,cover,section,detail,clock};
+}
+
+// Terracotta quarters. Bend each street as a unit and vary the footprint,
+// setback, ridge angle and height of individual houses inside it.
+function buildings() {
+  const rnd=createRng(1648), blocks=[];
+  const inside=([x,z])=>town.reduce((odd,[a,b],i)=>{
+    const [u,v]=town[(i+1)%town.length];
+    return ((b>z)!==(v>z) && x<a+(u-a)*(z-b)/(v-b))?!odd:odd;
+  },false);
+  const squares=[[-36,-46,69],[110,-127,49],[-202,-110,43],[26,88,40],[231,-149,38]];
+  const tile=['#843c29','#91422c','#bb6138','#834435','#663d32','#633c32','#ab5030','#54403b'];
+  for(let j=-11;j<=14;j++){
+    const row=j*16.4+(j>=-3?6:0)+(j>4?5:0);
+    for(let px=-350+rnd()*13;px<344;){
+      const pitch=15+rnd()*10;
+      const x=px+pitch/2;
+      px+=pitch;
+      const slope=x*.023+j*.26;
+      const z=row+7*sin(slope)-.048*x+2.5*rnd();
+      const angle=.157*cos(slope)-.048+(rnd()-.5)*.19;
+      const w=pitch-1.5-rnd()*2, l=10+rnd()*4.6;
+      if(abs(x-.13*z-9*sin(.032*z))<19 || abs(x+z*.7-157)<10 || abs(x-z*.63+142)<9)continue;
+      if(squares.some(([a,b])=>abs(x-a)<(a===-36?32:21)&&abs(z-b)<(a===-36?27:18)))continue;
+      if(![[-1,-1],[1,1],[-1,1],[1,-1]].every(([u,v])=>inside([x+u*(w/2+2),z+v*(l/2+2)])))continue;
+      blocks.push({x,z,w,l,angle,y:6+rnd()*10, roof:tile[Math.floor(rnd()*tile.length)],
+        plaster:rnd()>.5?'#f5d9a4':'#e5bb83',hip:rnd()>.6 ? .29:.46,chimney:rnd()<.21});
+    }
+  }
+  for(const [x,z,y] of squares) blocks.push({x,z,y,w:21,l:20,angle:-.07,tower:true});
+  return blocks;
+}
+const houses=buildings();
+function townscape({project:P,b,d,s}) {
+  const ordered=houses.slice().sort((u,v)=>b*(u.x-v.x)+d*(u.z-v.z));
+  const closeInk=ramp(s,1.2,1.82);
+  // Print all ground shadows first so a nearby roof never receives a
+  // second, floating ground shadow. The sun falls from the upper left.
+  for(const {x,z,w,l,y} of ordered){
+    const drop=.52*y;
+    poly(ctx,[[x-w*.48,z],[x+w*.5,z-l*.48],[x+w*.5+drop,z-l*.48+drop*.7],
+      [x+w*.5+drop,z+l*.51+drop*.7],[x-w*.4+drop,z+l*.51+drop*.7]].map(q=>P(q)),'#361d1996');
+  }
+  for(const {x,z,w,l,y,angle,roof,plaster,tower,hip,chimney} of ordered){
+    const [u,v]=P([x,z]);
+    if(u< -30*s||u>st.W+30*s||v< -24*s||v>st.H+(y+45)*s)continue;
+    const cs=cos(angle),sn=sin(angle);
+    const at=(i,j,h)=>P([x+i*w*cs-j*l*sn,z+i*w*sn+j*l*cs],h);
+    const ring=h=>[at(-.5,-.5,h),at(.5,-.5,h),at(.5,.5,h),at(-.5,.5,h)];
+    const bottom=ring(0), top=ring(y),k=b*cs+d*sn>0?1:0;
+    poly(ctx,[bottom[k],bottom[3-k],top[3-k],top[k]],k?'#805337':'#ae7d55',ink,.77*s);
+    poly(ctx,[bottom[2],bottom[3],top[3],top[2]],plaster||'#ffe2aa',ink,.8*s);
+    if(tower){
+      for(const h of [y*.59,y*.65,y*.9,y]){
+        line(ctx,[at(-.56,.5,h),at(.56,.5,h)],'#482c25',2*s);
+        line(ctx,[at(-.57,.5,h+1),at(.57,.5,h+1)],'#fff1bd',s);
+      }
+      // Paired, round-headed windows in the raised bell chamber.
+      for(const dx of [-.214,.214]){
+        const arch=[at(dx-.113,.51,y*.67),at(dx+.113,.51,y*.67)];
+        for(let j=0;j<=8;j++)arch.push(at(dx+.113*cos(j*PI/8),.51,y*.81+3*sin(j*PI/8)));
+        poly(ctx,arch,'#412e28',ink,.68*s);
+        line(ctx,[at(dx,.51,y*.23),at(dx,.51,y*.49)],'#503028',1.8*s);
+      }
+      line(ctx,[at(-.46,.5,1),at(-.46,.5,y)],cream,1.4*s);
+      const finial=at(0,0,y+25);
+      for(const i of [0,k?3:1,k?1:3,2]){
+        poly(ctx,[top[i],top[(i+1)%4],finial],['#71402c','#8c3f25','#e3883b','#ffcc78'][i],ink,.7*s);
+      }
+      line(ctx,[top[3],finial],'#ffe7a4',s);
+      line(ctx,[finial,at(0,0,y+32)],ink,1.4*s);
+      oval(ctx,...at(0,0,y+32),1.8*s,1.8*s,'#ffd076',ink);
+    }else{
+      for(const dx of [-.24,.24])line(ctx,[at(dx,.51,y*.32),at(dx,.51,y*.72)],'#3b2422',1.9*s);
+      const ridge=[at(-hip,0,y+5),at(hip,0,y+5)];
+      poly(ctx,[top[0],top[1],ridge[1],ridge[0]],'#d68c54',ink,.79*s);
+      poly(ctx,[top[0],ridge[0],top[3]],'#f8bb74',ink,.7*s);
+      poly(ctx,[top[1],top[2],ridge[1]],'#502f26',ink,.7*s);
+      poly(ctx,[...ridge,top[2],top[3]],roof,ink,.8*s);
+      line(ctx,ridge,'#ffe0a2',1.05*s);
+      if(closeInk>0){
+        ctx.globalAlpha=closeInk;
+        line(ctx,[at(0,.51,0),at(0,.51,y*.37)],'#6a412d',2.7*s);
+        for(let i=1;i<6;i++)line(ctx,[mix(...ridge,i/6),mix(top[3],top[2],i/6)],'#431e1f73',s*.46);
+        line(ctx,[top[3],top[2]],'#421f18',1.27*s);
+        ctx.globalAlpha=1;
+      }
+      if(chimney){
+        const foot=at(.27,.15,y+3),cap=at(.27,.15,y+8);
+        line(ctx,[foot,cap],ink,3.8*s); line(ctx,[foot,cap],cream,1.9*s);
+        line(ctx,[cap,[cap[0]+1.5*s,cap[1]]],ink,1.6*s);
+      }
+    }
+  }
+}
+
+function masonry({project:P,s,b,d,section},front) {
+  const height=23+section*21;
+  const closeInk=ramp(s,1.2,1.82);
+  const lift=(p,h)=>p.map(q=>P(q,h));
+  if(!front){
+    poly(ctx,lift(town,0),'#e4c79a',ink,1.4);
+    poly(ctx,lift(town,0),null,'#67402a55',7*s);
+  }
+  // Draw complete inside faces too. In the oblique shot a concave joint
+  // can reveal both sides of a wall where it meets the next face.
+  const order=wall.map(([x,z],i)=>{
+    const [u,v]=wall[(i+1)%wall.length];
+    return {i,depth:b*(x+u)+d*(z+v)};
+  }).sort((a,b)=>a.depth-b.depth);
+  for(const {i} of order){
+    const j=(i+1)%wall.length;
+    const [x,z]=wall[i],dx=wall[j][0]-x,dz=wall[j][1]-z;
+    const len=hypot(dx,dz);
+    const facesUs=d*dx-b*dz>0;
+    if((i>=2 && i<32)!==front)continue;
+    const base=facesUs?wall:town, ledge=facesUs?topEdge:innerEdge;
+    const light=.5+.5*(facesUs?1:-1)*(.88*dz+.475*dx)/len;
+    const face=(u,h)=>P(mix(mix(base[i],base[j],u),mix(ledge[i],ledge[j],u),h),height*h);
+    const g=wash(ctx,...face(.5,0),...face(.5,1),'#38272a',
+      light>.6?'#ba885c':'#755446',light>.6?'#f2d59f':light>.25?'#ceaa7f':'#a5846f');
+    poly(ctx,[face(0,0),face(1,0),face(1,1),face(0,1)],g,ink,1.45*s);
+    const rows=Math.round(height/5.5),cols=Math.ceil(len/12);
+    for(let r=0;r<rows;r++){
+      const q=r/rows;
+      line(ctx,[face(0,q),face(1,q)],'#2f1e1c9e',.7*s);
+      if(closeInk>0){
+        ctx.globalAlpha=closeInk;
+        line(ctx,[face(0,q+.018),face(1,q+.018)],'#ffefc78a',.53*s);
+        ctx.globalAlpha=1;
+      }
+      for(let k=0;k<cols;k++){
+        const u=(k+.5*(r%2))/cols;
+        line(ctx,[face(u,q),face(u,q+1/rows)],'#38221991',.64*s);
+        if(closeInk>0&&(i+r*3+k*5)%7===2){
+          ctx.globalAlpha=closeInk;
+          const v=Math.min(1,u+1/cols);
+          poly(ctx,[face(u,q),face(v,q),face(v,q+1/rows),face(u,q+1/rows)],k%2?'#471f1725':'#ffe19d34');
+          ctx.globalAlpha=1;
+        }
+      }
+    }
+    for(const [q,color,w] of [[.06,'#23151ea3',2],[.79,'#42271f',2.1],[.84,'#fff0bc',1.6],[.92,'#483226',.7]]){
+      line(ctx,[face(0,q),face(1,q)],color,w*s);
+    }
+    const rim=[P(topEdge[i],height),P(topEdge[j],height),P(innerEdge[j],height),P(innerEdge[i],height)];
+    const across=(u,h)=>mix(mix(rim[0],rim[1],u),mix(rim[3],rim[2],u),h);
+    poly(ctx,rim,wash(ctx,...across(.5,0),...across(.5,1),'#fff6d5','#f0d29c','#d5aa71'),'#37221a',1.32*s);
+    line(ctx,[across(0,.76),across(1,.76)],'#785437',.96*s);
+    const count=Math.ceil(len/11);
+    for(let u=0;u<count;u++){
+      const m=u/count;
+      line(ctx,[across(m,.02),across(m,1)],'#62442d8c',s*.77);
+    }
+    line(ctx,[across(0,.25),across(1,.25)],'#614124',1.3*s);
+    line(ctx,rim.slice(0,2),'#fff7d6',2.2*s);
+    line(ctx,[across(0,.96),across(1,.96)],'#ffe7b2',1.32*s);
+  }
+}
+
+// Intersect the two sloping sides of the apex with one moving south plane.
+// Both endpoints of each course use the same world-space slice as the earth.
+function cutStone(v,z) {
+  if(z>=285)return;
+  const {project:P,s,section}=v;
+  const h=23+21*section;
+  const span=q=>{
+    const peak=mix(wall[17],topEdge[17],q);
+    return [16,18].map(i=>{
+      const corner=mix(wall[i],topEdge[i],q);
+      return mix(peak,corner,Math.max(0,(peak[1]-z)/(peak[1]-corner[1])))[0];
+    });
+  };
+  const at=(u,q)=>P([lerp(...span(q),u),z],h*q);
+  const face=poly(ctx,[at(0,0),at(1,0),at(1,1),at(0,1)],'#a96639',ink,1.4*s);
+  ctx.save();ctx.clip(face);
+  const rnd=createRng(1609);
+  for(let r=0;r<8;r++){
+    const q=r/8;
+    const row=Array.from({length:13},(_,i)=>at(i/12,q+rnd()*.03));
+    line(ctx,row,'#63331b',s*.58);
+    for(let j=0;j<9;j++){
+      const u=(j+(.5*(r%2)))/9, w=.085+rnd()*.021;
+      poly(ctx,[at(u,q+.05),at(u+.023,q+.012),at(u+w,q+.02),at(u+w-.007,q+.1),at(u+.018,q+.12)],
+           ['#dc9051','#dda56b','#b97643','#edbb7c'][Math.floor(rnd()*4)],'#783c22',s*.46);
+    }
+  }
+  for(let i=0;i<8;i++)for(const side of [0,1]){
+    const q=i/8, r=(i+1)/8, u=side+(side?-1:1)*(i%2 ? .12 : .17);
+    poly(ctx,[at(side,q),at(u,q),at(u,r),at(side,r)],i%2?'#e9bf84':'#f4d69e',ink,s*.55);
+  }
+  ctx.restore();
+  line(ctx,[at(0,1),at(1,1)],cream,s*1.1);
+}
+const sectionZ=v=>lerp(350,238,ramp(v.detail,.1,.94));
+function sectionFace(v) {
+  const {project:P,section:k,s}=v;
+  if(k<=.001)return;
+  const z=sectionZ(v);
+  const edge=x=>P([x,z+(abs(x)>54?noise2D(x*.06,1)*4:0)]);
+  const border=Array.from({length:401},(_,i)=>edge(i*5-1000));
+  const y=st.H*(1-k);
+  ctx.save();ctx.translate(0,y);
+  const cut=poly(ctx,[...border,[st.W+200,st.H+100],[-200,st.H+100]],wash(ctx,0,edge(0)[1],0,st.H,'#44291d','#b57945','#66392b','#301b18'),ink,4);
+  ctx.clip(cut);
+  const rnd=createRng('strata');
+  for(let i=0;i<42;i++){
+    const vein=border.map(([x,y],j)=>[x,y+18+i*21+noise2D(j*.05,i)*13+sin(j*.1+i)*5]);
+    line(ctx,vein,i%3?'#f9c07d69':'#391e1899',i%3?2:8);
+    for(let n=0;n<65;n++){
+      const [x,y]=vein[Math.floor(rnd()*vein.length)];
+      oval(ctx,x,y+rnd()*20,rnd()*5+2,rnd()*3+1,'#5029177d','#fac68180',.8);
+    }
+  }
+  line(ctx,border,'#35281c',14*s);
+  line(ctx,border,'#a5be4b',6*s);
+  ctx.restore();
+  cutStone(v,z);
+}
+
+// Hand-drawn nautical and field symbols retain their silhouettes in plan view.
+function ship(c,t) {
+  c.rotate(.034*sin(t*2));
+  oval(c,1,6,49,5,'#003f7380');
+  for(let i=0;i<5;i++)line(c,[[-54+i*8,7+i*2],[37+6*cos(t+i),7+i*2]],'#e3ffff',1);
+  pen(c,'M-46 -10 L-16 -6 L39 -9 L54 -17 L38 0 Q28 8 -28 4 L-43 -2Z','#74381e',ink,2);
+  line(c,[[-42,-6],[-18,-2],[34,-4],[49,-14]],'#ffc067',2);
+  for(let j=0;j<7;j++) oval(c,-28+9*j,0,1.7,1.7,'#221d1d');
+  for(const [x,s] of [[-24,.65],[1,1],[28,.62]]) place(c,x,-6,s,()=>{
+    line(c,[[0,0],[0,-70]],ink,2.2);
+    line(c,[[-16,0],[0,-58],[22,-1]],'#553923',1);
+    pen(c,'M1 -69 L-16 -67 L1 -62Z',red);
+    for(const [y,r] of [[-34,1],[-55,.75]])place(c,0,y,r,()=>{
+      pen(c,'M-15 0 Q-6 13 -15 24 Q0 29 16 23 Q23 12 15 0Z',wash(c,-14,0,15,0,'#c1905d','#fff8de','#f7d9ab'));
+      line(c,[[-17,0],[18,0]],ink,1.7);
+      line(c,[[0,1],[4,22]],'#9e673c',.8);
+    });
+  });
+}
+function flag(c,t,ottoman=false,spread=1) {
+  const wave=4*sin(3*t);
+  line(c,[[0,2],[0,-68]],ink,3.7);
+  line(c,[[-.6,2],[-.6,-68]],'#edb658',1.4);
+  oval(c,0,-69,3.1,3.1,'#ffcf5a',ink,1.4);
+  if(spread<.001)return;
+  c.save();c.translate(0,-64);
+  c.scale(ottoman?-spread:spread,1);
+  const cloth=new Path2D('M0 0 Q13 -5 27 0 T54 '+wave+' L54 '+(wave+25)+' Q40 30 26 25 T0 25Z');
+  paint(c,cloth,wash(c,0,0,54,0,'#821020','#e9322c','#91121d','#ca3930'),ink,1.6);
+  c.save();c.clip(cloth);
+  line(c,[[1,1],[13,-1],[32,3],[54,wave+1]],'#ffbc769c',1.2);
+  line(c,[[1,24],[13,22],[32,27],[54,wave+24]],'#4d0e1ca1',1.4);
+  for(let x=4;x<54;x+=6)line(c,[[x,0],[x+1.5,28]],'#600d1c4d',.55);
+  if(ottoman){
+    pen(c,'M27 5 A9 9 0 1 0 27 19 A8 8 0 0 1 27 5','#ffecbd',null);
+  }else{
+    pen(c,'M9 15 L14 10 L10 3 Q22 3 25 11 Q41 13 35 6 Q45 12 33 16 L33 21 L28 20 L27 16 L19 16 L16 20 L11 20 L16 14Z','#ffce62','#6f3c15',.6);
+    for(let i=0;i<4;i++)line(c,[[40,5+i*5],[54,wave+3+i*5]],'#ffcd6a',1.2);
+  }
+  c.restore();c.restore();
+}
+// Finish all seeded choices before culling. A tent entering the frame
+// must never reshuffle the tents on the other side of the city.
+function encampment(){
+  const rnd=createRng('canvas tents'), tents=[];
+  for(const side of [-1,1])for(let row=0;row<12;row++){
+    const z=-112+row*49;
+    for(let j=0;j<5;j++){
+      const x=side*(560+49*j-.41*z+22*sin(row*.89)+rnd()*20);
+      const y=z+22*rnd(),size=.62+rnd()*.42;
+      if((j===0&&row%3!==0)||rnd()<.26||abs(x)<417)continue;
+      tents.push({x,z:y,size});
+    }
+  }
+  return tents;
+}
+const camps=encampment();
+function field(v,t) {
+  const {project:P,s}=v;
+  for(const {x,z,size} of camps){
+    const [u,y]=P([x,z]);
+    if(u< -45||u>st.W+45||y< -18||y>st.H+50)continue;
+    place(ctx,u,y,s*size,c=>{
+      poly(c,[[-14,1],[12,-4],[30,3],[11,7]],'#1d240f85');
+      poly(c,[[-15,0],[-3,-19],[5,-21],[15,-1],[6,3]],cream,ink,1.5);
+      poly(c,[[-3,-19],[6,3],[15,-1],[5,-21]],'#a37346',ink,1);
+      poly(c,[[-10,1],[-4,-12],[0,2]],'#45271f');
+      line(c,[[-3,-18],[-3,-24]],ink,1.3);
+      line(c,[[-1,-18],[7,0]],'#f7da93',1.15);
+    });
+  }
+  const standards=[[-500,-46],[-414,154],[-344,335],[394,275],[446,56]];
+  for(const [x,z] of standards){
+    const [u,y]=P([x,z]);
+    const size=st.isPortrait?1:1.13;
+    const margins=Math.min(u-54*s*size,st.W-u,y-71*s*size,st.H-y);
+    if(margins<=12)continue;
+    ctx.save();ctx.globalAlpha=ramp(margins,12,42);
+    place(ctx,u,y,s*size,c=>flag(c,t+x,true));
+    ctx.restore();
+  }
+  const fleet=st.isPortrait?[[-351,-365,.97],[347,-375,.88]]:[[-606,-324,1.16],[-524,-310,.63],[556,-315,1.07],[673,-307,.78]];
+  for(const [x,z,r] of fleet){
+    const [u,y]=P([x+t*3.4-39,z+4*sin(t*1.6+x)]);
+    const clear=(st.isPortrait ? 1 : 1-ramp(v.cover,.03,.34))*(1-ramp(v.section,.035,.33));
+    if(clear<=0)continue;
+    ctx.save();ctx.globalAlpha=clear;
+    place(ctx,u,y,r*s,c=>ship(c,t+x));ctx.restore();
+  }
+}
+
+// Original copperplate figure. Coordinates follow the drawing, with the hat
+// brim and the white collar framing the face. Engraving is clipped to each plate.
+function portraitPlate(){
+  const c=sheet(1050,1590), rnd=createRng('folio');
+  c.scale(3,3); c.lineJoin='round'; c.lineCap='round';
+  const draw=(d,f,w=1.6,l='#211921')=>pen(c,d,f,l,w);
+  const g=(x,y,u,v,...colors)=>wash(c,x,y,u,v,...colors);
+  function hatch(d,n,x,y,w,h,dx,dy,color,weight=.6){
+    c.save(); c.clip(new Path2D(d));
+    for(let i=0;i<n;i++){
+      const a=x+rnd()*w,b=y+rnd()*h,k=.3+rnd();
+      line(c,[[a,b],[a+dx*k,b+dy*k]],color,weight*rnd()+.16);
+    }
+    c.restore();
+  }
+  const silk=g(0,230,172,254,'#481626','#a83d45','#521723','#b4383a','#391421');
+  const steel=g(41,189,225,317,'#0b0d16','#424356','#14131e','#333444','#0d0d15');
+  const cloak='M-8 235 Q36 171 89 151 Q117 122 156 157 L196 224 L156 538 L-12 538Z';
+  draw(cloak,silk);
+  hatch(cloak,950,0,160,200,380,-9,32,'#160f1b66');
+  draw('M61 338 L218 315 Q271 405 258 532 H24Z',steel);
+  for(let i=0;i<10;i++){
+    const y=360+15*i;
+    draw('M48 '+y+' q40 39 92 29 l4 14 q-54 11 -101 -26 Z',steel,1);
+    draw('M157 '+(y+29)+' q59 -6 78 -42 l5 16 q-26 38 -84 40Z',steel,1);
+    oval(c,123,y+36,1.6,1.6,'#d8bc82'); oval(c,172,y+35,1.6,1.6,'#d8bc82');
+  }
+  draw('M198 192 Q240 198 248 246 L257 300 L278 348 L247 367 L211 294Z',steel);
+  draw('M231 308 L260 298 L272 328 L241 339Z',g(235,330,266,325,'#99602d','#ffe19a','#ad6b2a'));
+  const chest='M80 182 Q132 204 208 177 Q243 203 242 271 L226 325 Q157 367 65 330 Q38 258 80 182Z';
+  draw(chest,steel,3);
+  hatch(chest,1200,40,160,210,190,-3,13,'#07071277');
+  draw('M103 201 Q153 304 192 229 Q219 257 226 250 L238 225 L219 192 L123 183Z',silk);
+  draw('M104 219 Q150 301 193 238 Q218 268 228 251',null,2,'#bd8158');
+  draw('M190 233 Q192 274 201 300 L196 265Z','#7c7884',.6);
+  for(let i=0;i<=20;i++){
+    const x=109+i*5.8,y=i<=14?232+46*sin(i*PI/14)+i:249+21*sin((i-14)*.45);
+    oval(c,x,y,1.6,1.7,'#e2bb72','#070612',.8);
+  }
+  draw('M113 223 Q146 269 186 223 L182 211 Q146 241 113 205Z','#130e1e66',0,null);
+  draw('M205 200 Q242 214 243 268 L232 309',null,1.8,'#fae1b1');
+  draw('M164 270 Q133 278 111 249 Q137 298 172 277Z','#8192b12e',0,null);
+  draw('M178 259 L162 316 L179 309 L186 263Z','#b8c8e429',0,null);
+  const sash='M43 307 Q108 332 231 301 Q246 325 239 356 Q134 386 52 360Z';
+  draw(sash,g(143,303,151,371,'#51111a','#d26255','#841d28','#c4483c','#550e1d'));
+  for(let j=0;j<8;j++){
+    const y=306+j*6;
+    draw('M79 '+(y+12)+' Q155 '+(y+24)+' 233 '+y,null,j%2 ? .9 : 1.7,j%2?'#f8997077':'#350d1b88');
+  }
+  draw('M76 355 Q106 422 77 534 L31 535 Q75 474 53 346Z',silk);
+  draw('M61 208 Q24 253 19 335 L69 351 Q87 296 116 241Z',steel,3);
+  for(let i=0;i<6;i++){
+    place(c,41-i*3.9,217+i*15,1,()=>{
+      draw('M0 0 Q37 -2 70 31 L63 44 Q36 13 -4 14Z',steel,1.7);
+      draw('M-1 10 Q31 6 64 40',null,1.1,'#aaa4a0');
+      oval(c,8,6,2.1,2.1,'#dec39a',ink,.7);
+      oval(c,55,26,1.8,1.8,'#d5b183',ink,.7);
+    });
+  }
+  // Cool reflections on the curved lames, warm gold on the far edge.
+  for(let i=0;i<6;i++) place(c,41-i*3.9,217+i*15,1,()=>{
+    draw('M2 2 Q31 -1 59 22',null,1,'#a5bad1');
+    draw('M12 4 Q20 2 27 6 L23 10 L8 9Z','#c3d1d83d',0,null);
+    draw('M62 27 L68 32 L63 42',null,1.2,'#efcf96');
+  });
+  draw('M14 338 Q6 373 53 392 L101 421 L119 379 L68 348 Q41 342 14 338Z',steel,3);
+  draw('M20 339 Q61 339 78 353 L69 364 Q44 349 19 347Z','#555264');
+  draw('M99 364 L127 381 L101 427 L77 410Z',steel);
+  draw('M116 379 Q132 365 151 364 L167 378 L145 387 L155 410 L119 421 L104 409Z','#292331');
+  for(let i=0;i<4;i++)line(c,[[117,387+6*i],[146,381+6*i]],'#655455',1.3);
+
+  draw('M21 347 Q32 380 79 397 L92 368 Q49 352 21 347Z','#a4b5d013',0,null);
+  draw('M18 340 Q37 340 70 350 L68 353 Q48 345 18 342Z','#d1ddef',0,null);
+  draw('M99 366 L124 380 L104 421',null,1.05,'#aeb6c4');
+  draw('M93 320 Q159 337 230 303',null,1.2,'#ffb27b');
+  draw('M243 310 L259 302 L268 326',null,1.3,'#ffe39e');
+  hatch(sash,370,74,310,168,58,-7,2,'#53162666');
+  // Feather barbs, felt crown, then shadow beneath the turned-up brim.
+  const plume='M119 50 Q39 13 32 76 Q25 111 -8 122 Q19 122 34 106 L24 123 Q61 106 60 86 L57 110 Q73 99 77 61 Q87 47 119 50Z';
+  draw(plume,g(34,37,70,97,'#681424','#e2595d','#922336','#c34751'),.9);
+  for(let i=0;i<47;i++){
+    const k=rnd()*50;
+    draw('M'+(100-k)+' '+(44+k*.46)+' q-17 -8 -24 22 t-30 40',null,.25+rnd()*.85,i%2?'#591330b0':'#f9b8a680');
+  }
+  const hat='M60 173 Q48 149 74 110 Q86 91 86 55 Q88 16 161 8 Q229 -1 250 46 Q292 117 213 158 Q144 131 100 168 Q71 182 60 173Z';
+  draw(hat,g(91,35,176,149,'#473226','#997555','#674831','#241c1d'),2.4);
+  hatch(hat,4400,40,0,240,186,-3,4,'#1a101285',1.1);
+  hatch(hat,2800,40,0,240,186,-4,2,'#f4cf9066',.8);
+  draw('M65 168 Q75 143 113 102 Q170 39 222 76 Q245 105 219 156 Q178 130 142 148Z','#241b1e',1.8);
+  draw('M73 154 Q151 45 216 73',null,2,'#b38b5f');
+  draw('M91 38 Q109 12 161 9 Q230 0 249 46 Q269 76 257 107',null,1.3,'#fbd493');
+  draw('M224 78 Q250 104 231 141',null,1.3,'#6a482e');
+  draw('M34 77 Q42 33 86 43',null,1.1,'#ffb995');
+  const collar='M123 134 Q114 159 68 174 Q66 190 82 189 Q74 205 96 201 Q93 217 113 209 Q106 229 132 220 Q132 243 154 232 Q161 253 175 244 L185 199 L203 223 Q222 226 216 207 Q235 216 229 197 Q243 195 231 180 L208 148Z';
+  draw(collar,g(96,211,191,150,'#e5dfd7','#fffdf3','#adb0b7','#fff5ea'),1.8);
+  for(let i=0;i<22;i++){
+    const x=84+i*4.4,y=174+i*2.8;
+    line(c,[[133+i*2.3,157],[x,y],[x-2,y+7]],i%3?'#73758175':'#ffffff',.9);
+  }
+  draw('M70 174 Q92 166 104 157 Q85 179 77 180Z','#fffdf9',0,null);
+  for(let i=0;i<7;i++){
+    const x=199+i*4.1,y=215-i*4;
+    draw('M204 160 Q'+x+' 182 '+(x+3)+' '+y,null,1.2,i%2?'#ada2a3':'#fff9e8');
+  }
+  hatch(collar,500,67,145,170,100,-2,4,'#3b303029');
+  draw('M179 194 L191 195 L194 244 L183 246Z','#15121b');
+  oval(c,190,251,7.5,9,'#d49537',ink,1.5);oval(c,188,249,3,4,'#ffe69b');
+
+  // Three-quarter study in warm ivory, umber and rose.
+  const face='M131 106 Q152 75 193 72 Q216 76 218 98 L216 109 L222 126 L216 131 Q217 153 211 158 Q214 174 196 177 Q171 177 153 157 Q143 154 137 134 Q119 140 118 116 Q120 99 131 106Z';
+  draw(face,g(136,141,211,102,'#864c42','#d69776','#ffe0b5','#d69875'),2);
+  draw('M142 120 Q153 137 176 143 L186 158 L204 170 Q186 174 155 155Z','#82504288',0,null);
+  draw('M122 114 Q129 106 135 118 L132 128 L127 121',null,1.5,'#642f2d');
+  draw('M134 109 Q128 122 143 139 L148 119 L152 114 L150 104 L159 96 L161 87 L183 73 Q146 77 125 105Z','#342323');
+  for(let i=0;i<18;i++)draw('M'+(142+rnd()*20)+' '+(88+rnd()*9)+' q-12 9 -7 23',null,.7,'#cf9b78a1');
+  c.save(); c.clip(new Path2D(face));
+  draw('M137 102 Q172 87 200 91 L218 101 L215 78 L178 68Z',g(189,78,190,99,'#3b201ec4','#722e1719'),0,null);
+  draw('M144 118 Q155 106 173 124 Q165 126 156 136Z','#98432d73',0,null);
+  draw('M161 120 L175 124 L186 119 Q182 135 173 134Z','#ffd4a5a3',0,null);
+  draw('M165 148 Q179 166 196 164 L195 175 L178 171Z','#42293367',0,null);
+  draw('M155 95 Q172 91 188 99 L188 114 Q181 103 154 113Z','#73332568',0,null);
+  draw('M196 107 Q210 90 218 96 L219 111 L207 108Z','#632b246b',0,null);
+  draw('M157 106 Q170 96 184 103 L188 108 Q173 102 155 111Z M199 103 Q211 93 218 100 L218 104 Q211 100 201 108Z','#352228',.95);
+  draw('M160 114 Q172 105 183 112 Q177 120 160 114ZM201 111 Q211 103 216 110 Q211 117 201 111Z','#ffeed3',1.05);
+  for(const [x,y] of [[175,112.5],[211,110]]){
+    oval(c,x,y,3.7,3.6,'#77482c',ink,.86);
+    oval(c,x+.4,y,2.15,2.68,'#14131d');
+    oval(c,x+1.3,y-1.3,.91,.91,'#fff');
+  }
+  draw('M158 114 Q172 102 184 112 M200 111 Q209 102 217 109',null,1.12,'#27151b');
+  draw('M164 117 Q175 123 185 114 M204 115 Q212 118 216 113',null,.69,'#904b37');
+  draw('M178 106 Q189 104 189 117 L182 126 L184 113Z','#99574399',0,null);
+  draw('M217 96 L222 126 L216 131 L215 141',null,2.5,'#ffe2b6');
+  c.restore();
+  draw('M161 119 Q177 127 184 116 M166 97 Q185 90 195 97 M173 88 Q189 85 205 88',null,.95,'#935242');
+  draw('M197 104 Q194 114 206 127 Q207 132 200 132 L189 129 L194 111','#f6c49a',1.15,'#693730');
+  draw('M185 128 Q190 123 195 131 L201 132',null,1.8,'#622c29');
+  draw('M196 135 Q182 124 170 141 Q164 152 156 145 Q167 157 182 144 L197 140 Q209 138 219 150 Q219 136 206 132Z','#352024',1);
+  draw('M183 151 Q197 146 206 149 L201 153 L190 154Z','#b96252',.9);
+  draw('M187 157 L199 159 L204 154 Q213 172 202 186 L196 181 L194 190 Q182 178 187 157Z','#312022',1.3);
+  hatch(face,440,128,120,86,57,4,6,'#4d1d1955',.5);
+  hatch(face,190,140,81,55,25,7,-1,'#5d312955',.5);
+
+  draw('M196 112 Q197 121 204 127 L198 129',null,1.4,'#ffe3b4');
+  draw('M177 126 Q167 131 164 141 M160 142 Q151 136 152 131 M205 135 Q214 135 217 143',null,.7,'#743329');
+  for(let i=0;i<10;i++){
+    draw('M'+(188+i*1.58)+' '+(161-i*.33)+' q-2 6 1 15',null,.55,i%3?'#a2756388':'#130e17bb');
+    draw('M'+(176+i*1.7)+' 137 q-5 0 -7 9',null,.52,'#c08664a1');
+  }
+  draw('M187 154 Q193 156 200 155',null,.7,'#ffd9b4');
+  draw('M201 153 L204 155 L201 160',null,.95,'#fac59e');
+  draw('M208 151 Q212 161 207 168',null,1,'#f6ca9d');
+  // A rolled chart held in the far hand.
+  draw('M244 341 L272 330 L291 355 L287 378 L259 383 L245 364Z','#2e2833');
+  draw('M233 410 L298 333 Q307 328 311 339 L245 420Z',g(255,372,269,384,'#a86d38','#fff1c6','#d29657'),1.4);
+  oval(c,305,336,6,4,'#916034',ink,1);
+  draw('M249 349 Q252 340 267 345 L277 356 L268 364 L256 357 L253 366 L247 361Z','#56434a');
+  for(let i=0;i<4;i++) place(c,273-i*4,355+i*5,1,()=>{
+    draw('M0 0 Q4 -3 9 1 L17 8 Q16 15 9 13 L1 8Z','#45363e',1.1);
+    line(c,[[6,2],[13,9]],'#b19178',.8);
+  });
+  draw('M245 347 L272 334 L268 325 L239 336Z','#b9894a',1);
+  // Companion at the base of the plate.
+  const cat='M186 534 Q193 457 261 464 L269 436 Q251 416 265 377 L286 396 L307 391 L324 370 Q335 402 327 413 Q340 433 321 444 L305 451 Q314 479 314 538Z';
+  draw(cat,g(250,417,315,457,'#0d0d18','#373540','#151522'),2);
+  draw('M269 446 Q291 463 303 440 L316 433 L324 440 L304 452 Q310 485 296 532 L276 532 Q290 482 269 446Z','#fff8e6');
+  draw('M267 387 L282 399 L268 403Z M311 396 L322 381 L323 403Z','#895659',1);
+  draw('M275 414 Q286 410 295 421 Q281 425 275 414ZM310 418 Q317 406 325 410 Q322 421 310 418Z','#ebd17e');
+  for(const x of [287,318])oval(c,x,x===287?417:414,1.4,4,ink);
+  draw('M302 428 L312 427 L308 432Z','#cf9991',.8);
+  hatch(cat,1100,197,390,143,150,-3,6,'#e1d9d22e');
+  draw('M311 389 L323 372 Q334 403 328 413 Q340 433 321 444 L306 451 Q313 475 313 515',null,1.6,'#e7d9b8');
+  draw('M264 380 Q256 405 269 422 M199 491 Q220 462 255 466',null,1.1,'#a6b2c4');
+  draw('M289 427 Q296 419 307 427 Q313 421 322 425 Q318 431 309 437 Q298 438 289 427Z','#c3bbc02e',0,null);
+  draw('M307 431 Q305 437 298 435 M307 431 Q311 436 318 431',null,.95,'#0f0d13');
+  for(const x of [289,320])oval(c,x,x===289?415:412,1.25,1.25,'#fff');
+  for(let i=0;i<4;i++){
+    draw('M299 '+(430+i*2)+' Q280 '+(427+i*2)+' 253 '+(426+i*6),null,.56,cream);
+    draw('M315 '+(430+i*2)+' Q331 '+(426+i*2)+' 348 '+(423+i*6),null,.56,cream);
+  }
+  return c.canvas;
+}
+const sitter=portraitPlate();
+
+// A fixed impression on the paper, independent of the movement of the map.
+function paper() {
+  const c=sheet(384,384), rnd=createRng(181);
+  const grain=c.createImageData(384,384);
+  for(let i=0;i<grain.data.length;i+=4){
+    const v=rnd()>.53?255:10;
+    grain.data[i]=grain.data[i+1]=grain.data[i+2]=v;
+    grain.data[i+3]=rnd()*32;
+  }
+  c.putImageData(grain,0,0);
+  return ctx.createPattern(c.canvas,'repeat');
+}
+const grain=paper();
+const edges=new Map();
+function edge(){
+  ctx.fillStyle=grain;ctx.fillRect(0,0,st.W,st.H);
+  if(!edges.has(st.W))edges.set(st.W,deckle(sheet(st.W,st.H)));
+  ctx.drawImage(edges.get(st.W),0,0);
+}
+function deckle(ctx){
+  const {W,H}=st;
+
+  const rnd=createRng(173);
+  for(let i=0;i<4;i++){
+    ctx.save();
+    if(i%2)ctx.translate(W,0);
+    if(i>1)ctx.translate(i===2?W:-W,H);
+    ctx.rotate(i*PI/2);
+    const len=i%2?H:W,pts=[];
+    for(let x=-4;x<len+6;x+=2)pts.push([x,7+rnd()*6+noise2D(x*.05,1)*3]);
+    poly(ctx,[[-5,-5],...pts,[len+5,-5]],'#fff9ed','#fffef2',2);
+    for(let j=0;j<1200;j++)oval(ctx,rnd()*len,rnd()*17,.9,1+rnd()*2,'#ffffee99');
+    ctx.restore();
+  }
+  return ctx.canvas;
+}
+
+function title(text,x,y,size,maxWidth,alpha,role='title') {
+  if(alpha<=.001) return;
+  ctx.save();ctx.globalAlpha=alpha;
+  st.drawText(text,x,y,{size,role,maxWidth,align:'center',baseline:'middle',
+    weight:900,family:'Georgia, "Times New Roman", serif',letterSpacing:size*(/^\d{4}$/.test(text) ? .032 : .058),
+    color:'#100e11',strokeWidth:size*.075,strokeColor:'#fffff6ee',shadowBlur:size*.16,shadowColor:'#fff'});
+  ctx.restore();
+}
+function banner(text,x,y,width,alpha,size=38){
+  if(alpha<=.001)return;
+  ctx.save();ctx.globalAlpha=alpha;
+  place(ctx,x,y,1,c=>{
+    const w=width/2,h=size*.86;
+    for(const sign of [-1,1]){
+      c.save();c.scale(sign,1);
+      poly(c,[[w-19,-h+13],[w+33,-h+8],[w+20,10],[w+36,h+14],[w-25,h+14]],'#be905b',ink,2.7);
+      poly(c,[[w-25,h+14],[w,h],[w-25,h-10]],'#75412b',ink,2);
+      c.restore();
+    }
+    poly(c,[[-w,-h],[w,-h],[w,h],[-w,h]],wash(c,-w,0,w,0,'#c69965','#ffedc3','#fff4d3','#fbe3b6','#cb9a5d'),ink,3);
+    c.strokeStyle='#87472c';c.lineWidth=1.4;c.strokeRect(-w+6,-h+6,width-12,h*2-12);
+  });
+  st.drawText(text,x,y,{role:'map',size,weight:700,align:'center',baseline:'middle',
+    family:'Georgia, "Times New Roman", serif',color:'#341811',maxWidth:width-36,letterSpacing:size*.042});
+  ctx.restore();
+}
+
+function windRose(c) {
+  for(let j=0;j<16;j++){
+    c.rotate(PI/8);
+    line(c,[[0,-152],[0,-258]],'#fff2bd88',1.5);
+  }
+  for(const r of [152,147,123,118,78])oval(c,0,0,r,r,r===147?'#efcf98':r===123?'#fbebbf':null,ink,2.5);
+  for(let j=0;j<64;j++){
+    c.rotate(PI/32);
+    line(c,[[0,-126],[0,j%4?-137:-145]],ink,j%4?1.5:3);
+  }
+  for(let j=0;j<16;j++){
+    c.rotate(PI/8);
+    const r=j%2===0?112:j%4===1?172:130;
+    const color=r===172?red:'#393338';
+    poly(c,[[-15,-30],[0,-r],[0,0]],color,ink,1.6);
+    poly(c,[[15,-30],[0,-r],[0,0]],cream,ink,1.6);
+  }
+  oval(c,0,0,23,23,'#e1ac4b',ink,3);
+  oval(c,0,0,13,13,red,ink,2);
+}
+function scene(t,v){
+  const {a,b,c,d,ox,oy,project:P,s,cover}=v;
+  const {W,H,isPortrait:p}=st;
+  ctx.fillStyle='#1e95d8';ctx.fillRect(0,0,W,H);
+  ctx.save();
+  ctx.transform(a,b,c,d,ox,oy);
+  ctx.drawImage(plate,-1600,-1200,3200,2800);
+  ctx.restore();
+  field(v,t);
+  masonry(v,false);
+  townscape(v);
+  masonry(v,true);
+  // A moving glint picks out the seven angles in the overhead survey.
+  const surveyAlpha=ramp(t,4.6,5.2)-ramp(t,p?8.79:9.08,p?9.08:9.74);
+  const apron=ramp(v.detail,0,.59);
+  if(apron>0){
+    ctx.save();ctx.globalAlpha=apron;
+    const points=innerEdge.slice(16,19).map(q=>P(q,23+v.section*21));
+    const apronPath=poly(ctx,points,'#d4aa77',ink,1.4);
+    ctx.clip(apronPath);
+    for(let i=0;i<14;i++)line(ctx,[mix(points[0],points[1],i/14),mix(points[2],points[1],i/14)],'#8e673d',1.5);
+    ctx.restore();
+  }
+  for(const index of [4,17,30]){
+    const xy=P(index===17?mix(walk[index],[0,224],apron):walk[index],23+v.section*21);
+    const turn=ramp(t-index*.009,19.76,20.44);
+    const size=s*(index===17?1-.27*apron:.8);
+    const reach=55*size*cos(turn*PI);
+    // Let peripheral standards recede before the edge cuts through the silk.
+    const margin=Math.min(xy[0]+Math.min(0,reach),W-xy[0]-Math.max(0,reach),xy[1]-73*size);
+    const alpha=index===17?1:ramp(margin,16,62);
+    if(alpha<=0)continue;
+    ctx.save();ctx.globalAlpha=alpha;
+    place(ctx,...xy,size,g=>flag(g,t+index,turn>=.5,abs(cos(turn*PI))));
+    ctx.restore();
+  }
+  if(surveyAlpha>0){
+    tips.forEach((idx,i)=>{
+      const age=t-4.85-i*.367;
+      if(age<=0)return;
+      const k=ramp(age,0,.24),halo=1-ramp(age,.12,.74);
+      const xy=P(walk[idx],23+v.section*21);
+      ctx.save();ctx.globalAlpha=surveyAlpha;
+      oval(ctx,...xy,14*k,14*k,'#ffdc80','#452019',2.6);
+      oval(ctx,...xy,8*k,8*k,red,cream,1.3);
+      if(halo>0){
+        ctx.globalAlpha*=halo;
+        oval(ctx,...xy,15+24*age,15+24*age,null,'#fff2b2',3);
+      }
+      ctx.restore();
+    });
+  }
+  sectionFace(v);
+  if(p&&cover>0){
+    ctx.save();ctx.globalAlpha=cover;
+    place(ctx,785,1550,1,c=>{c.rotate(.14*sin(t*.48));windRose(c)});
+    ctx.restore();
+  }
+  if(cover>0){
+    const scale=(p?1.50:1.903)+.055*ramp(t<10?t:24-t,-.65,4.4);
+    const w=scale*350,y=H-scale*530;
+    ctx.save();ctx.shadowColor='#ffefc0ed';ctx.shadowBlur=12;ctx.shadowOffsetX=4;
+    ctx.drawImage(sitter,-w*(1-cover)-6,y,w,scale*530);
+    ctx.restore();
+  }
+}
+
+function typeLayer(t,v){
+  const {safe:f,W,isPortrait:p}=st;
+  const cx=W/2;
+  // Independent bands leave a type-safe interval between successive titles.
+  const opening=1-ramp(t,3.24,3.88),ending=ramp(t,20.84,21.49);
+  const x=p?cx:f.left+f.w*.636;
+  if(opening+ending>0){
+    const intro=t<4;
+    const y=f.top+(p?105:79);
+    if(intro)title('21 YEARS',x,y,p?164:148,p?f.w-40:1010,opening);
+    title(intro?'UNDER SIEGE':'CANDIA FALLS',x,y+(p?156:138),p?131:136,p?f.w-40:1146,opening+ending);
+    if(p)banner(intro?'CANDIA  ·  CRETE':'21 YEARS',cx,f.top+410,446,opening+ending,44);
+  }
+  const overhead=ramp(t,3.96,4.48)-ramp(t,7.16,7.65);
+  title('CANDIA, 1648',cx,f.top+(p?105:76),p?131:119,f.w-30,overhead);
+  const factions=ramp(t,4.54,5.12)-ramp(t,7.56,8.14);
+  if(factions>0){
+    const labels=[
+      ['VENETIANS',p?cx:cx+671,p?f.top+309:506,v.project([225,-107],14)],
+      ['OTTOMANS',p?cx:cx-663,p?f.bottom-194:860,v.project(p?[-344,335]:[-414,154],33)]
+    ];
+    for(const [name,x,y,anchor] of labels){
+      ctx.save();ctx.globalAlpha=factions;
+      line(ctx,[[x,y],anchor],cream,6); line(ctx,[[x,y],anchor],ink,2.4);
+      oval(ctx,...anchor,7,7,red,cream,2);ctx.restore();
+      banner(name,x,y,p?385:306,factions,p?47:37);
+    }
+  }
+  const angles=ramp(t,7.68,8.09)-ramp(t,10.25,10.62);
+  title('7 BASTIONS',cx-(p?0:116)*ramp(t,8.33,9.66),f.top+(p?105:69),p?144:117,f.w-30,angles);
+  const relief=ramp(t,9.32,9.93)-ramp(t,13.41,14.01);
+  if(relief>0){
+    const [u,w]=v.project([0,Math.min(285,sectionZ(v))],16+v.detail*2);
+    const y=f.bottom-(p?174:63);
+    ctx.save();ctx.globalAlpha=relief;
+    line(ctx,[[cx,y],[cx,Math.max(y-65,w+15)],[u,w-9]],ink,7);
+    line(ctx,[[cx,y],[cx,Math.max(y-65,w+15)],[u,w-9]],cream,3);
+    oval(ctx,u,w-9,8,8,red,cream,3);ctx.restore();
+    banner('MARTINENGO',cx,y,p?486:392,relief,p?51:41);
+  }
+  // Keep the last year in ink. Slide this same line into the closing
+  // composition while the flags change, without flashing a second 1669.
+  const reveal=ramp(t,14.09,14.49),handoff=ramp(t,19.85,21.15);
+  const n=Math.min(21,Math.max(0,(t-14.5)*4));
+  const yearY=f.top+lerp(p?151:98,p?105:79,handoff);
+  const yearSize=lerp(p?195:147,p?164:148,handoff);
+  title(String(1648+Math.floor(n)),lerp(cx,x,handoff),yearY,yearSize,f.w-30,reveal);
+  const clock=ramp(t,14.33,14.66)-ramp(t,19.96,20.39);
+  if(clock>0){
+    const y=f.bottom-(p?196:43),gap=p?33:30;
+    ctx.save();ctx.globalAlpha=clock;
+    // Cut tapered notches in groups of five. One new stroke fills per tick.
+    for(let j=0;j<21;j++){
+      const x=cx+gap*(j-10)+10*(Math.floor(j/5)-2);
+      const h=(j%5===0?32:24)+1.5*sin(j*4.3);
+      const lean=4+1.5*cos(j*3.1);
+      ctx.save();ctx.translate(x,y);
+      const notch=[[-lean-7,-h+3],[-lean+2,-h-4],[-lean+6,-h+1],
+        [lean+5,h-1],[lean-3,h+3],[lean-6,h-3]];
+      const slit=poly(ctx,notch,cream,ink,3.1);
+      ctx.clip(slit);
+      if(j<n){
+        ctx.fillStyle=wash(ctx,-8,0,8,0,'#be3028','#941620','#620f1a');
+        ctx.fillRect(-14,-h-4,28,(2*h+8)*Math.min(1,n-j));
+      }
+      line(ctx,notch,'#ffebb8ba',3);
+      ctx.restore();
+    }
+    ctx.restore();
+    banner('YEARS UNDER SIEGE',cx,y-(p?112:79),p?630:516,clock,p?48:37);
+  }
+}
+st.start(t=>{
+  const v=survey(t);
+  ctx.save();ctx.lineJoin='round';ctx.lineCap='round';
+  scene(t,v);
+  typeLayer(t,v);
+  edge();
+  ctx.restore();
+});
+</script>
+</body>
+</html>

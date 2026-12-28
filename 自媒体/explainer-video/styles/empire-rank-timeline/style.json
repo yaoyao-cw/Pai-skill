@@ -1,0 +1,54 @@
+{
+  "id": "empire-rank-timeline",
+  "station": "05-finance-maps",
+  "stationTitleEn": "Business, Money & Global Maps",
+  "stationTitleZh": "商业拆解、财富逻辑与全球地图",
+  "order": 70,
+  "titleEn": "Empire Rank Timeline",
+  "titleZh": "帝国排行时间轴",
+  "taglineEn": "Follow five empires across the map and watch each take its place by peak land area.",
+  "taglineZh": "沿时间轴看五个帝国的鼎盛版图，比较它们的最大疆域面积。",
+  "palette": [
+    "#393E41",
+    "#5CABCB",
+    "#EBEBEB",
+    "#FF8083",
+    "#F5B840",
+    "#389672",
+    "#9369BA",
+    "#E94C58"
+  ],
+  "bgm": "docu_drone",
+  "demoTitleEn": "Largest Empires • Five Peaks from 720 to 1920",
+  "demoTitleZh": "大帝国的鼎盛版图 · 公元720年至1920年",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js orthographic camera",
+    "Canvas Path2D coastline masks",
+    "Peak-area ranking bars",
+    "Milestone year scrubber"
+  ],
+  "bestForEn": [
+    "Historical geography",
+    "Territorial comparisons",
+    "Rankings over time"
+  ],
+  "bestForZh": [
+    "历史地理",
+    "疆域面积比较",
+    "历年排行演变"
+  ],
+  "benchmarkChannel": {
+    "name": "Cottereau",
+    "handle": "@Cottereau1",
+    "url": "https://www.youtube.com/@Cottereau1",
+    "subscribers": 291000,
+    "subscribersDisplay": "291K",
+    "referenceVideo": "https://www.youtube.com/watch?v=sPeRba-dZj4",
+    "referenceTitle": "100 Largest Empires in History"
+  }
+}

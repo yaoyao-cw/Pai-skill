@@ -1,0 +1,669 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>The 80/20 Rule · Do More by Doing Less</title>
+  <script type="importmap">{"imports":{"three":"../../vendor/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from "three";
+import { ExplainerStage } from "../../runtime/stage.js";
+import { TAU, clamp, lerp, smootherstep, spring, createRng } from "../../runtime/motion.js";
+
+const hits = [8.8, 9.4, 10, 10.6];
+const stage = new ExplainerStage({
+  id: "pareto-80-20-lever", title: "The 80/20 Rule · Do More by Doing Less",
+  duration: 24, fps: 30, bg: "#F8F8F8",
+  chapters: [
+    [0, 4, "Do more by doing less"], [4, 8.5, "The 80/20 rule"],
+    [8.5, 12, "The load"], [12, 15.5, "The ball"],
+    [15.5, 20, "Leverage"], [20, 24, "Your twenty percent"],
+  ].map(([start, end, title]) => ({ start, end, title })),
+  captions: [
+    [0.2, 3.7, "How can you do more by doing less?"],
+    [4, 5.9, "Twenty percent of your tasks"],
+    [5.9, 8.4, "can drive eighty percent of your results."],
+    [8.6, 11.8, "Put four weights on the short arm."],
+    [12.1, 15.4, "Roll one ball down the long arm."],
+    [15.6, 19.7, "With enough leverage, it lifts all four."],
+    [20.1, 23.8, "Which task makes the biggest difference?"],
+  ].map(([start, end, text]) => ({ start, end, text })),
+  events: [
+    [0.68,"pop"], [4,"whoosh"], [5.85,"marker"], [6.2,"pop"],
+    ...hits.map(t => [t,"impact"]), [12,"whoosh"], [15.5,"whoosh"],
+    [17.9,"click"], [18.6,"sub_drop"], [20,"marker"], [20.65,"pop"],
+  ].map(([t, sfx]) => ({t, sfx, gain: sfx === "impact" ? 0.26 : 0.36})),
+});
+stage.meta.narration = stage.meta.captions.map(c => c.text).join(" ");
+stage.meta.bgm = "minimal_pad";
+stage.minimalHud = new URLSearchParams(location.search).get("hud") !== "1";
+
+const ink = "#08080B", blue = "#009ECC", red = "#ED080B";
+const ctx = stage.ctx;
+const { sin, cos, PI } = Math;
+
+// The outlines are the typeface. Each sign is drawn on a 100-unit cap height,
+// with individually cut counters and a little extra ink at the foot.
+const letters = {
+  A:[78,"M1 98L27 2L52 0L77 97L53 99L49 79L27 80L24 99Z M32 59L39 27L46 59Z"],
+  B:[68,"M3 99L1 2Q66 -6 64 28Q65 41 52 48C80 58 69 95 43 98Z M24 20L25 40Q43 40 42 29Q42 20 24 20Z M25 58L25 80Q46 81 45 69Q44 58 25 58Z"],
+  D:[70,"M2 1L35 1C80 0 81 96 36 99L3 99Z M25 22L26 77L34 77C51 76 51 22 32 22Z"],
+  E:[64,"M1 3L61 0L63 21L24 23L25 40L54 38L55 58L25 60L26 78L62 77L63 99L3 98Z"],
+  F:[63,"M3 99L1 2L60 0L61 22L24 23L24 41L52 40L52 62L25 63L26 98Z"],
+  G:[72,"M69 33L47 34C44 14 22 15 23 50Q24 85 45 77L46 61L35 61L35 44L69 44L69 88Q59 100 34 100C-10 99 -12 1 35 0Q64 -1 69 33Z"],
+  H:[71,"M2 98L1 1L24 2L24 39L46 38L47 1L69 0L70 98L46 99L46 60L25 61L25 99Z"],
+  I:[24,"M2 99L1 1L23 0L24 98Z"],
+  K:[74,"M2 99L1 2L24 1L24 41L48 0L73 3L44 48L74 97L47 99L25 60L25 99Z"],
+  L:[63,"M1 1L24 2L25 77L62 78L61 99L2 98Z"],
+  M:[95,"M3 98L1 1L22 0L48 42L74 1L94 2L93 99L71 98L72 42L50 74L44 74L23 43L25 99Z"],
+  N:[74,"M2 99L1 2L22 1L51 57L50 1L72 2L73 98L52 100L23 44L24 99Z"],
+  O:[72,"M35 0C62 -1 71 17 71 48C72 78 60 100 35 100C10 100 1 81 1 51Q0 1 35 0Z M36 21C18 20 19 79 35 79C52 79 53 21 36 21Z"],
+  R:[72,"M3 99L1 2Q67 -4 66 32Q67 51 49 58L71 97L46 99L28 64L24 64L26 99Z M24 21L24 43Q44 43 44 31Q43 21 24 21Z"],
+  S:[67,"M64 15L51 30C36 15 20 20 24 31C27 40 66 40 66 69C66 101 25 111 1 86L12 68C29 84 46 80 43 69C40 58 1 62 2 30C2 1 42 -11 64 15Z"],
+  T:[72,"M1 2L70 0L71 22L47 23L48 99L25 98L24 23L2 24Z"],
+  U:[71,"M1 2L23 1L24 62Q24 79 36 79Q48 79 47 62L47 2L69 1L70 64C71 110 2 114 2 65Z"],
+  V:[76,"M1 2L24 1L39 66L52 0L75 2L51 98L27 100Z"],
+  W:[102,"M1 2L23 1L32 60L43 16L60 15L71 60L79 1L101 2L84 98L62 99L51 56L40 99L18 98Z"],
+  Y:[77,"M1 3L24 1L39 34L55 1L76 1L50 56L51 99L28 98L28 56Z"],
+  0:[70,"M35 0C61 0 69 19 69 50C69 83 58 100 34 100C11 100 1 82 1 50C1 19 10 0 35 0Z M35 21C19 21 20 79 35 79C51 79 50 21 35 21Z"],
+  2:[69,"M1 27C7 -9 66 -10 67 26Q69 48 33 78L67 76L68 99L3 98L2 81C10 64 49 40 43 27Q35 13 21 35Z"],
+  8:[71,"M14 47C-9 30 6 0 35 0C66 0 79 29 57 47C82 64 70 100 35 100C1 100 -11 65 14 47Z M35 19C21 19 22 39 35 39C49 39 49 19 35 19Z M35 57C19 57 19 81 35 81C52 81 51 57 35 57Z"],
+  "%":[95,"M7 96L70 1L88 4L25 99Z M20 1C47 1 47 44 20 44C-6 44 -5 1 20 1Z M20 14C12 14 12 31 20 31C29 31 28 14 20 14Z M75 56C101 56 101 99 75 99C49 99 49 56 75 56Z M75 69C66 69 67 86 75 86C83 86 83 69 75 69Z"],
+};
+for (const glyph of Object.values(letters)) glyph[1] = new Path2D(glyph[1]);
+
+function gradient(x0,y0,x1,y1,...colors) {
+  const g = ctx.createLinearGradient(x0,y0,x1,y1);
+  colors.forEach((c,i) => g.addColorStop(i/(colors.length-1), c));
+  return g;
+}
+function label(text, color, x, y, maxWidth, maxHeight, age = 1) {
+  const glyphs = [...text].map(c => c === " " ? [28] : letters[c]);
+  const width = glyphs.reduce((w,[advance]) => w + advance + 10, -10);
+  const scale = Math.min(maxWidth / (width+14), maxHeight/117);
+  ctx.save();
+  ctx.translate(x - width*scale/2, y);
+  ctx.scale(scale,scale);
+  glyphs.forEach(([advance,path],i) => {
+    if (path) {
+      const k = 0.82 + 0.18 * spring(age - 0.028*i, {stiffness:250,damping:19});
+      ctx.save();
+      ctx.translate(advance/2, 1.25*sin(i*5.9 + width));
+      ctx.rotate(0.024*sin(i*8.3 + width));
+      ctx.scale(k,k);
+      ctx.translate(-advance/2,-50);
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = text.includes("%") ? 7 : 9;
+      ctx.stroke(path);
+      ctx.fillStyle = color === red
+        ? gradient(0,0,24,100,"#FF1010",red,"#CE0004")
+        : gradient(0,0,24,100,"#008DB9",blue,"#007FA9");
+      ctx.fill(path,"evenodd");
+      ctx.lineWidth = text.includes("%") ? 1.8 : 2.4;
+      ctx.stroke(path);
+      ctx.restore();
+    }
+    ctx.translate(advance+10,0);
+  });
+  ctx.restore();
+  // Path lettering bypasses fillText. Include stroke, baseline drift and spring overshoot.
+  const half = (width/2+7)*scale;
+  stage.frameTexts.push({ text, role:"title", alpha:1,
+    x0:x-half, x1:x+half, y0:y-58.5*scale, y1:y+58.5*scale });
+}
+
+// One fixed grain plate. Keep the whiteboard brightest just behind the subject.
+const grain = document.createElement("canvas");
+grain.width = grain.height = 192;
+const gc = grain.getContext("2d"), data = gc.createImageData(192,192);
+const rng = createRng(8020);
+for (let i=3; i<data.data.length; i+=4) data.data[i] = rng()*9;
+gc.putImageData(data,0,0);
+const paper = ctx.createPattern(grain,"repeat");
+function vignette(w,h) {
+  ctx.save();
+  ctx.scale(w,h);
+  const g = ctx.createRadialGradient(.5,.51,.04,.5,.51,.77);
+  g.addColorStop(0,"rgba(0,0,0,0)");
+  g.addColorStop(.42,"rgba(0,0,0,.05)");
+  g.addColorStop(.76,"rgba(0,0,0,.32)");
+  g.addColorStop(1,"rgba(0,0,0,.69)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0,0,1,1);
+  ctx.restore();
+}
+function shadow(x,y,w,h,strength=.24) {
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.scale(w,h);
+  const g = ctx.createRadialGradient(0,0,0,0,0,1);
+  g.addColorStop(0,`rgba(18,13,18,${strength})`);
+  g.addColorStop(1,"rgba(18,13,18,0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(-1,-1,2,2);
+  ctx.restore();
+}
+function stroke(points, color, pen, close=false) {
+  ctx.beginPath();
+  for (const {x,y} of points) ctx.lineTo(x,y);
+  if (close) ctx.closePath();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = pen;
+  ctx.stroke();
+}
+function face(points, fill, pen) {
+  stroke(points,ink,pen,true);
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.lineWidth = pen/2;
+  ctx.stroke();
+}
+
+// Orthographic lens in scene units. Project the cut faces and ink their boundaries
+// directly so the black contour has the same weight on near and far edges.
+const camera = new THREE.OrthographicCamera(-1,1,1,-1,.1,200);
+function lens(yaw, elevation, targetX=0, targetY=0) {
+  camera.position.set(targetX+32*sin(yaw)*cos(elevation),
+    targetY+32*sin(elevation),32*cos(yaw)*cos(elevation));
+  camera.lookAt(targetX,targetY,0);
+  camera.updateMatrixWorld();
+}
+const project = (x,y,z) => {
+  const v = new THREE.Vector3(x,y,z).project(camera);
+  v.y *= -1;
+  return v;
+};
+function pie(x,y,r,spread,mode="both",tilt=.78,turn=.065,fill=1) {
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.scale(r,r);
+  lens(0,tilt);
+  const depth = .164;
+  const split = TAU/5;
+  const lift = .114*spread;
+  const offset = .31*spread;
+  const neutral = ["#F3F3F3","#CCCCCF","#ABADB3"];
+  const grey = ["#494D58","#9197A1","#494C56"];
+  function sector(a,b,dx,up,dz,colors,side,progress=1) {
+    const rim = (angle,h) => project(dx+cos(angle),up+h,dz-sin(angle));
+    const hub = h => project(dx,up+h,dz);
+    const steps = Math.ceil((b-a)*24);
+    const arc = Array.from({length:steps+1},(_,i) => a+(b-a)*i/steps);
+    const top = arc.map(angle => rim(angle,0));
+    const bottom = arc.map(angle => rim(angle,-depth));
+    // The side of the pie is a continuous wall between the two tangencies.
+    // Leave the radial cuts crisp even when the slice has just lifted.
+    const edge = gradient(-1,0,1,0,...(progress<1 ? grey : side));
+    face([hub(-depth),...bottom],edge,.061);
+    for (const i of [0,steps]) face([hub(0),top[i],bottom[i],hub(-depth)],edge,.054);
+    if (b-a>PI) {
+      const front = Array.from({length:81},(_,i)=>PI*(1+i/80));
+      const wall = [...front.map(a=>rim(a,0)), ...front.reverse().map(a=>rim(a,-depth))];
+      face(wall,edge,.056);
+      const sweep = lerp(a,b,progress);
+      if (sweep>PI && progress<1) {
+        ctx.save();
+        ctx.clip();
+        ctx.fillStyle=gradient(-1,0,1,0,...side);
+        ctx.fillRect(-1,0,1+cos(Math.min(sweep,TAU)),1.2);
+        ctx.restore();
+        stroke(wall,ink,.028,true);
+      }
+    }
+    const paint = gradient(-.65,-.6,1,.8,...colors);
+    face([hub(0), ...top],progress<1 ? gradient(-.65,-.6,1,.8,...neutral) : paint,.066);
+    if (progress>0 && progress<1) {
+      // The blue fill grows around the existing face without a moving black divider.
+      ctx.save();
+      ctx.clip();
+      ctx.beginPath();
+      ctx.moveTo(0,0);
+      ctx.ellipse(0,0,1.1,1.1*sin(tilt),0,-a,-lerp(a,b,progress),true);
+      ctx.fillStyle=paint;
+      ctx.fill();
+      ctx.restore();
+      stroke([hub(0),...top],ink,.033,true);
+    }
+    // Narrow reflected light just inside the upper left edge.
+    if (b-a>PI) {
+      const shine = Array.from({length:30},(_,i)=>rim(1.74+i*.039,0).multiplyScalar(.954));
+      stroke(shine,"#FFFFFF4D",.014);
+    }
+  }
+  shadow(.03,.64,1.16,.39,.25);
+  const a = turn+split/2;
+  const dx = cos(a)*offset, dz = -sin(a)*offset;
+  // Paint the rear slice first so its bottom edge is hidden when seated.
+  sector(turn,turn+split,dx,lift,dz,mode==="results" ? neutral : ["#FF2821",red,"#BB0000"],
+    mode==="results" ? grey : ["#640006","#C3090B","#710005"]);
+  sector(turn+split,turn+TAU,0,0,0,mode==="tasks" ? neutral : ["#00B9E4","#009BC6","#00698D"],
+    mode==="tasks" ? grey : ["#003448","#00739A","#00415A","#002A3F"],fill);
+  const tip = project(dx+cos(turn+split),lift,dz-sin(turn+split));
+  ctx.restore();
+  return { x:x+tip.x*r, y:y+tip.y*r };
+}
+
+// A fixed bearing carries the beam. Every moving part is specified in beam
+// coordinates, including the normal offset from the inclined running surface.
+const bearing = new THREE.Group(), beam = new THREE.Group();
+bearing.position.y = 2.62;
+bearing.add(beam);
+const seat = -1.78, end = 8.9, radius = 1.16, grade = .157, railOffset = .36;
+const rampHeight = x => .37 + grade * (end - x);
+const rollingRadius = Math.sqrt(radius ** 2 - railOffset ** 2);
+const norm = Math.hypot(1, grade);
+function rollingContact(t) {
+  const travel = clamp((t-12.24)/(17.9-12.24))**1.8;
+  const recoil = clamp((t-17.9)/.46);
+  const centerX = lerp(1.26 + rollingRadius * grade / norm, end - .15 - radius, travel)
+    - .44*recoil*(1-recoil);
+  const contact = centerX - rollingRadius * grade / norm;
+  const centerY = rampHeight(contact) + rollingRadius / norm;
+  return { centerX, centerY, contact };
+}
+function local(x,y,z) {
+  const p = new THREE.Vector3(x,y,z).applyMatrix4(beam.matrixWorld);
+  return project(p.x,p.y,p.z);
+}
+function disk(x,y,r,fill,pen=.07) {
+  ctx.beginPath();
+  ctx.arc(x,y,r,0,TAU);
+  ctx.fillStyle = fill;
+  ctx.fill();
+  if (pen) {
+    ctx.lineWidth = pen;
+    ctx.strokeStyle = ink;
+    ctx.stroke();
+  }
+}
+function slab(point,x0,x1,y0,y1,d,fill,top,side,pen=.074) {
+  const a = point(x0,y0,d), b = point(x1,y0,d), c = point(x1,y1,d), e = point(x0,y1,d);
+  const x = a.z < b.z ? x0 : x1;
+  face([point(x,y0,d),point(x,y0,-d),point(x,y1,-d),point(x,y1,d)],side,pen);
+  face([e,c,point(x1,y1,-d),point(x0,y1,-d)],top,pen);
+  face([a,b,c,e],fill,pen);
+}
+const brass = ["#B16A15","#FFE484","#DE9523","#FFF2A0","#CE7612"];
+function support() {
+  const foot = project(0,0,0);
+  shadow(foot.x+.3,foot.y,2.9,.55,.44);
+  slab(project,-1.35,1.35,.02,.24,1.02,"#363947","#828994","#232531");
+  stroke([project(-1.25,.165,1.02), project(1.25,.165,1.02)],"#9AA1AF",.025);
+  const x = project(1,.25,0).z < project(-1,.25,0).z ? 1.19 : -1.19;
+  face([project(x,.24,.84),project(x,.24,-.84),project(0,2.81,-.84),project(0,2.81,.84)],"#87220D",.115);
+  const left = project(-1.19,.24,.84), right = project(1.19,.24,.84);
+  face([left,right,project(0,2.81,.84)],
+    gradient(left.x,left.y,right.x,right.y,...brass),.11);
+  const notch = [project(-.52,.51,.85),project(.52,.51,.85),project(0,1.72,.85)];
+  face(notch,gradient(left.x,left.y-1.15,left.x,left.y-.2,"#33170F","#7F3608","#C06D1B"),.064);
+  stroke([project(-.53,.447,.85),project(.54,.447,.85)],"#FFF1A4",.036);
+  stroke([project(-1.045,.33,.85),project(-.37,1.82,.85)],"#FFF7B9",.041);
+}
+function axle() {
+  const hub = project(0,2.62,.93);
+  const {x,y} = hub;
+  const rim = (r,z=.93) => Array.from({length:56},(_,i) => {
+    const a = TAU*i/56;
+    return project(cos(a)*r,2.62+sin(a)*r,z);
+  });
+  face(rim(.62,.72),"#77110D",.08);
+  face(rim(.62),gradient(x-.3,y-.49,x+.34,y+.43,"#FF5A3C",red,"#970410"),.086);
+  stroke(rim(.55).slice(15,24),"#FFAE84",.038);
+  stroke(rim(.55).slice(39,53),"#78020A",.044);
+  face(rim(.344),"#4B1716",.041);
+  face(rim(.286),gradient(x,y-.3,x,y+.3,...brass),.046);
+  const angle = beam.rotation.z-.53;
+  stroke([-1,1].map(i=>project(i*.16*cos(angle),2.62+i*.16*sin(angle),.94)),ink,.075);
+}
+function rail(sphere) {
+  const a = local(-3.16,0,0), b = local(end,0,0);
+  const metal = gradient(a.x,a.y,b.x,b.y,...brass);
+  slab(local,-3.16,end,-.26,.26,.68,metal,"#FFE48B","#9E5816",.104);
+  stroke([local(-3,.19,.68),local(end-.09,.19,.68)],"#FFF4BC",.027);
+  face([local(-3.12,-.11,.69),local(end-.04,-.11,.69),local(end-.04,.11,.69),local(-3.12,.11,.69)],"#804010",.036);
+  for (let i=-6; i<=17; i++) {
+    const x = i*.5;
+    stroke([local(x,.11,.7),local(x,i%2 ? .04 : -.035,.7)],"#FFDD6C",.041);
+  }
+  // The front and rear edges share the same ramp. Open trusses catch the light.
+  if (sphere) {
+    // A soft cast shadow follows the ball along the top flange.
+    const q = local(sphere.contact+.32, .26, 0);
+    ctx.save();
+    ctx.beginPath();
+    for (const [x,z] of [[0,-.68],[end,-.68],[end,.68],[0,.68]]) {
+      const pt = local(x,.26,z);
+      ctx.lineTo(pt.x,pt.y);
+    }
+    ctx.closePath();
+    ctx.clip();
+    ctx.translate(q.x,q.y);
+    ctx.rotate(Math.atan2(b.y-a.y,b.x-a.x));
+    shadow(0,0,1.9,.49,.59);
+    ctx.restore();
+  }
+  for (const z of [-railOffset,railOffset]) {
+    for (let x=.4; x<end-.6; x+=1.95) {
+      const top = rampHeight(x)-.08;
+      if (top>.32) {
+        stroke([local(x,.26,z),local(x,top,z)],ink,.175);
+        stroke([local(x,.26,z),local(x,top,z)],"#E8A436",.09);
+      }
+    }
+    face([local(.1,rampHeight(.1),z),local(end,.37,z),local(end,.25,z),local(.1,rampHeight(.1)-.12,z)],
+      z<0 ? "#BC7121" : metal,.064);
+    if (z>0) stroke([local(.19,rampHeight(.19)-.04,z),local(end-.1,.345,z)],"#FFF4B4",.026);
+  }
+  slab(local,seat-1.36,seat+1.36,.27,.48,1.24,"#333B49","#919CA6","#1D212B");
+  stroke([local(seat-1.27,.404,1.24),local(seat+1.27,.404,1.24)],"#929FAF",.028);
+}
+
+function endStop(near) {
+  const pad = () => slab(local,end-.15,end-.07,.84,1.85,.5,"#404550","#A8AFB5","#333440",.045);
+  if (near) pad();
+  slab(local,end-.07,end+.08,.27,1.88,.52,"#BF7418","#FFE781","#7F3913");
+  if (!near) pad();
+  else for (const z of [-.27,.27]) {
+    const bolt = Array.from({length:18},(_,i)=>{
+      const a = TAU*i/18;
+      return local(end+.08,.63+.079*cos(a),z+.079*sin(a));
+    });
+    face(bolt,"#FFE7A2",.042);
+  }
+}
+
+// Lathed iron plates. Project tangent points to find the two ends of the visible
+// half cylinder as the camera swings from the load to the opposite end.
+function plate(y,h,r) {
+  const center = local(seat,y,0);
+  const u = local(seat+1,y,0).sub(center);
+  const v = local(seat,y,1).sub(center);
+  const phase = Math.atan2(u.z,-v.z);
+  const ring = (level,a,rho=r) => local(seat+rho*cos(a),level,rho*sin(a));
+  const arc = (level,count,rho=r) => Array.from({length:count+1},(_,i)=>ring(level,phase+PI*i/32,rho));
+  const left = ring(y,phase+PI), right = ring(y,phase);
+  const metal = gradient(left.x,left.y,right.x,right.y,
+    "#4C5360","#A3ACB8","#DBE1E7","#9AA1AC","#707984","#5B606B","#414452","#7F8793");
+  face([...arc(y,32),...arc(y+h,32).reverse()],metal,.094);
+  stroke(arc(y+.14*h,32),"#24253088",.044);
+  face(arc(y+h,64),gradient(left.x,left.y,right.x,right.y,"#EFF2F4","#B7BFC7","#808894"),.086);
+  // A pressed lip and a recessed bore make the load read as four weight plates.
+  stroke(arc(y+h,64,r*.82),"#454957",.031);
+  stroke(arc(y+h,32,r*.88).slice(6,28),"#FFFFFFD9",.028);
+  face(arc(y+h,64,r*.23),"#353947",.043);
+  stroke(arc(y+h,32,r*.265).slice(5,28),"#EEF4FE",.027);
+  const ridge = arc(y+.866*h,32);
+  stroke(ridge.slice(4,17),"#FFFFFFD9",.036);
+  stroke(ridge.slice(21,25),"#FFFFFFA1",.034);
+}
+function weights(t) {
+  hits.forEach((hit,i) => {
+    const age = t-hit;
+    if (age<-.3) return;
+    const fall = 1.06*(1-clamp(1+age/.3)**2);
+    const rebound = age>0 ? .105*Math.exp(-age*11)*Math.abs(sin(age*22)) : 0;
+    const enter = smootherstep(-.3,-.23,age);
+    if (enter>0) {
+      const y = .485+i*.57;
+      const contact = local(seat,y,0);
+      shadow(contact.x,contact.y,1.43,.42,enter*.46/(1+fall));
+      ctx.save();
+      ctx.globalAlpha *= enter;
+      plate(y+fall+rebound,.57,1.23);
+      ctx.restore();
+      if (t<12) {
+        // Clear the protruding corner of the tray on the first two hits.
+        const inset = i===0 ? 1.86 : i===1 ? 1.57 : 1.36;
+        accent(contact.x-inset,contact.y-.04,PI+.25,.38,age);
+      }
+    }
+  });
+}
+
+function ball({ centerX, centerY, contact }) {
+  const c = local(centerX,centerY,0);
+  const {x,y} = c;
+  const foot = local(contact,rampHeight(contact),railOffset);
+  const ahead = local(contact+1,rampHeight(contact+1),railOffset);
+  ctx.save();
+  ctx.translate(foot.x,foot.y);
+  ctx.rotate(Math.atan2(ahead.y-foot.y,ahead.x-foot.x));
+  shadow(.065,0,.89,.15,.74);
+  ctx.restore();
+  const gold = ctx.createRadialGradient(x-.43,y-.58,.02,x-.12,y-.19,1.39);
+  ["#FFFEDD","#FFE669","#FFBC19","#E18303","#9F3900","#FFE455"].forEach((color,i)=>
+    gold.addColorStop([0,.18,.46,.67,.845,1][i],color));
+  disk(x,y,radius,gold,0);
+  ctx.save();
+  ctx.clip();
+  ctx.beginPath();
+  ctx.arc(x,y,radius-.091,.28,1.57);
+  ctx.strokeStyle="#FFE983B3";
+  ctx.lineWidth=.058;
+  ctx.stroke();
+  // Project only the front half of a tilted great circle. Its occlusion and
+  // distance travelled make rotation legible even when the lens follows the ball.
+  const spin = -(contact-1.26)*norm/rollingRadius;
+  const u = local(centerX+.66*cos(spin),centerY+.66*sin(spin),Math.sqrt(1-.66**2)).sub(c);
+  const v = local(centerX-sin(spin),centerY+cos(spin),0).sub(c);
+  const phase = Math.atan2(u.z,-v.z);
+  const seam = Array.from({length:65},(_,i)=>{
+    const a = phase+PI*i/64;
+    return c.clone().addScaledVector(u,radius*cos(a)).addScaledVector(v,radius*sin(a));
+  });
+  stroke(seam,"#FFE757A1",.066);
+  stroke(seam,"#883603",.039);
+  ctx.restore();
+  ctx.beginPath();
+  ctx.arc(x,y,radius,0,TAU);
+  ctx.strokeStyle=ink;
+  ctx.lineWidth=.098;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(x,y,.88,3.7,4.36);
+  ctx.strokeStyle="#FFFFE9";
+  ctx.lineWidth=.115;
+  ctx.stroke();
+  disk(x-.09,y-.87,.064,"#FFFFEE",0);
+  return c;
+}
+
+function machine(st,t) {
+  const p=st.isPortrait, w=st.W, h=st.H;
+  const drop = hits.reduce((sum,hit) => {
+    const dt = Math.max(0,t-hit);
+    return sum + .043*sin(21*dt)*Math.exp(-7*dt);
+  },0);
+  const lift = smootherstep(17.57,18.6,t);
+  const settle = Math.max(0,t-18.6);
+  beam.rotation.z = .068 + drop - .302*lift + .031*sin(12*settle)*Math.exp(-4*settle);
+  bearing.updateMatrixWorld(true);
+  const sphere = t < 12 ? null : rollingContact(t);
+  ctx.save();
+  if (t<12) {
+    // Follow the stack up to the last impact, then ease toward the track.
+    const pan = smootherstep(8.4,11.65,t);
+    const lead = smootherstep(10.66,12.1,t);
+    lens(-.52+.38*pan,.42-.195*pan+.075*lead,seat+.54*lead,2.82+.39*pan);
+    ctx.translate(w*(p ? .415:.68),h*(p ? .619:.5));
+    const zoom = (p?155:138)*(1+.043*pan-.1*lead+drop*.52);
+    ctx.scale(zoom,zoom);
+  } else if (t<15.5) {
+    const pan = smootherstep(12,15.74,t);
+    // Track the rolling contact, leaving lead room in front of the sphere.
+    const track = new THREE.Vector3(sphere.centerX,sphere.centerY,0).applyMatrix4(beam.matrixWorld);
+    lens((p ? .25:.52)*(1-pan)+.02,.3-.14*pan,track.x,track.y);
+    ctx.translate(w*(p ? .414+.136*pan : .542+.136*pan),h*(p ? .544+.06*pan : .537+.075*pan));
+    const zoom = (p?282:213)*(1+.18*pan);
+    ctx.scale(zoom,zoom);
+  } else {
+    const pan = smootherstep(15.35,20.45,t);
+    const recoil = Math.max(0,t-17.9);
+    const bump = .016*sin(21*recoil)*Math.exp(-6*recoil);
+    lens(p ? 1.043-.19*pan : .37-.54*pan,p ? .57-.05*pan : .265-.13*pan,2.84,3.06);
+    ctx.translate(w*.5,h*(p ? .601:.61));
+    const zoom = (p ? 108-10*pan : 119-4*pan)*(1+bump);
+    ctx.scale(zoom,zoom);
+    const ground = project(2.84,0,0);
+    shadow(ground.x,ground.y+.12,6.3,.48,.17);
+    const tip = new THREE.Vector3(end,0,0).applyMatrix4(beam.matrixWorld);
+    const spot = project(tip.x-.4,0,0);
+    shadow(spot.x,spot.y,1.9,.29,.38*lift);
+  }
+  support();
+  rail(sphere);
+  axle();
+  weights(t);
+  if (sphere) {
+    const nearStop = local(end,.26,0).z < local(0,.26,0).z;
+    if (!nearStop) endStop(false);
+    const c = ball(sphere);
+    if (nearStop) endStop(true);
+    const angle = p ? -1.06 : -.7;
+    accent(c.x+1.35*cos(angle),c.y+1.35*sin(angle),angle,.49,t-17.9);
+  }
+  ctx.restore();
+}
+
+// Draw from tail to tip. The nib follows the tangent, including on the last frame.
+function arrow(x,y,x1,y1,bow,pen,age) {
+  if (age<=0) return;
+  const dx=x1-x, dy=y1-y, size=Math.hypot(dx,dy);
+  ctx.save();
+  ctx.translate(x,y);
+  ctx.rotate(Math.atan2(dy,dx));
+  const k = smootherstep(0,.39,age);
+  const tail = Array.from({length:41},(_,i)=>{
+    const u=i/40*k;
+    return { x:u*size, y:-4*bow*u*(1-u) };
+  });
+  stroke(tail,ink,pen);
+  const head = Math.min(size*.32,pen*6)*smootherstep(.26,.44,age);
+  if (head>0) {
+    ctx.translate(tail[40].x,tail[40].y);
+    ctx.rotate(Math.atan2(4*bow*(2*k-1),size));
+    stroke([{x:-head,y:.57*head},{x:0,y:0},{x:-.94*head,y:-.55*head}],ink,pen*1.08);
+  }
+  ctx.restore();
+}
+
+// Three short marker strokes for the instant a part moves or lands.
+function accent(x,y,angle,length,age) {
+  if (age<=0 || age>=.38) return;
+  const start = length*(.2+1.3*smootherstep(.08,.38,age));
+  const stop = length*1.5*smootherstep(-.04,.16,age);
+  if (stop<=start) return;
+  for (let i=-1;i<=1;i++) {
+    const a=angle+i*.68;
+    const ray=d=>({x:x+d*cos(a),y:y+d*sin(a)});
+    const reach = lerp(start,stop,1-.19*Math.abs(i));
+    stroke([ray(start),ray(reach)],ink,Math.min(length*.155,reach-start));
+  }
+}
+
+function opening(st,t) {
+  const {W:w,H:h,safe:s,isPortrait:p}=st;
+  const k = .1+.9*spring(t-.42,{stiffness:140,damping:13});
+  const settle = smootherstep(0,1.52,t);
+  const drift = smootherstep(1.1,4.35,t);
+  const turn = .32-.207*settle-.078*drift;
+  const tilt = .98-.218*settle+.045*drift;
+  const r = (p?368:343)*(.865+.12*settle+.038*drift);
+  if (p) {
+    label("DO MORE",blue,w/2,s.top+107,s.w-22,209,t+.24);
+    label("BY",blue,207,521,235,195,t+.16);
+    label("DOING",red,684,521,610,195,t+.12);
+    label("LESS",red,w/2,795,692,260,t);
+  } else {
+    label("DO MORE BY",blue,w*.496,s.top+130,s.w-14,258,t+.34);
+    label("DOING",red,w*.272,532,810,260,t+.15);
+    label("LESS",red,w*.272,853,707,263,t+.04);
+  }
+  pie(w*(p?.46:.714),h*(p?.685:.655),r,k,"both",tilt,turn);
+}
+function rule(st,t) {
+  const {isPortrait:p}=st;
+  const age=t-4, result=t-5.88;
+  // Fill the 288° face from the arrow's arrival up to the spoken result.
+  const draw = t-5.04;
+  const reveal = smootherstep(.39,.84,draw);
+  const shift = smootherstep(1.2,2.58,age);
+  const select = spring(age,{stiffness:112,damping:13});
+  const spread = .22+.77*spring(result+.115,{stiffness:124,damping:15});
+  const turn = .22-.155*smootherstep(0,4.8,age);
+  const first = (p?248:280)*(1+.05*select-.085*shift);
+  const second = (p?263:280)*(.89+.13*shift+.028*smootherstep(2.35,4.7,age));
+  if (p) {
+    pie(509,422,first,select,"tasks",.78,turn);
+    label("20%",red,252,750,351,162,age);
+    label("OF TASKS",red,737,750,540,117,age+.02);
+    arrow(515,858,429,1019,32,12,draw);
+    pie(506,1260,second,spread,"results",.78,.26-turn,reveal);
+    if (result>=0) {
+      label("80%",blue,240,1600,335,162,result);
+      label("OF RESULTS",blue,728,1600,558,113,result);
+    }
+  } else {
+    pie(486,423,first,select,"tasks",.84,turn);
+    pie(1399,423,second,spread,"results",.84,.26-turn,reveal);
+    arrow(875,446,1057,429,39,10,draw);
+    for (const [x,n,subtitle,color,dt] of [[495,"20%","OF TASKS",red,age],[1415,"80%","OF RESULTS",blue,result]]) {
+      if (dt<0) continue;
+      label(n,color,x,791,487,178,dt);
+      label(subtitle,color,x,934,677,98,dt);
+    }
+  }
+}
+function leverShot(st,t) {
+  const {W:w,safe:s,isPortrait:p}=st;
+  machine(st,t);
+  if (t<12) {
+    label("FOUR",blue,p?w/2:454,p?281:397,p?713:683,213,t-8.5);
+    label("WEIGHTS",red,p?w/2:454,p?507:619,p?s.w-52:675,166,t-8.67);
+  } else if (t<15.5) {
+    label("ONE",red,p?w/2:706,p?267:196,p?608:412,p?220:169,t-12);
+    label("BALL",blue,p?w/2:1185,p?506:196,p?639:480,p?205:169,t-12.13);
+  } else {
+    if (p) {
+      label("MORE",blue,w/2,s.top+117,725,212,t-15.5);
+      label("LEVERAGE",red,w/2,504,s.w-34,186,t-15.6);
+    } else {
+      label("MORE",blue,517,179,563,186,t-15.5);
+      label("LEVERAGE",red,1252,179,811,186,t-15.61);
+    }
+  }
+}
+function closing(st,t) {
+  const {W:w,safe:s,isPortrait:p}=st, age=t-20;
+  const focus = spring(age-.36,{stiffness:117,damping:13});
+  const turn = .275-.187*smootherstep(.2,4.35,age);
+  const push = smootherstep(1.2,4.22,age);
+  label("FIND YOUR",blue,p?w/2:603,p?297:315,p?s.w-26:931,217,age);
+  const width = (p?819:891)*(.91+.07*focus+.02*push);
+  label("20%",red,p?w/2:s.left+492,p?622:661,width,396,age-.16);
+  const r = (p?344:296)*(.91+.066*focus+.034*push);
+  const tip = pie(p?490:1410,p?1363:644,r,1.2*focus,"both",.856-.068*push,turn);
+  if (p) arrow(420,851,tip.x-22,tip.y-44,60,14,age-.14);
+  else arrow(1121,247,tip.x-36,tip.y-42,98,16,age-.14);
+}
+
+stage.start((t,st) => {
+  ctx.save();
+  ctx.lineJoin="round";
+  ctx.lineCap="round";
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0,0,st.W,st.H);
+  if (t<4) opening(st,t);
+  else if (t<8.5) rule(st,t);
+  else if (t<20) leverShot(st,t);
+  else closing(st,t);
+  vignette(st.W,st.H);
+  ctx.fillStyle=paper;
+  ctx.fillRect(0,0,st.W,st.H);
+  ctx.restore();
+});
+</script>
+</body>
+</html>
