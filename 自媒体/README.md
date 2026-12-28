@@ -7,6 +7,7 @@
 | 目录 | 用途 | 来源 |
 | --- | --- | --- |
 | `Easel/` | OpenClaw 自媒体 skill 包（优先 `skills/openclaw`） | [ZJU-REAL/Easel](https://github.com/ZJU-REAL/Easel) |
+| `wedding-video-guided-wizard/` | 14 步婚礼真实故事视频引导式 Skill | [aaronyi97/wedding-video-guided-wizard](https://github.com/aaronyi97/wedding-video-guided-wizard) |
 | `summer-swimsuit-candid-pov/` | 成年人物夏季泳装、男友/朋友 POV 自然抓拍提示词（只交提示词） | [huangguoyang/summer-swimsuit-candid-pov](https://github.com/huangguoyang/summer-swimsuit-candid-pov) |
 | `native-subtitle-quote-image/` | 真实视频帧做成 3:4 社交字幕长图；原生不重绘、脚本不冒充 | [chengyi-ai/native-subtitle-quote-image](https://github.com/chengyi-ai/native-subtitle-quote-image) |
 | `yichen-jianying-edit/` | 匹配版剪映上无界面生成/修改原生草稿，或按明确要求导出原生 MP4 | [mcncarl/yichen-skills](https://github.com/mcncarl/yichen-skills/tree/main/yichen-jianying-edit) |
