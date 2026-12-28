@@ -1,0 +1,55 @@
+{
+  "id": "polymatter-vector-econ",
+  "station": "05-finance-maps",
+  "stationTitleEn": "Business, Money & Global Maps",
+  "stationTitleZh": "商业拆解、财富逻辑与全球地图",
+  "order": 79,
+  "titleEn": "Pastel Vector Economics",
+  "titleZh": "低饱和矢量经济图解",
+  "taglineEn": "Follow one bag of tortilla chips from a store roof to a doorstep and isolate the online markup.",
+  "taglineZh": "从超市屋顶追到收货门口，拆解一袋玉米片的线上差价。",
+  "palette": [
+    "#191F18",
+    "#F0F7EF",
+    "#13359D",
+    "#F9F4E8",
+    "#D56242",
+    "#64AEA5",
+    "#192D49",
+    "#64C66A"
+  ],
+  "bgm": "editorial_pulse",
+  "bestForEn": [
+    "Retail pricing",
+    "Last-mile logistics",
+    "Geographic comparisons"
+  ],
+  "bestForZh": [
+    "零售定价",
+    "末端配送",
+    "地理对照"
+  ],
+  "demoTitleEn": "One bag, two prices",
+  "demoTitleZh": "同一袋玉米片，两种价格",
+  "duration": 24,
+  "fps": 30,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Seeded aerial cartography",
+    "Foil product cutouts",
+    "Tracked route",
+    "Wheel-to-coin match cut"
+  ],
+  "benchmarkChannel": {
+    "name": "PolyMatter",
+    "handle": "@PolyMatter",
+    "url": "https://www.youtube.com/@PolyMatter",
+    "subscribers": 1900000,
+    "subscribersDisplay": "1.9M",
+    "referenceVideo": "https://www.youtube.com/watch?v=uQTosk4xLT8",
+    "referenceTitle": "China is Not a Socialist Utopia."
+  }
+}

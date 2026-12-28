@@ -1,0 +1,67 @@
+{
+  "id": "system-arch-iso",
+  "station": "03-ai-tech",
+  "stationTitleEn": "AI Workflows & Tech Reviews",
+  "stationTitleZh": "AI 工作流与科技横评",
+  "order": 26,
+  "titleEn": "Isometric Cloud Diagram",
+  "titleZh": "等距云原生架构图解",
+  "taglineEn": "Follow a profile request through an isometric server pool, Redis and PostgreSQL on a white diagram board.",
+  "taglineZh": "在白底等距架构图上，跟随一次用户资料请求穿过服务器池、Redis 和 PostgreSQL。",
+  "palette": [
+    "#FFFFFF",
+    "#050505",
+    "#71E1BE",
+    "#80CBFF",
+    "#EED48B",
+    "#DC362E"
+  ],
+  "bgm": "editorial_pulse",
+  "bestForEn": [
+    "System design & ByteByteGo-style explainers",
+    "Cloud infrastructure & SRE postmortems",
+    "Enterprise SaaS scalability & SLA decks"
+  ],
+  "bestForZh": [
+    "高并发系统设计与架构师科普视频",
+    "云原生基础设施与 SRE 稳定性复盘",
+    "企业级 SaaS 高可用与 SLA 技术宣讲"
+  ],
+  "demoTitleEn": "System Design Interview - How a Cache Speeds Up Reads",
+  "demoTitleZh": "系统设计面试：缓存如何加快用户资料读取",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js orthographic projection",
+    "Canvas vector shading",
+    "Arc-length request paths",
+    "Cache-aside animation"
+  ],
+  "fps": 30,
+  "benchmarkChannel": {
+    "name": "ByteByteGo",
+    "handle": "@ByteByteGo",
+    "url": "https://www.youtube.com/@ByteByteGo",
+    "subscribers": 1440000,
+    "subscribersDisplay": "1.44M",
+    "referenceVideo": "https://www.youtube.com/watch?v=i7twT3x5yv8",
+    "referenceTitle": "System Design Interview: A Step-By-Step Guide"
+  },
+  "darkHorses": [
+    {
+      "name": "Explains 101",
+      "handle": "@Explains101",
+      "subscribers": 354000,
+      "subscriber_source": "yt-dlp channel/videos or ytsearch metadata",
+      "recent_hit_title": "Is the AI Boom Just Another Bubble?",
+      "recent_hit_url": "https://www.youtube.com/watch?v=Y1lfJCKdLQA",
+      "views": 68049,
+      "why_code_can_replicate": "Faceless animated business/tech explainers with diagram boards; iso prisms and flow edges map cleanly to Canvas/WebGL",
+      "faceless": true,
+      "checked_at": "2026-12-12T15:20:00+08:00"
+    }
+  ]
+}

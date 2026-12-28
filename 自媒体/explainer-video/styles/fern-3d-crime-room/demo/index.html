@@ -1,0 +1,1204 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Seven Seconds in Room B (Director's Cut)</title>
+  <script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from "three";
+import { ExplainerStage } from "/core/runtime/stage.js";
+import { clamp, createRng, lerp, smoothstep as ease, smootherstep, TAU } from "/core/runtime/motion.js";
+import { createPhysicalWorld, PhysicalMaterials } from "/core/runtime/physical-world.js";
+
+// Model units are metres. The clock rolls through 02:18:00 on the first stride.
+const START = 10.5, CROSS = 14, STOP = 17.5;
+const X0 = -4.35, X1 = 2.25, Z = 0.38, BEAM = (X0 + X1) / 2 + 0.30;
+const WALL = BEAM - 0.52, PIVOT = Z - 1.12;
+const stage = new ExplainerStage({
+  id: "fern-3d-crime-room",
+  title: "Seven Seconds in Room B (Director's Cut)",
+  duration: 24, fps: 30, bg: "#070E16",
+  chapters: [
+    { title: "The vault", start: 0, end: 6 },
+    { title: "The threshold", start: 6, end: 11.5 },
+    { title: "The crossing", start: 11.5, end: STOP },
+    { title: "The reconstruction", start: STOP, end: 24 },
+  ],
+  events: [
+    { t: 0.15, sfx: "shutter", gain: 0.42 },
+    { t: 6.23, sfx: "click", gain: 0.55 },
+    { t: 7.7, sfx: "stamp", gain: 0.5 },
+    { t: 8.1, sfx: "sub_drop", gain: 0.44 },
+    { t: CROSS, sfx: "radar_ping", gain: 0.72 },
+    { t: STOP, sfx: "shutter", gain: 0.55 },
+    { t: 20.7, sfx: "data_tick", gain: 0.35 },
+  ],
+});
+stage.meta.bgm = "docu_drone";
+const cues = [
+  [0, 6, "One camera watched Room B."],
+  [6, 11.5, "The wheel turned. The door swung open."],
+  [11.5, CROSS, "A figure crossed the corridor."],
+  [CROSS, STOP, "The beam broke halfway through the walk."],
+  [STOP, 24, "From the first step to the last, exactly 210 frames."],
+];
+stage.meta.captions = cues.map(([start, end, text]) => ({ start, end, text }));
+stage.meta.narration = cues.map(c => c[2]).join(" ");
+const noCaptions = new URLSearchParams(location.search).get("nocap") === "1";
+const world = createPhysicalWorld("noir-maquette", {
+  floor: false, fov: 29, shadowSpan: 7.2, fogDensity: 0.008, exposure: 1.09,
+});
+const { scene, camera, renderer, sun, hemi, rim } = world;
+scene.environmentIntensity = 0.40;
+scene.fog.color.set("#122432");
+sun.position.set(5, 9, 3.8);
+sun.color.set("#D1E5F3");
+sun.intensity = 2.05;
+sun.shadow.normalBias = 0.007;
+sun.shadow.bias = -0.00017;
+hemi.intensity = 0.57;
+rim.position.set(-5, 2.7, -7);
+rim.color.set("#88DCFF");
+rim.intensity = 3.35;
+
+const PI = Math.PI, V = (x, y, z) => new THREE.Vector3(x, y, z);
+const rng = createRng("Room B / props");
+const { stone, brushedMetal, paper } = PhysicalMaterials;
+const matte = (color, roughness = 0.7, metalness = 0.06) =>
+  new THREE.MeshStandardMaterial({ color, roughness, metalness });
+const luminous = color => new THREE.MeshBasicMaterial({ color, toneMapped: false });
+const concrete = stone("#9AA6A7"), chalk = stone("#CDD2C9");
+const coal = matte("#101921"), rubber = matte("#0A1118"), ink = matte("#24323D");
+const blueSteel = brushedMetal("#485E6C", 0.53, 0.4);
+const steel = brushedMetal("#90A4AF", 0.62, 0.33);
+const nickel = brushedMetal("#D2DBDC", 0.75, 0.26);
+const brass = brushedMetal("#D4A15A", 0.58, 0.36);
+const ochre = matte("#FFB328"), bone = paper("#E8E2CD");
+const ice = luminous("#CAF7FF"), filament = luminous("#FFE1A1");
+const crimson = luminous("#FF2142"), scarlet = "#FF3752", cyan = "#72E6FF";
+const sides = [-1, 1];
+function group(parent, x = 0, y = 0, z = 0) {
+  const obj = new THREE.Group();
+  obj.position.set(x, y, z);
+  parent.add(obj);
+  return obj;
+}
+function mesh(parent, geo, mat, x, y, z, shadow = true) {
+  const o = new THREE.Mesh(geo, mat);
+  o.position.set(x, y, z);
+  o.castShadow = o.receiveShadow = shadow;
+  parent.add(o);
+  return o;
+}
+
+// Rounded unit stock with flat faces and narrow, smooth bevels to catch the key.
+function stock() {
+  const geo = new THREE.BoxGeometry(1, 1, 1, 3, 3, 3);
+  const { position: p, normal: n } = geo.attributes;
+  for (let i = 0; i < p.count; i++) {
+    const v = V().fromBufferAttribute(p, i);
+    const core = V(Math.sign(v.x), Math.sign(v.y), Math.sign(v.z)).multiplyScalar(0.468);
+    const edge = v.sub(core);
+    for (const k of ["x","y","z"]) if (Math.abs(edge[k]) > 0.1) edge[k] = 0;
+    edge.normalize();
+    n.setXYZ(i, edge.x, edge.y, edge.z);
+    core.addScaledVector(edge, 0.032);
+    p.setXYZ(i, core.x, core.y, core.z);
+  }
+  return geo;
+}
+const cube = new THREE.BoxGeometry(), rounded = stock(), barrel = new THREE.CylinderGeometry(1, 1, 1, 24);
+const socket = new THREE.CylinderGeometry(1,1,1,6);
+const sphere = new THREE.SphereGeometry(1, 24, 16), quad = new THREE.PlaneGeometry();
+const batches = new Map(), jig = new THREE.Object3D();
+function part(parent, geo, mat, x, y, z, w, h, d, rx = 0, ry = 0, rz = 0) {
+  const key = [parent.id, geo.id, mat.id].join("/");
+  if (!batches.has(key)) batches.set(key, { parent, geo, mat, matrices: [] });
+  jig.position.set(x, y, z);
+  jig.rotation.set(rx, ry, rz);
+  jig.scale.set(w, h, d);
+  jig.updateMatrix();
+  batches.get(key).matrices.push(jig.matrix.clone());
+}
+function box(p, m, x, y, z, w, h, d, yaw = 0) {
+  part(p, cube, m, x, y, z, w, h, d, 0, yaw);
+}
+function bevel(p, m, x, y, z, w, h, d, yaw = 0) {
+  part(p, rounded, m, x, y, z, w, h, d, 0, yaw);
+}
+function cyl(p, m, x, y, z, r, length, axis = "y") {
+  part(p, barrel, m, x, y, z, r, length, r, axis === "z" ? PI/2 : 0, 0, axis === "x" ? PI/2 : 0);
+}
+function ball(p, m, x, y, z, w, h, d) {
+  part(p, sphere, m, x, y, z, w, h, d);
+}
+function conduit(parent,mat,r,points) {
+  const arc = new THREE.CatmullRomCurve3(points.map(q=>V(...q)));
+  return mesh(parent,new THREE.TubeGeometry(arc,32,r,8,false),mat,0,0,0);
+}
+function assemble() {
+  for (const { parent, geo, mat, matrices } of batches.values()) {
+    const batch = new THREE.InstancedMesh(geo, mat, matrices.length);
+    matrices.forEach((matrix, i) => batch.setMatrixAt(i, matrix));
+    batch.castShadow = batch.receiveShadow = !mat.isMeshBasicMaterial;
+    parent.add(batch);
+  }
+  batches.clear();
+}
+
+function texture(w, h, paint) {
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  paint(c.getContext("2d"), w, h);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  return tex;
+}
+function decal(p, mat, x, y, z, w, h, flat = false) {
+  const o = mesh(p, quad, mat, x, y, z, false);
+  o.scale.set(w, h, 1);
+  if (flat) o.rotation.x = -PI/2;
+  return o;
+}
+function stencil(str, color, w = 512) {
+  const map = texture(w, 256, (g, width) => {
+    g.fillStyle = color;
+    g.textAlign = "center";
+    g.font = "bold 236px Arial, sans-serif";
+    g.fillText(str, width/2, 212, width - 10);
+  });
+  return new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, toneMapped: false });
+}
+const falloff = texture(256, 256, g => {
+  const grad = g.createRadialGradient(128, 128, 0, 128, 128, 128);
+  [1, 0.76, 0.38, 0.13, 0.035, 0].forEach((a, i) => grad.addColorStop(i/5, 'rgba(255,255,255,' + a + ')'));
+  g.fillStyle = grad;
+  g.fillRect(0, 0, 256, 256);
+});
+function pool(p, x, y, z, w, d, color = "#02070B", opacity = 0.9, add = false) {
+  return decal(p, new THREE.MeshBasicMaterial({
+    color, map: falloff, transparent: true, depthWrite: false, opacity, toneMapped: false,
+    blending: add ? THREE.AdditiveBlending : THREE.NormalBlending,
+  }), x, y, z, w, d, true);
+}
+function glow(p, x, y, z, diameter, color, opacity) {
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: falloff, color, opacity, transparent: true, depthWrite: false,
+    blending: THREE.AdditiveBlending, toneMapped: false,
+  }));
+  sprite.position.set(x, y, z);
+  sprite.scale.setScalar(diameter);
+  p.add(sprite);
+  return sprite;
+}
+
+// Sectioned foundation, recessed toe, individual honed floor slabs and survey marks.
+const room = group(scene);
+box(room, rubber, 0,-0.49,0, 10.9,0.27,5.42);
+box(room, blueSteel, 0,-0.325,0, 11.44,0.08,5.94);
+box(room, coal, 0,-0.175,0, 11.4,0.23,5.90);
+box(room, steel, 0,-0.098,0, 11.41,0.022,5.91);
+const tile = ["#798A92","#708089","#78878C","#829096"].map(c => stone(c));
+for (let i = 0; i < 16; i++) for (let j = 0; j < 8; j++) {
+  bevel(room, tile[Math.floor(rng()*tile.length)], (i-7.5)*0.7,-0.034,(j-3.5)*0.7, 0.696,0.068,0.696);
+}
+for (const s of sides) {
+  box(room, steel, s*5.64,-0.028,0, 0.08,0.064,5.86);
+  box(room, steel, 0,-0.028,s*2.86, 11.2,0.064,0.12);
+  box(room, coal, 0,0.002,Z+s*0.95, 10.86,0.004,0.035);
+  box(room, chalk, 0,0.003,Z+s*1.01, 10.86,0.004,0.012);
+}
+for (let i = 0; i < 55; i++) {
+  box(room, i%5 ? steel : chalk, -5.4+i*0.2,0.004,2.635, 0.016,0.006,i%5 ? 0.058 : 0.16);
+}
+for (let i = 0; i < 10; i++) {
+  box(room, i%2 ? steel : blueSteel, -5.04+i*1.12,-0.195,2.96, 0.012,0.14,0.024);
+}
+box(room, ink, 0,1.54,-2.75, 11.36,3.08,0.30);
+box(room, nickel, 0,3.085,-2.75, 11.39,0.045,0.31);
+box(room, coal, 0,0.12,-2.5, 11.2,0.24,0.25);
+for (const s of sides) {
+  box(room, concrete, s*5.53,1.51,-1.74, 0.26,3.02,2.02);
+  box(room, concrete, s*5.53,0.26,1.02, 0.26,0.52,3.5);
+  box(room, blueSteel, s*5.53,0.54,1.02, 0.28,0.045,3.5);
+  box(room, nickel, s*5.53,3.05,-1.74, 0.28,0.06,2.04);
+  box(room, steel, s*5.53,1.53,-0.724, 0.28,3.06,0.04);
+  bevel(room,ink,s*5.381,0.102,0,0.052,0.204,5.54);
+  box(room,nickel,s*5.35,0.185,0,0.019,0.023,5.53);
+  for (const z of [-2.36,-1.63,-0.84]) {
+    bevel(room,blueSteel,s*5.38,1.56,z,0.045,2.91,0.064);
+    for (const y of [0.38,2.75]) cyl(room,nickel,s*5.35,y,z,0.021,0.018,"x");
+  }
+}
+// A frosted return catches the light behind the waiting figure in the doorway.
+const returnEnd=1.46, returnMid=(returnEnd-0.71)/2, returnWidth=returnEnd+0.71;
+const frost=matte("#71919D",0.51);
+frost.emissive.set("#2F4E61");
+box(room,ink,-5.53,1.79,returnMid,0.26,2.47,returnWidth);
+bevel(room,frost,-5.391,1.685,returnMid,0.029,2.134,returnWidth-0.16);
+box(room,nickel,-5.53,3.05,returnMid,0.28,0.06,returnWidth);
+box(room,steel,-5.53,1.53,returnEnd,0.28,3.06,0.04);
+for (const s of sides) {
+  const z=returnMid+s*(returnWidth/2-0.068);
+  bevel(room,blueSteel,-5.367,1.71,z,0.073,2.34,0.098);
+  box(room,ice,-5.329,1.71,z,0.01,1.99,0.022);
+}
+for(let i=0;i<4;i++) box(room,blueSteel,-5.381,2.783+0.061*i,returnMid,0.07,0.025,returnWidth-0.17);
+for (let i = 0; i < 4; i++) {
+  const x = -4.92 + i*1.01;
+  box(room, i%2 ? concrete : chalk, x,1.55,-2.53, 0.997,2.94,0.16);
+  for (const side of sides) for (const y of [0.4, 1.55, 2.61]) cyl(room, blueSteel, x+side*0.38,y,-2.44, 0.022,0.014,"z");
+}
+decal(room, stencil("B","#213343",256), -3.88,1.53,-2.438, 1.36,1.66);
+for (const y of [0.22,2.65]) bevel(room,ink,-3.35,y,-2.42,4.05,0.058,0.084);
+for (let i=0;i<3;i++) {
+  const x=-2.37+i*0.129;
+  conduit(room,ink,0.029,[[x,1.73,-2.27],[x,2.08+i*0.13,-2.27],[x+0.09,2.17+i*0.13,-2.27],[-1.46,2.17+i*0.13,-2.27]]);
+  cyl(room,nickel,x,1.842,-2.27,0.042,0.089);
+}
+for (let i = 0; i < 4; i++) {
+  const x = -5.16 + i*0.142;
+  cyl(room, blueSteel, x,1.53,-2.27, 0.046,2.96);
+  for (const y of [0.33,1.88,2.69]) cyl(room, steel, x,y,-2.27, 0.061,0.087);
+}
+for (const y of [2.77,2.88]) cyl(room, blueSteel, -3.37,y,-2.32, 0.037,3.99,"x");
+for (let i = 0; i < 8; i++) box(room, steel, -2.48+i*0.093,1.24,-2.38, 0.048,1.93,0.105);
+bevel(room, ink, -2.17,1.4,-2.255, 0.65,0.77,0.19);
+for (let i = 0; i < 5; i++) box(room, steel, -2.16,1.6-i*0.046,-2.15, 0.39,0.012,0.022);
+box(room, crimson, -2.35,1.2,-2.15, 0.074,0.026,0.012);
+
+// Three banks of lockboxes with reveal gaps, brass keyholes and label holders.
+const patina = ["#677B87","#8596A0","#738691"].map(c => brushedMetal(c,0.48,0.41));
+// One instanced set of stamped number plates. Raised ink catches the grazelight.
+const digitBars = ["abcdef","bc","abged","abgcd","fgbc","afgcd","afgecd","abc","abcdefg","abcdfg"];
+const strokes = [[0,1], [1,0.5], [1,-0.5], [0,-1], [-1,-0.5], [-1,0.5], [0,0]];
+function plate(x,y,z,number) {
+  for (const [i,digit] of [...String(number)].entries()) {
+    for (const letter of digitBars[Number(digit)]) {
+      const [u,v]=strokes[letter.charCodeAt(0)-97];
+      box(room,coal,x+(i-1)*0.021+u*0.006,y+v*0.011,z, u?0.003:0.014,u?0.011:0.003,0.002);
+    }
+  }
+}
+bevel(room,ink,2.16,0.081,-2.32,6.46,0.162,0.48);
+box(room,steel,2.16,0.146,-2.077,6.43,0.017,0.013);
+for (let bay = 0; bay < 3; bay++) {
+  const center = 0.035+bay*2.125;
+  box(room, rubber, center,1.46,-2.42, 2.12,2.65,0.35);
+  for (const s of sides) box(room, steel, center+s*1.043,1.5,-2.18, 0.036,2.70,0.26);
+  for (let col = 0; col < 4; col++) for (let row = 0; row < 7; row++) {
+    const x = center+(col-1.5)*0.505, y = 0.397+row*0.356;
+    const z = -2.17 + (row===3 && col===1 && bay===0 ? 0.15 : 0);
+    bevel(room, patina[Math.floor(rng()*3)], x,y,z, 0.494,0.342,0.226);
+    box(room, ink, x-0.05,y+0.064,z+0.115, 0.174,0.062,0.01);
+    box(room, brass, x-0.05,y+0.064,z+0.124, 0.145,0.036,0.009);
+    plate(x-0.05,y+0.064,z+0.129,101+bay*4+col+(6-row)*12);
+    bevel(room, ink, x-0.05,y-0.06,z+0.116, 0.217,0.073,0.012);
+    for (const s of sides) box(room,steel,x-0.05+s*0.087,y-0.045,z+0.141,0.019,0.038,0.058);
+    bevel(room, nickel, x-0.05,y-0.044,z+0.174, 0.21,0.032,0.024);
+    cyl(room, ink, x+0.164,y,z+0.12, 0.054,0.017,"z");
+    cyl(room, brass, x+0.164,y,z+0.13, 0.042,0.04,"z");
+    box(room, rubber, x+0.164,y,z+0.152, 0.009,0.042,0.006);
+  }
+}
+box(room, blueSteel, 2.16,2.90,-2.32, 6.54,0.21,0.6);
+box(room, nickel, 2.16,3.024,-2.32, 6.54,0.04,0.6);
+for (const x of [-3.68, 0.03, 2.16, 4.31]) {
+  box(room, coal, x,2.85,-2.016, 1.68,0.14,0.24);
+  bevel(room, ice, x,2.79,-1.938, 1.49,0.045,0.129);
+  bevel(room, steel, x,2.921,-2.017,1.75,0.027,0.266);
+  for (const end of sides) box(room,blueSteel,x+end*0.775,2.802,-1.925,0.052,0.11,0.132);
+  glow(room, x,2.736,-1.89, 1.98, cyan,0.24).scale.y = 0.49;
+  pool(room, x,0.009,-2.02,3.75,1.75);
+}
+
+// The near jamb and header are sectioned as the camera comes around the door.
+const header = group(room);
+const jamb = Z+1.12;
+box(room, concrete, WALL,1.54,(-2.65+PIVOT)/2, 0.38,3.08,2.65+PIVOT);
+box(room, blueSteel, WALL,3.1,(-2.65+PIVOT)/2, 0.405,0.043,2.65+PIVOT);
+box(room, ink, WALL,1.435,PIVOT-0.083, 0.5,2.87,0.19);
+box(room, steel, WALL,1.37,PIVOT-0.023, 0.54,2.74,0.067);
+box(header, concrete, WALL,0.34,jamb+0.3, 0.39,0.68,0.6);
+bevel(room,ink,WALL,0.042,jamb+0.3,0.443,0.084,0.59);
+box(header, blueSteel, WALL,0.35,jamb+0.06, 0.5,0.7,0.15);
+box(header, concrete, WALL,1.69,jamb+0.3, 0.39,2.02,0.6);
+box(header, blueSteel, WALL,1.7,jamb+0.06, 0.5,2,0.15);
+box(header, concrete, WALL,2.88,Z+0.30, 0.39,0.4,2.84);
+box(header, steel, WALL,3.1,Z+0.30, 0.405,0.043,2.84);
+box(header, ink, WALL,2.67,Z, 0.50,0.115,2.25);
+box(header, ice, WALL+0.25,2.75,Z, 0.025,0.045,1.36);
+// Recessed steel reveals run down both cut edges.
+for (const s of sides) {
+  const z=s<0 ? PIVOT-0.27 : jamb+0.26;
+  const parent=s<0?room:header;
+  for (const [y,h] of [[0.34,0.68],[1.675,1.99]]) {
+    bevel(parent,blueSteel,WALL+0.201,y,z,0.034,h,0.158);
+    box(parent,steel,WALL+0.224,y,z-0.043*s,0.014,h,0.022);
+    for (const k of [-1,0,1]) cyl(parent,nickel,WALL+0.225,y+k*h*0.37,z+0.021*s,0.018,0.018,"x");
+  }
+  bevel(parent,ink,WALL,0.075,z,0.46,0.15,0.36);
+  bevel(header,blueSteel,WALL+s*0.2,2.948,Z+0.3,0.034,0.055,2.81);
+}
+box(room, steel, WALL,0.012,Z, 0.49,0.024,2.25);
+for (let i = -3; i <= 3; i++) box(room, coal, WALL+i*0.057,0.026,Z, 0.016,0.004,2.22);
+for (const z of [PIVOT-0.25, jamb+0.2]) pool(room, WALL,0.008,z,1.9,1.35);
+
+const door = group(room, WALL,0,PIVOT);
+const lock = group(door, 0,1.36,1.11);
+const bolts = group(door);
+// Turn the large circular parts at close-up resolution, including their edge radii.
+const turned = new THREE.LatheGeometry([
+  [0,-0.5],[0.988,-0.5],[1,-0.19],[1,0.12],[0.997,0.34],[0.99,0.5],[0,0.5],
+].map(q=>new THREE.Vector2(...q)),128);
+for (let i=0;i<turned.attributes.position.count;i++) {
+  const {position,uv}=turned.attributes;
+  uv.setXY(i,0.5+position.getX(i)/2,0.5+position.getZ(i)/2);
+}
+const rimGeo = new THREE.TorusGeometry(0.425,0.039,16,112);
+const grip = new THREE.TorusGeometry(0.425,0.012,10,112);
+const trim = new THREE.TorusGeometry(1,0.009,8,128);
+const burnished = brushedMetal("#B5C4C8",0.66,0.39);
+const dial = texture(1024,1024,g=>{
+  // Directional lathe marks with very low contrast in the brushed face.
+  const noise=createRng(808);
+  g.translate(512,512);
+  g.fillStyle="#94A5AE"; g.fillRect(-512,-512,1024,1024);
+  for(let i=1;i<512;i++) {
+    g.strokeStyle=noise()<0.5?"#15243022":"#F1FAFF26";
+    g.beginPath(); g.arc(0,0,i,0,TAU); g.stroke();
+  }
+});
+const machined = matte("#F5FBFF",0.42,0.56);
+machined.map=dial;
+bevel(door, coal, 0,1.32,1.10, 0.276,2.54,2.175);
+bevel(door, steel, 0,1.32,1.095, 0.303,2.47,2.13);
+for (const side of sides) {
+  const face = group(door, 0,1.36,1.11);
+  face.rotation.y = side*PI/2;
+  bevel(face, blueSteel, 0,-0.04,0.155, 1.91,2.29,0.068);
+  bevel(face, steel, 0,-0.04,0.195, 1.78,2.15,0.022);
+  for (const x of [-0.915,0.915]) for (let i = -3; i <= 3; i++) {
+    cyl(face, nickel, x,i*0.32,0.204, 0.029,0.043,"z");
+  }
+  for (const [r,depth,finish] of [[0.777,0.216,ink],[0.75,0.232,burnished],[0.707,0.249,blueSteel],[0.55,0.264,coal],[0.488,0.28,machined]]) {
+    part(face,turned,finish,0,0,depth,r,0.024,r,PI/2);
+  }
+  for (const r of [0.757,0.694,0.558,0.355,0.344]) part(face,trim,r>0.5?nickel:blueSteel,
+    0,0,r>0.75?0.227:r>0.5?0.261:0.292, r,r,r);
+  for (let i=0;i<120;i++) {
+    const a=TAU*i/120, major=i%5===0;
+    part(face,cube,major?brass:steel,0.518*Math.cos(a),0.518*Math.sin(a),0.278,
+      major?0.046:0.023,major?0.009:0.004,0.005,0,0,a);
+  }
+  for (let i = 0; i < 24; i++) {
+    const a = TAU*i/24, x = 0.626*Math.cos(a), y = 0.626*Math.sin(a);
+    cyl(face, coal, x,y,0.269, 0.04,0.018,"z");
+    cyl(face, steel, x,y,0.28, 0.034,0.009,"z");
+    part(face,socket,i%6?nickel:brass,x,y,0.292,0.03,0.022,0.03,PI/2,a);
+    part(face,socket,ink,x,y,0.304,0.013,0.004,0.013,PI/2,a);
+  }
+  const rotor = group(lock);
+  rotor.rotation.y = side*PI/2;
+  mesh(rotor, rimGeo, ink, 0,0,0.411);
+  mesh(rotor, grip, nickel, 0,0,0.445);
+  for (let i = 0; i < 6; i++) {
+    const a = TAU*i/6;
+    const spoke=(m,r,z,w,h,d)=>part(rotor,rounded,m,r*Math.cos(a),r*Math.sin(a),z,w,h,d,0,0,a);
+    spoke(blueSteel,0.232,0.405,0.39,0.071,0.057);
+    spoke(nickel,0.232,0.43,0.39,0.043,0.018);
+    spoke(brass,0.387,0.41,0.032,0.08,0.069);
+  }
+  cyl(rotor, brass, 0,0,0.376, 0.123,0.191,"z");
+  part(rotor,turned,brass,0,0,0.459,0.131,0.04,0.131,PI/2);
+  part(rotor,turned,coal,0,0,0.477,0.102,0.025,0.102,PI/2);
+  part(rotor,turned,burnished,0,0,0.487,0.073,0.027,0.073,PI/2);
+  part(rotor,socket,ink,0,0,0.502,0.036,0.01,0.036,PI/2);
+  bevel(rotor,brass,0,0.058,0.502,0.009,0.025,0.008);
+  cyl(rotor, brass, 0.425,0,0.453, 0.047,0.095,"z");
+  cyl(rotor, ink,0.425,0,0.502,0.032,0.008,"z");
+  for (const y of [0.36,0.86,1.8,2.3]) {
+    bevel(door, ink, side*0.19,y,2.026, 0.115,0.19,0.24);
+    cyl(bolts, nickel, side*0.194,y,2.12, 0.062,0.32,"z");
+  }
+  bevel(face, ink, 0,0.92,0.227, 0.70,0.186,0.046);
+  bevel(face, brass,0,0.92,0.249,0.654,0.153,0.009);
+  bevel(face, coal,0,0.92,0.256,0.644,0.144,0.009);
+  for (const q of sides) cyl(face,nickel,q*0.282,0.92,0.264,0.011,0.009,"z");
+  decal(face, stencil("B - 07","#F2E4BD",768), 0,0.923,0.264, 0.35,0.124);
+}
+for (const y of [0.33,1.31,2.32]) {
+  bevel(door, blueSteel, 0.193,y,0.094, 0.12,0.184,0.526);
+  cyl(room, nickel, WALL+0.21,y,PIVOT, 0.092,0.35);
+  cyl(room, brass, WALL+0.21,y,PIVOT, 0.098,0.06);
+  for (const d of sides) cyl(room,ink,WALL+0.21,y+0.156*d,PIVOT,0.099,0.024);
+}
+
+// Security station. A swivelling chair, live CRT, keyboard, case ledger and task light.
+const desk = group(room,3.76,0,-1.13);
+pool(desk, 0,0.011,0,4.5,2.42);
+bevel(desk, ink, 0,0.885,0, 2.82,0.133,1.19);
+box(desk, brass, 0,0.89,0.598, 2.74,0.02,0.009);
+for (const s of sides) {
+  bevel(desk, blueSteel, s*1.05,0.42,0, 0.545,0.84,1.01);
+  for (let i = 0; i < 3; i++) {
+    bevel(desk, ink, s*1.05,0.211+i*0.238,0.508, 0.497,0.22,0.035);
+    box(desk, steel, s*1.05,0.25+i*0.238,0.546, 0.172,0.023,0.053);
+  }
+}
+const chair = group(desk, 0.18,0,1.15);
+chair.rotation.y = -0.42;
+cyl(chair, steel, 0,0.28,0, 0.045,0.43);
+for (let i = 0; i < 5; i++) {
+  const a = i*TAU/5;
+  box(chair, ink, 0.155*Math.sin(a),0.111,0.155*Math.cos(a), 0.044,0.048,0.335,a);
+  ball(chair, rubber, 0.305*Math.sin(a),0.062,0.305*Math.cos(a),0.059,0.059,0.059);
+}
+bevel(chair, coal, 0,0.526,0, 0.638,0.133,0.61);
+part(chair, rounded, ink, 0,0.889,0.313, 0.632,0.585,0.12,0.14);
+part(chair,rounded,blueSteel,0,0.87,0.377,0.534,0.398,0.04,0.14);
+for (const s of sides) {
+  conduit(chair,steel,0.019,[[s*0.282,0.484,0.226],[s*0.337,0.51,0.217],
+    [s*0.338,0.731,0.205],[s*0.338,0.758,0.13],[s*0.338,0.758,-0.144]]);
+  bevel(chair,rubber,s*0.338,0.774,0.041,0.068,0.047,0.364);
+}
+pool(chair, 0,0.009,0,1.75,1.6);
+const crt = group(desk, 0.575,1.35,-0.25);
+crt.rotation.y = -0.24;
+bevel(crt, ink, 0,-0.327,0, 0.596,0.15,0.345);
+bevel(crt, coal, 0,0.02,0, 0.795,0.553,0.426);
+bevel(crt, steel, 0,0.025,0.212, 0.74,0.502,0.036);
+for (let i=-6;i<=6;i++) box(crt,rubber,i*0.045,0.297,-0.055,0.015,0.009,0.177);
+conduit(desk,rubber,0.01,[[0.386,0.982,0.17],[0.252,0.972,0.031],[0.146,0.974,-0.076],[0.235,1.053,-0.229]]);
+const monitor = texture(512,320,(g,w,h) => {
+  g.fillStyle = "#113344"; g.fillRect(0,0,w,h);
+  g.strokeStyle = "#7FB8C6"; g.lineWidth = 5;
+  for (let i=0; i<4; i++) {
+    const x = i%2*256, y = Math.floor(i/2)*160;
+    g.strokeRect(x+3,y+3,250,154);
+    g.strokeRect(x+83,y+41,90,81);
+    for (const side of sides) {
+      g.beginPath(); g.moveTo(x+128+side*45,y+121); g.lineTo(x+128+side*124,y+157); g.stroke();
+    }
+  }
+  g.fillStyle = scarlet; g.fillRect(272,16,17,17);
+  g.fillStyle = "#0004";
+  for (let i = 0; i < h; i+=6) g.fillRect(0,i,w,2);
+});
+decal(crt, new THREE.MeshBasicMaterial({map:monitor,toneMapped:false}), 0,0.029,0.234, 0.67,0.425);
+bevel(desk, coal, 0.4,0.984,0.318, 0.81,0.049,0.28);
+for (let i=0;i<12;i++) for (let j=0;j<4;j++) box(desk, steel,0.045+i*0.064,1.011,0.224+j*0.061,0.053,0.013,0.047);
+for (let i=0;i<5;i++) box(desk, i ? bone : brass, -0.48,0.96+i*0.008,0.12, 0.602,0.008,0.54, rng()*0.37-0.185);
+for (let i=0;i<7;i++) box(desk, ink,-0.47,1,0.06+i*0.036,0.326,0.002,0.006,0.05);
+box(desk, ink,-0.64,1.011,0.11,0.014,0.018,0.34,-0.25);
+cyl(desk, brass, -1.08,0.99,-0.22,0.163,0.065);
+cyl(desk, brass, -1.08,1.385,-0.22,0.022,0.81);
+cyl(desk, brass, -0.897,1.77,-0.22,0.021,0.415,"x");
+const lamp = group(desk,-0.693,1.68,-0.22);
+mesh(lamp, new THREE.CylinderGeometry(0.086,0.243,0.212,36), ink,0,0,0);
+cyl(lamp, brass,0,-0.099,0,0.246,0.024);
+cyl(lamp, filament,0,-0.116,0,0.227,0.015);
+glow(lamp, 0,-0.146,0,1.67,"#FFAA42",0.62);
+
+// Optical volumes use a ruled surface between the aperture and a floor ellipse.
+// Interpolate the side normals across the shaft to avoid faceted stripes on close passes.
+function shaft(color, strength, aperture = 0.01) {
+  const N = 72;
+  const geo = new THREE.BufferGeometry();
+  const points = new THREE.BufferAttribute(new Float32Array((N+1)*6),3).setUsage(THREE.DynamicDrawUsage);
+  const coords = [], index = [];
+  for (let i = 0; i <= N; i++) {
+    coords.push(i/N,0, i/N,1);
+    const n = i*2;
+    if (i<N) index.push(n,n+1,n+2,n+1,n+3,n+2);
+  }
+  geo.setAttribute("position", points);
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(coords,2));
+  geo.setIndex(index);
+  const material = new THREE.ShaderMaterial({
+    uniforms: { tint: { value: new THREE.Color(color).convertLinearToSRGB() }, power: { value: strength } },
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+    vertexShader: `
+      varying vec2 tex;
+      varying vec3 eye;
+      varying vec3 sideNormal;
+      void main() {
+        tex = uv;
+        sideNormal = normalMatrix*normal;
+        vec4 p = modelViewMatrix * vec4(position,1.);
+        eye = p.xyz;
+        gl_Position = projectionMatrix * p;
+      }`,
+    fragmentShader: `
+      uniform vec3 tint;
+      uniform float power;
+      varying vec2 tex;
+      varying vec3 eye;
+      varying vec3 sideNormal;
+      void main() {
+        float path = abs(dot(normalize(sideNormal),normalize(eye)));
+        float density = smoothstep(0.,0.88,path)*(1. - 0.65*tex.y);
+        density *= 1. - smoothstep(0.84,1.02,tex.y);
+        float rays = 0.98 + 0.02*cos(138.2301*tex.x);
+        gl_FragColor = vec4(tint,power * density * rays);
+      }`,
+  });
+  const cone = mesh(scene,geo,material,0,0,0,false);
+  cone.frustumCulled = false;
+  return (start,end,rx,rz,yaw=0) => {
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    for (let i=0; i<=N; i++) {
+      const a = TAU*i/N, x = Math.cos(a), z = Math.sin(a);
+      points.setXYZ(2*i,start.x+x*aperture,start.y,start.z+z*aperture);
+      points.setXYZ(2*i+1,end.x+c*rx*x+s*rz*z,end.y,end.z-s*rx*x+c*rz*z);
+    }
+    points.needsUpdate = true;
+    geo.computeVertexNormals();
+    // The split UV seam at 0 / 2π shares a normal on each ring.
+    const normals=geo.attributes.normal;
+    for (const i of [0,1]) {
+      const v=V().fromBufferAttribute(normals,i).add(V().fromBufferAttribute(normals,i+2*N)).normalize();
+      for (const k of [i,i+2*N]) normals.setXYZ(k,v.x,v.y,v.z);
+    }
+  };
+}
+function spot(color, power, range, angle, softness) {
+  const light = new THREE.SpotLight(color,power,range,angle,softness);
+  scene.add(light,light.target);
+  return light;
+}
+const lampLight = spot(0xffa643,3.2,2.8,0.99,0.62);
+lampLight.position.set(3.067,1.565,-1.35);
+lampLight.target.position.set(3.28,0.975,-1.015);
+shaft("#FFB249",0.24,0.2)(lampLight.position,lampLight.target.position,0.644,0.569);
+const amber = new THREE.PointLight(0xff902d,2.9,3.35);
+amber.position.set(3.19,1.53,-1.23);
+scene.add(amber);
+pool(room,3.18,0.01,-0.64,3.9,2.93,"#FF9227",0.38,true);
+const rake = spot(0xb7eaff,20,7.6,0.61,0.78);
+rake.position.set(-4.72,3.11,-1.91);
+rake.target.position.set(-3.9,0,0.52);
+shaft("#B2DDFF",0.093,0.31)(rake.position,rake.target.position,1.26,1.5);
+for (let i = 0; i < 4; i++) {
+  const x = -4.99+i*0.19;
+  shaft("#D6F6FF",0.043,0.045)(V(x,2.91,-1.96),V(x+0.96,0.012,0.46),0.084,0.54);
+}
+const fill = spot(0xbbecff,12.8,6.1,0.91,0.75);
+fill.position.set(0.34,2.84,1.69);
+fill.target.position.set(WALL,1.33,Z);
+
+const mount = group(room,1.33,2.64,-1.47);
+bevel(mount, ink, 0,0.389,-0.319, 0.286,0.169,1.136);
+cyl(mount, nickel,0,0.241,0,0.053,0.327);
+cyl(mount, coal,0,0.137,0,0.155,0.117);
+conduit(mount,rubber,0.027,[[0.082,0.39,-0.67],[0.21,0.31,-0.46],[0.24,0.145,-0.17],[0.14,0.149,-0.011]]);
+for (const s of sides) {
+  bevel(mount,steel,s*0.121,0.456,-0.33,0.025,0.055,1.113);
+  cyl(mount,ink,s*0.102,0.401,-0.869,0.071,0.125,"z");
+}
+const head = group(mount);
+bevel(head, ink,0,0,-0.039, 0.47,0.352,0.753);
+bevel(head, chalk,0,0.157,0.029, 0.534,0.131,0.946);
+bevel(head,blueSteel,0,0.221,-0.054,0.458,0.02,0.588);
+for (let i=0;i<7;i++) bevel(head,coal,0,0.233,-0.27+i*0.056,0.314,0.012,0.017);
+for (const side of sides) {
+  bevel(head, concrete,side*0.224,-0.002,-0.012, 0.039,0.245,0.768);
+  cyl(head, blueSteel,side*0.26,0,-0.08,0.066,0.045,"x");
+}
+cyl(head, rubber,0,-0.017,0.35,0.158,0.18,"z");
+cyl(head, steel,0,-0.017,0.436,0.143,0.059,"z");
+cyl(head, coal,0,-0.017,0.465,0.113,0.03,"z");
+cyl(head, ice,0,-0.017,0.486,0.083,0.014,"z");
+cyl(head, crimson,0.18,0.065,0.348,0.019,0.015,"z");
+glow(head,0,-0.017,0.52,1.35,cyan,0.7);
+const sweepCone = shaft("#52D5FF",0.258,0.044);
+const search = spot(0x3bcaff,39,6.2,0.265,0.6);
+const aim = group(scene);
+pool(aim,0,0,0,2.22,2.22,"#31B9FE",0.56,true);
+const trace = mesh(aim,new THREE.RingGeometry(0.986,1,96),
+  new THREE.MeshBasicMaterial({ color:"#8AEAFF", transparent:true, opacity:0.68, depthWrite:false, toneMapped:false }),0,0.002,0,false);
+trace.rotation.x = -PI/2;
+const lens = V();
+function sweep(t) {
+  const a = 0.79*t-0.52;
+  const x = 1.42+1.31*Math.sin(a), z = 0.74+0.38*Math.cos(a);
+  head.lookAt(x,0.014,z);
+  head.localToWorld(lens.set(0,-0.017,0.49));
+  search.position.copy(lens);
+  search.target.position.set(x,0.014,z);
+  aim.position.copy(search.target.position);
+  aim.rotation.y = Math.atan2(x-lens.x,z-lens.z);
+  const length = lens.distanceTo(aim.position), r = length*Math.tan(search.angle);
+  aim.scale.set(r,1,r*length/(lens.y-aim.position.y));
+  sweepCone(lens,aim.position,aim.scale.x,aim.scale.z,aim.rotation.y);
+}
+
+const dustSeed = createRng(7142);
+const specks = Array.from({length:620}, () => [dustSeed()*10.5-5.25,dustSeed()*2.98,dustSeed()*4.46-2,dustSeed()*TAU]);
+const dustGeo = new THREE.BufferGeometry();
+const dustData = new THREE.BufferAttribute(new Float32Array(specks.length*3),3).setUsage(THREE.DynamicDrawUsage);
+dustGeo.setAttribute("position",dustData);
+const dust = new THREE.Points(dustGeo,new THREE.PointsMaterial({
+  map:falloff, color:"#DBF5FF", size:0.029, transparent:true, opacity:0.45, depthWrite:false, blending:THREE.AdditiveBlending,
+}));
+dust.frustumCulled = false;
+scene.add(dust);
+function drift(t) {
+  specks.forEach(([x,y,z,p],i) => dustData.setXYZ(i,
+    x+0.095*Math.cos(p+t*0.49), (y+t*0.047)%2.98, z+0.075*Math.sin(p+t*0.66)));
+  dustData.needsUpdate = true;
+}
+
+// Fold the evidence tents down with the title. Restore them as the plan is drawn.
+const exhibits=[];
+for (const [x,z,id,yaw] of [[-3.18,1.15,"1",0.41],[-0.24,1.13,"2",0.62],[2.49,1.11,"3",0.31]]) {
+  const card = group(room,x,0,z);
+  card.rotation.y = yaw;
+  const shadow=pool(card,0,0.008,0,0.67,0.51);
+  const leaves=[];
+  for (const s of sides) {
+    const flap = group(card,0,0.126,s*0.051);
+    leaves.push({flap,s});
+    flap.rotation.x = -s*0.41;
+    box(flap, ochre,0,0,0,0.245,0.264,0.012);
+    const mark = decal(flap,stencil(id,"#202017",256),0,0,s*0.008,0.179,0.195);
+    if (s<0) mark.rotation.y = PI;
+  }
+  exhibits.push({card,shadow,leaves});
+}
+function foldCards(t) {
+  exhibits.forEach(({card,shadow,leaves},i)=>{
+    const offset=0.106*i;
+    const open=1-smootherstep(3.94+offset,4.7+offset,t)+smootherstep(18.68+offset,19.57+offset,t);
+    card.visible=open>0;
+    const angle=lerp(PI/2,0.41,open);
+    shadow.material.opacity=0.86*open;
+    for (const {flap,s} of leaves) {
+      flap.rotation.x=-s*angle;
+      flap.position.set(0,0.132*Math.cos(angle)-0.019*(1-ease(0,0.26,open)),s*0.132*Math.sin(angle));
+    }
+  });
+}
+const hot = new THREE.PointLight(0xff0e23,0,3.6);
+hot.position.set(BEAM,0.51,Z+0.25);
+scene.add(hot);
+const redWash = pool(scene,BEAM,0.036,Z,1.08,3.43,"#FF0025",0.42,true);
+const tips = [];
+for (const s of sides) {
+  const z = Z+s*1.114;
+  bevel(room,ink,BEAM,0.31,z,0.196,0.624,0.134);
+  box(room,steel,BEAM,0.61,z,0.187,0.037,0.139);
+  cyl(room,crimson,BEAM,0.538,z-0.066*s,0.047,0.037,"z");
+  tips.push(glow(room,BEAM,0.538,z-0.097*s,0.89,"#FF062E",0.87));
+}
+const laser = group(scene,BEAM,0.538,Z);
+cyl(laser,crimson,0,0,0,0.014,2.095,"z");
+const radiance = [0.026,0.05,0.088].map((r,i) => {
+  const m = new THREE.MeshBasicMaterial({color:"#FF0026",transparent:true,depthWrite:false,
+    blending:THREE.AdditiveBlending,toneMapped:false,opacity:0.36/(i+1)});
+  const line = mesh(laser,new THREE.CylinderGeometry(r,r,2.09,12),m,0,0,0,false);
+  line.rotation.x = PI/2;
+  return line;
+});
+const spark = glow(scene,BEAM,0.54,Z+0.13,2.4,"#FF153A",0);
+function trip(t) {
+  const pulse = Math.exp(-Math.abs(t-CROSS)*4.8);
+  const struck = ease(CROSS-0.12,CROSS,t)*(1-ease(CROSS+0.19,CROSS+0.42,t));
+  laser.scale.set(1+2*pulse,1+2*pulse,1-0.48*struck);
+  laser.position.z = Z+0.502*struck;
+  radiance.forEach((o,i) => o.material.opacity = (0.36+0.45*pulse)/(i+1));
+  tips.forEach(o => o.scale.setScalar(0.77+0.63*pulse));
+  spark.material.opacity = pulse;
+  hot.intensity = 0.51+8*pulse+0.34*ease(CROSS,CROSS+0.12,t);
+  redWash.material.opacity = 0.38+0.52*pulse;
+}
+
+// A tailored, anonymous scale figure. Legs solve against floor contacts in world space.
+const stride = (X1-X0)/11;
+const landing = n => X0+clamp(n,0,11)*stride;
+const person = group(scene);
+const trunk = group(person);
+const coat = matte("#23394D",0.81), trouser = matte("#1C2B39",0.87), seam = matte("#344E60");
+const porcelain = matte("#DAD7CD",0.55);
+// Cross-sections from hem to crown. The front faces +X. The fourth value
+// offsets the centreline so the jaw, instep and heel have distinct profiles.
+function loft(rows,segments=28) {
+  const positions=[], indices=[];
+  rows.forEach(([y,rx,rz,x=0],j)=>{
+    for(let i=0;i<segments;i++) {
+      const a=TAU*i/segments;
+      positions.push(x+rx*Math.cos(a),y,rz*Math.sin(a));
+      if (j===0) continue;
+      const k=(j-1)*segments+i, next=(j-1)*segments+(i+1)%segments;
+      indices.push(k,k+segments,next, next,k+segments,next+segments);
+    }
+  });
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute("position",new THREE.Float32BufferAttribute(positions,3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+const jacket = loft([
+  [-0.118,0,0],[-0.118,0.142,0.201],[-0.093,0.149,0.207],[-0.007,0.142,0.19],
+  [0.034,0.131,0.182],[0.129,0.126,0.174],[0.257,0.138,0.193],[0.348,0.149,0.22],
+  [0.415,0.134,0.246],[0.448,0.122,0.226],[0.484,0.106,0.16],[0.503,0.092,0.101],[0.5,0,0],
+]);
+mesh(trunk,jacket,coat,0,0,0);
+cyl(trunk,porcelain,0.008,0.544,0,0.061,0.157);
+const collar=loft([[0.46,0.114,0.14],[0.469,0.126,0.143],[0.532,0.113,0.12],[0.537,0.102,0.108],[0.522,0.063,0.064]]);
+mesh(trunk,collar,ink,0,0,0);
+mesh(trunk,loft([[0.474,0.127,0.143],[0.481,0.126,0.141]]),seam,0,0,0);
+const face = group(trunk,0.028,0.678,0);
+const skull=loft([
+  [-0.132,0,0,0.06],[-0.128,0.043,0.045,0.061],[-0.109,0.068,0.068,0.048],
+  [-0.068,0.101,0.087,0.021],[-0.013,0.117,0.101,0.008],[0.04,0.124,0.105],
+  [0.08,0.117,0.101,-0.004],[0.117,0.095,0.087,-0.006],[0.14,0.064,0.063,-0.009],
+  [0.153,0.025,0.026,-0.009],[0.155,0,0,-0.009],
+],40);
+mesh(face,skull,porcelain,0,0,0);
+for (const s of sides) {
+  ball(face,porcelain,-0.019,-0.012,s*0.096,0.016,0.029,0.009);
+  conduit(trunk,seam,0.005,[[0.105,0.461,0.11*s],[0.135,0.386,0.074*s],[0.15,0.333,0.038*s],[0.14,0.272,0]]);
+  part(trunk,rounded,ink,0.115,0.069,s*0.117,0.013,0.026,0.111,0,-s*0.52,s*0.06);
+}
+conduit(trunk,ink,0.005,[[0.14,0.272,0],[0.129,0.14,0],[0.134,0.035,0],[0.15,-0.096,0]]);
+for (let k=0;k<4;k++) ball(trunk,blueSteel, k===0?0.15:0.133,-0.061+k*0.086,0,0.007,0.009,0.009);
+const sleeve=loft([[-0.339,0,0],[-0.322,0.061,0.063],[-0.297,0.069,0.066],[-0.265,0.065,0.063],
+  [-0.123,0.078,0.075],[-0.047,0.089,0.082],[0.004,0.087,0.079],[0.035,0.069,0.068],[0.056,0.046,0.044],[0.066,0,0]]);
+const cuff=loft([[-0.255,0,0],[-0.255,0.055,0.05],[-0.224,0.055,0.05],
+  [-0.203,0.058,0.057],[-0.138,0.06,0.061],[-0.054,0.068,0.066],[0,0.068,0.067],[0.038,0.049,0.048],[0.06,0,0]]);
+const thigh=loft([[-0.484,0,0],[-0.471,0.065,0.063],[-0.422,0.08,0.077],[-0.344,0.078,0.076],
+  [-0.213,0.097,0.088],[-0.108,0.11,0.098],[0,0.112,0.096],[0.054,0,0]]);
+const shin=loft([[-0.47,0,0],[-0.467,0.078,0.066],[-0.438,0.079,0.067],[-0.396,0.071,0.063],
+  [-0.304,0.068,0.062,-0.01],[-0.164,0.079,0.072,-0.012],[-0.079,0.073,0.07],[0,0.077,0.076],[0.048,0.055,0.059],[0.069,0,0]]);
+const sole=loft([[-0.079,0,0,0.052],[-0.079,0.13,0.062,0.052],[-0.073,0.14,0.066,0.052],
+  [-0.055,0.141,0.066,0.052],[-0.049,0.138,0.063,0.052],[-0.049,0,0,0.052]]);
+const boot=loft([[-0.056,0.136,0.064,0.052],[-0.028,0.135,0.063,0.052],[-0.014,0.124,0.062,0.044],
+  [0.003,0.092,0.06,0.018],[0.046,0.07,0.058],[0.076,0.064,0.059],[0.08,0,0]]);
+const limbs = [];
+for (const s of sides) {
+  const arm = group(trunk,0,0.394,s*0.207), elbow = group(arm,0,-0.305,0);
+  mesh(arm,sleeve,coat,0,0,0);
+  mesh(elbow,cuff,coat,0,0,0);
+  cyl(elbow,ink,0,-0.24,0,0.056,0.032);
+  ball(elbow,rubber,0.008,-0.309,0,0.048,0.084,0.034);
+  ball(elbow,coal,0.044,-0.304,-s*0.015,0.021,0.043,0.022);
+  const hip = group(person,0,0,s*0.099);
+  const knee = group(hip,0,-0.446,0);
+  mesh(hip,thigh,trouser,0,0,0);
+  mesh(knee,shin,trouser,0,0,0);
+  const shoe = group(scene);
+  mesh(shoe,sole,rubber,0,0,0);
+  mesh(shoe,boot,coal,0,0,0);
+  const contact = pool(scene,0,0,0,0.48,0.24);
+  limbs.push({s,arm,elbow,hip,knee,shoe,contact});
+}
+const shade = pool(scene,0,0,0,1.45,0.91);
+const tread = texture(256,128,g => {
+  g.fillStyle = "#FFFFFF";
+  g.fillRect(13,19,64,90);
+  g.beginPath();
+  g.ellipse(164,64,81,51,0,0,TAU);
+  g.fill();
+  for (let i=0; i<8; i++) g.clearRect(95+i*17,0,5,128);
+});
+const inkPrint = new THREE.Color("#132029"), planPrint = new THREE.Color("#E4FCFF");
+const prints = Array.from({length:12},(_,i) => {
+  const n = i+1, s = n%2 ? -1 : 1;
+  const mat = new THREE.MeshBasicMaterial({
+    color:"#101D25",map:tread,transparent:true,depthWrite:false,toneMapped:false,
+  });
+  const o = decal(scene,mat,landing(n)+0.05,0.034,Z+s*0.099,0.282,0.128,true);
+  o.rotation.z = -s*0.068;
+  return o;
+});
+function walk(t, plan) {
+  const phase = clamp((t-START)/(STOP-START))*12;
+  const n = Math.floor(phase), u = phase-n;
+  // Half strides at either end match the cruise velocity without a hitch.
+  const x = landing(phase<1 ? phase*phase/2 : phase>11 ? 11-(12-phase)**2/2 : phase-0.5);
+  const movement = ease(0,1,phase)*(1-ease(11,12,phase));
+  const lift = Math.sin(PI*u)**2;
+  const y = 0.961+movement*(0.044*lift-0.056);
+  const breath = Math.sin(t*2.18);
+  person.position.set(x,y,Z);
+  trunk.position.y=0.004*breath*(1-movement);
+  trunk.rotation.set(0.035*movement*Math.sin(PI*phase),-0.145*movement*Math.cos(PI*phase),-0.037-0.047*movement+0.008*breath);
+  face.rotation.set(0,0.09*ease(8,10,t)+0.42*ease(8.7,12,phase),-0.027+0.034*Math.cos(t*1.4));
+  for (const {s,arm,elbow,hip,knee,shoe,contact} of limbs) {
+    const swing = s===(n%2 ? 1 : -1);
+    const footX = swing ? lerp(landing(n-1),landing(n+1),ease(0,1,u)) : landing(n);
+    const height = swing ? (0.066+0.04*movement)*lift : 0;
+    const ankleY = 0.079+height+0.026*(1-ease(0.235,0.415,Math.abs(footX-WALL)));
+    const dx = footX-x, dy = y-ankleY;
+    const reach = Math.min(0.88999, Math.hypot(dx,dy));
+    const bend = Math.acos(clamp((reach*reach-0.446**2-0.444**2)/(2*0.446*0.444),-1,1));
+    hip.rotation.z = Math.atan2(dx,dy)+Math.atan2(0.444*Math.sin(bend),0.446+0.444*Math.cos(bend));
+    knee.rotation.z = -bend;
+    shoe.position.set(footX,ankleY,Z+s*0.099);
+    shoe.rotation.set(0,-s*0.068,swing ? -0.42*Math.sin(TAU*u)*lift : 0);
+    contact.position.set(footX+0.036,ankleY-height-0.069,Z+s*0.099);
+    contact.material.opacity = 0.93-height*4.8;
+    const counter = -s*Math.cos(phase*PI)*movement;
+    arm.rotation.set(-s*0.059,0,-0.12+0.414*counter);
+    elbow.rotation.z = 0.236+0.21*movement+0.12*counter;
+  }
+  shade.position.set(x,0.012,Z);
+  prints.forEach((p,i) => {
+    p.material.opacity = ease(i+0.93,i+1.1,phase)*(0.77+0.2*plan);
+    p.material.color.copy(inkPrint).lerp(planPrint,plan);
+  });
+  return x;
+}
+assemble();
+
+// Peel away the near cut wall as the lens moves alongside the walker.
+// Clip only the header batches so the door, the figure and their shadows stay intact.
+const section = new THREE.Plane(V(0,-1,0),3.2);
+renderer.localClippingEnabled=true;
+for (const batch of header.children) {
+  batch.material=batch.material.clone();
+  batch.material.clippingPlanes=[section];
+  batch.material.clipShadows=true;
+}
+const cap=mesh(room,new THREE.BoxGeometry(0.456,0.028,0.6),blueSteel,WALL,0,jamb+0.3);
+const lintelCap=mesh(room,new THREE.BoxGeometry(0.415,0.018,2.84),blueSteel,WALL,0,Z+0.3);
+function cutaway(t) {
+  const amount=smootherstep(9.93,11.06,t);
+  section.constant=lerp(3.14,0.083,amount);
+  header.visible=amount<1;
+  cap.position.y=section.constant;
+  cap.visible=amount>0 && section.constant<2.68;
+  lintelCap.position.y=section.constant;
+  lintelCap.visible=section.constant>=2.68 && section.constant<3.09;
+}
+
+// Solve wide shots against the section's silhouette, including the plinth and ceiling.
+// Portrait looks down the long axis. No post-render cropping or stretched projections.
+const bounds = [];
+for (const x of [-5.73,5.73]) {
+  for (const z of [-2.98,2.98]) bounds.push(V(x,-0.63,z));
+  for (const z of [-2.91,-0.70]) bounds.push(V(x,3.18,z));
+  bounds.push(V(x,0.59,2.87));
+}
+bounds.push(V(-5.73,3.18,returnEnd),V(WALL,3.19,jamb+0.6),V(1.32,3.16,-0.95));
+function wide(st,a,e,fov,final) {
+  const { W,H,safe:s,isPortrait:p } = st;
+  const center = V(0,1.13,0);
+  const rect = p
+    ? [s.left-22, s.top+(final ? 341 : 372), s.right+22, s.bottom-193]
+    : [s.left+(final ? 423 : 452), s.top+54, s.right+34, s.bottom-84];
+  const sa = Math.sin(a), ca = Math.cos(a), se = Math.sin(e), ce = Math.cos(e);
+  const f = H/(2*Math.tan(fov*PI/360));
+  const corners = bounds.map(({x,y,z}) => {
+    const depth = x*sa+z*ca;
+    return [(x*ca-z*sa)*f, (depth*se-(y-center.y)*ce)*f, depth*ce+(y-center.y)*se];
+  });
+  let near = 7.5, far = 55, mx, my;
+  for (let i=0; i<18; i++) {
+    const d = (near+far)/2;
+    let l=Infinity, r=-Infinity, t=Infinity, b=-Infinity;
+    for (const [x,y,z] of corners) {
+      l = Math.min(l,x/(d-z)); r = Math.max(r,x/(d-z));
+      t = Math.min(t,y/(d-z)); b = Math.max(b,y/(d-z));
+    }
+    if (r-l>rect[2]-rect[0] || b-t>rect[3]-rect[1]) near = d;
+    else far = d;
+    mx=(r+l)/2; my=(t+b)/2;
+  }
+  return { a,e,fov,d:far,center,dx:(W-rect[2]-rect[0])/2+mx,dy:(H-rect[3]-rect[1])/2+my };
+}
+// Blend the optical magnification logarithmically. Linear distance changes
+// would send the lens rushing into the lock at the end of the push-in.
+function blendShot(from,to,u) {
+  const shot = {center:from.center.clone().lerp(to.center,u)};
+  for (const k of ["a","e","fov","dx","dy"]) shot[k]=lerp(from[k],to[k],u);
+  shot.d=Math.exp(lerp(Math.log(from.d),Math.log(to.d),u));
+  return shot;
+}
+function frame(st,t,x,opening) {
+  const p = st.isPortrait;
+  let shot;
+  if (t<12.55) {
+    const dolly=ease(5.65,7.98,t), reveal=smootherstep(7.85,11.48,t);
+    const doorX=WALL-1.11*Math.sin(opening), doorZ=PIVOT+1.11*Math.cos(opening);
+    shot={
+      a:1.277+0.208*dolly-0.33*reveal, e:0.117-0.059*dolly+0.181*reveal,
+      fov:p?45:30, d:(p?5.91:5.17)-(p?0.48:0.45)*dolly+(p?2.37:2.64)*reveal,
+      center:V(lerp(doorX+0.2,-2.19,reveal),1.311-0.25*reveal,lerp(doorZ,0.126,reveal)),
+      dx:0,dy:st.H*(p ? 0.04 : 0.017+0.041*reveal),
+    };
+    if (t<6.49) {
+      const u=clamp(t/6.49);
+      const wideShot=wide(st,p?1.305-0.27*u:0.378+0.408*u,p?0.978-0.215*u:0.55-0.153*u,p?36:28-2*u,false);
+      shot=blendShot(wideShot,shot,smootherstep(4.07,6.49,t));
+    }
+  }
+  if (t>10.48) {
+    const u=ease(10.48,STOP,t), reach=Math.sin(PI*u);
+    const enter=1-ease(11.83,13.78,t);
+    const track={
+      a:0.43+0.376*reach-0.142*u, e:0.299-0.095*reach+0.057*u-0.037*enter,
+      fov:p?45:30, d:(p?5.67:6.32)-(p?1.27:1.16)*reach+0.24*enter,
+      center:V(x+(p?0.16:0.36)*(1-u),0.913-0.039*reach,Z-0.051),dx:0,
+      // Leave the moving door plate below the portrait chapter line.
+      dy:st.H*(p?0.046-0.053*reach:0.025+0.044*enter)
+    };
+    shot=t<12.55?blendShot(shot,track,smootherstep(10.48,12.55,t)):track;
+    if (t>STOP) {
+      const end=wide(st,p?1.261+0.061*ease(19,25,t):0.214-0.136*ease(19,25,t),
+        1.077+0.179*ease(19,25,t),p?32:22,true);
+      shot=blendShot(track,end,smootherstep(STOP,22.58,t));
+      // Lead the rise with a slight tilt to bring the door back under the header.
+      if (!p) shot.dy-=st.H*0.098*smootherstep(STOP,18.99,t)*(1-smootherstep(19,21.54,t));
+    }
+  }
+  const {a,e,fov,d,center,dx,dy}=shot;
+  camera.fov = fov;
+  camera.position.set(Math.sin(a)*Math.cos(e),Math.sin(e),Math.cos(a)*Math.cos(e)).multiplyScalar(d).add(center);
+  camera.lookAt(center);
+  camera.setViewOffset(st.W,st.H,dx,dy,st.W,st.H);
+  camera.updateMatrixWorld();
+}
+
+// Project the drawing through the taking lens. Every line follows the orbit.
+function project(st,x,y,z) {
+  const v = V(x,y,z).project(camera);
+  return [st.W*(1+v.x)/2,st.H*(1-v.y)/2];
+}
+function path(ctx,points,color,width=1,fill=false) {
+  ctx.beginPath();
+  points.forEach(([x,y],i) => i ? ctx.lineTo(x,y) : ctx.moveTo(x,y));
+  if (fill) { ctx.fillStyle=color; ctx.fill(); }
+  else { ctx.lineWidth=width; ctx.strokeStyle=color; ctx.stroke(); }
+}
+function line3(st,points,color,width=1) {
+  path(st.ctx,points.map(q=>project(st,...q)),color,width);
+}
+function backdrop(st,t,plan) {
+  const { ctx:g, W,H,isPortrait:p } = st;
+  const sky = g.createRadialGradient(W*(p?0.55:0.63),H*0.43,0,W*0.52,H*0.48,Math.max(W,H)*0.67);
+  sky.addColorStop(0,"#213547");
+  sky.addColorStop(0.66,"#0A1420");
+  sky.addColorStop(1,"#04080D");
+  g.fillStyle=sky; g.fillRect(0,0,W,H);
+  const opacity=t<6 ? 1-ease(4,5.21,t) : plan;
+  if (opacity<=0) return;
+  g.save();
+  g.globalAlpha = t<6 ? opacity*0.32 : plan;
+  // Clip the grid in camera space before projecting the pull-back through its horizon.
+  const gridLine = (x0,z0,x1,z1,color) => {
+    const a=V(x0,-0.68,z0), b=V(x1,-0.68,z1);
+    const za=a.clone().applyMatrix4(camera.matrixWorldInverse).z;
+    const zb=b.clone().applyMatrix4(camera.matrixWorldInverse).z;
+    if (za > -1 && zb > -1) return;
+    if (za > -1) a.lerp(b,(-1-za)/(zb-za));
+    if (zb > -1) b.lerp(a,(-1-zb)/(za-zb));
+    line3(st,[a.toArray(),b.toArray()],color);
+  };
+  for (let i=-16; i<=16; i++) {
+    const c = i%4===0 ? "#79BFDF46" : "#76B5D826";
+    gridLine(i,-16,i,16,c);
+    gridLine(-16,i,16,i,c);
+  }
+  g.restore();
+  g.save();
+  g.globalAlpha = opacity;
+  g.shadowColor="#000F"; g.shadowBlur=65; g.shadowOffsetY=26;
+  path(g,[[-5.47,-2.7],[5.47,-2.7],[5.47,2.7],[-5.47,2.7]].map(([x,z])=>project(st,x,-0.64,z)),"#030609",1,true);
+  g.restore();
+}
+function blueprint(st,plan) {
+  if (plan<=0) return;
+  const g=st.ctx, wire="#9DE9FF", faint="#9CE7FF72";
+  const draw = (points, color=wire, width=1.6) => line3(st,points,color,width);
+  function rect(x0,z0,x1,z1,y,color,width) {
+    draw([[x0,y,z0],[x1,y,z0],[x1,y,z1],[x0,y,z1],[x0,y,z0]],color,width);
+  }
+  g.save();
+  g.globalAlpha=plan;
+  g.lineJoin="round";
+  g.fillStyle="#03264373"; g.fillRect(0,0,st.W,st.H);
+  // Cut edges, projection lines, wall hatching and the missing door's sweep.
+  rect(-5.7,-2.94,5.7,2.94,0,wire,2.1);
+  rect(-5.7,-2.94,5.7,-2.59,3.11,wire,1.9);
+  for (let i=0;i<64;i++) {
+    const x = -5.67+i*0.175;
+    draw([[x,3.12,-2.59],[x+0.26,3.12,-2.94]],faint,1);
+  }
+  for (const s of sides) {
+    const end=s<0?returnEnd:-0.71;
+    rect(s*5.68,-2.66,s*5.38,end,3.06,wire);
+    rect(s*5.68,end,s*5.38,2.81,0.57,wire);
+    draw([[s*5.68,0,-2.94],[s*5.68,3.1,-2.94]],faint);
+    draw([[s*5.68,0,end],[s*5.68,3.1,end]],wire);
+    draw([[s*5.68,0,2.81],[s*5.68,0.57,2.81]],wire);
+    draw([[s*5.68,0,2.94],[s*5.68,-0.61,2.94]],faint);
+  }
+  rect(WALL-0.21,-2.65,WALL+0.21,PIVOT,3.13,wire);
+  rect(WALL-0.23,jamb,WALL+0.23,jamb+0.6,0.1,wire);
+  rect(WALL-2.21,PIVOT-0.16,WALL,PIVOT+0.16,2.61,wire);
+  for(let i=0;i<3;i++) rect(-1.01+2.125*i,-2.55,1.08+2.125*i,-2.04,3.025,faint);
+  g.setLineDash([5,7]);
+  draw(Array.from({length:49},(_,i)=>[WALL-2.21*Math.sin(i*PI/96),0.042,PIVOT+2.21*Math.cos(i*PI/96)]),wire,1.45);
+  draw([[WALL,0,PIVOT],[WALL,0,jamb]],wire);
+  g.setLineDash([]);
+  // Survey line shares the walk's two endpoints. The red notch is frame 105.
+  const z=2.25;
+  draw([[X0,0.04,z],[X1,0.04,z]],"#DEF9FF",2.2);
+  for (const x of [X0,X1]) {
+    draw([[x,0.04,Z+0.33],[x,0.04,z+0.19]],wire,1.25);
+    draw([[x-0.09,0.04,z+0.11],[x+0.09,0.04,z-0.11]],"#FFFFFF",2.4);
+  }
+  for (let i=1;i<22;i++) {
+    const x=lerp(X0,X1,i/22);
+    draw([[x,0.04,z-0.048],[x,0.04,z+0.048]],wire,1.1);
+  }
+  draw([[BEAM,0.04,Z-1.17],[BEAM,0.04,Z+1.17]],scarlet,3);
+  draw([[(X0+X1)/2,0.04,z-0.15],[(X0+X1)/2,0.04,z+0.15]],scarlet,4);
+  // Add contrast at the measurement stations, leaving the shoes and cards clear.
+  g.globalAlpha=plan*plan;
+  for (const x of [X0,(X0+X1)/2,X1]) {
+    const [px,py]=project(st,x,0.04,z);
+    const middle=x>X0 && x<X1;
+    g.beginPath();g.arc(px,py,middle?8:6,0,TAU);
+    g.fillStyle=middle?scarlet:"#E7FAFF";g.fill();
+    g.lineWidth=2;g.strokeStyle="#0A2234";g.stroke();
+  }
+  g.restore();
+}
+const grain = texture(192,192,(g,w,h) => {
+  const rand=createRng("silver"), im=g.createImageData(w,h);
+  for (let i=0; i<im.data.length; i+=4) {
+    im.data[i]=im.data[i+1]=im.data[i+2]=rand()<0.5 ? 255 : 0;
+    im.data[i+3]=Math.floor(11*rand());
+  }
+  g.putImageData(im,0,0);
+}).image;
+function finish(st,t) {
+  const { ctx:g,W,H,isPortrait:p }=st;
+  const vignette = g.createRadialGradient(W*0.5,H*0.47,H*0.17,W*0.5,H*0.45,Math.hypot(W,H)*0.56);
+  vignette.addColorStop(0,"#03070B00"); vignette.addColorStop(0.66,"#03070B1A"); vignette.addColorStop(1,"#03070BC7");
+  g.fillStyle=vignette; g.fillRect(0,0,W,H);
+  const shade = g.createLinearGradient(0,0,0,H);
+  shade.addColorStop(0,"#030810E6"); shade.addColorStop(0.081,"#030810A3");
+  shade.addColorStop(p?0.18:0.204,"#03081000");
+  shade.addColorStop(p?0.71:0.746,"#03081000"); shade.addColorStop(p?0.815:0.861,"#030810C9");
+  shade.addColorStop(p?0.89:0.93,"#030810F2");
+  shade.addColorStop(1,"#030810F7");
+  g.fillStyle=shade; g.fillRect(0,0,W,H);
+  g.save();
+  g.globalAlpha = 0.68;
+  g.fillStyle=g.createPattern(grain,"repeat"); g.fillRect(0,0,W,H);
+  g.restore();
+  const flash = Math.exp(-Math.abs(t-CROSS)*6.6);
+  if (flash>0.001) {
+    const hit=g.createRadialGradient(W*0.5,H*0.53,0,W*0.5,H*0.53,Math.max(W,H)*0.65);
+    hit.addColorStop(0,"#FF143000"); hit.addColorStop(1,"#FF10385C");
+    g.save();g.globalAlpha=flash;g.fillStyle=hit;g.fillRect(0,0,W,H);g.restore();
+  }
+}
+
+// The plate, typography and captions all live in logical video pixels.
+const sans = '"Helvetica Neue", Arial, sans-serif';
+const mono = '"SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace';
+const white = "#F4F4EC", silver = "#C3D2DB";
+function clock(t) {
+  const f = Math.round((2*3600+18*60-START+t)*30);
+  return [Math.floor(f/108000),Math.floor(f/1800)%60,Math.floor(f/30)%60,f%30]
+    .map(n=>String(n).padStart(2,"0")).join(":");
+}
+function captions(st,t,x) {
+  const { ctx:g, safe:s, isPortrait:p }=st;
+  const L=s.left+8,R=s.right-8,top=s.top+8,base=s.bottom-9;
+  const number = stage.meta.chapters.filter(c=>c.start<=t).length;
+  const title = stage.meta.chapters[number-1].title.toUpperCase();
+  const type = (text,x,y,sz,opts={}) => st.drawText(text,x,y,{
+    family:mono, size:sz, color:white, weight:600, letterSpacing:1.6, baseline:"top",
+    role:"telemetry", ...opts,
+  });
+  const accent = t>=CROSS && t<STOP ? "#FF5363" : white;
+  const micro = p ? 26 : 22;
+  type("0"+number,L,top,micro,{color:scarlet,role:"chapter"});
+  type("/  "+title,L+(p?60:53),top,micro,{maxWidth:p?478:620,role:"chapter"});
+  const tc=type(clock(t),R,top,micro,{align:"right",color:accent,maxWidth:p?318:362});
+  g.fillStyle=scarlet;
+  g.beginPath();g.arc(R-tc.width-22,top+micro*0.44,6,0,TAU);g.fill();
+
+  const cover = 1-ease(3.92,4.79,t);
+  const close = ease(21.16,22.12,t);
+  if (cover>0) {
+    const y = top+(p ? 79 : 101)-16*(1-cover);
+    const size = p ? 104 : 91, width = p ? s.w-34 : 452;
+    const lines = p ? ["Seven Seconds","in Room B"] : ["Seven","Seconds","in Room B"];
+    lines.forEach((line,i) => type(line,L-3,y+i*size*1.045,size,{
+      family:sans, weight:700, role:"title", letterSpacing:-size*0.022, maxWidth:width,alpha:cover,
+    }));
+    const sub = y+size*1.045*lines.length+(p ? 20 : 34);
+    g.save();g.globalAlpha=cover;g.fillStyle=scarlet;g.fillRect(L,sub+8,52,4);g.restore();
+    type("DIRECTOR'S CUT",L+72,sub,p ? 24 : 20,{letterSpacing:3.1,color:silver,alpha:cover,role:"edition"});
+  }
+  if (close>0) {
+    const y=top+(p ? 72 : 161)+12*(1-close);
+    type("ELAPSED TIME",L,y,p ? 25 : 21,{color:"#9FDCED",alpha:close,letterSpacing:3.1,role:"finding"});
+    type("00:07",L-5,y+(p?43:39),p ? 138 : 128,{
+      family:sans,weight:700,letterSpacing:0.6,role:"title",maxWidth:p?560:387,alpha:close,
+    });
+    const infoY=y+(p?206:192);
+    g.save();g.globalAlpha=close;g.fillStyle=scarlet;g.fillRect(L,infoY+9,36,4);g.restore();
+    type("210 FRAMES  /  30 FPS",L+54,infoY,p?24:20,{letterSpacing:1.4,color:silver,alpha:close,role:"finding"});
+  }
+  const cue = cues.find(([a,b])=>t>=a && (t<b || b===24));
+  if (cue && !noCaptions) {
+    const [a,b,text]=cue;
+    const opacity=b===24 ? 1 : 1-ease(b-0.134,b,t);
+    type(text,L,base-(p?131:39),p ? 38 : 34,{
+      family:sans,weight:500,role:"caption",maxWidth:p ? s.w-22 : 1036,
+      alpha:opacity,letterSpacing:0,shadowBlur:9,shadowColor:"#000C",
+    });
+  }
+  const progress=clamp((x-X0)/(X1-X0));
+  const scaleY=base-(p ? 18 : 17), left=p ? L+2 : R-528, right=R-(p ? 193 : 165);
+  path(g,[[left,scaleY],[right,scaleY]],"#B5CDD682",1.5);
+  for (let i=0;i<=44;i++) {
+    const xx=lerp(left,right,i/44);
+    const size=i%4===0 ? 16 : 7;
+    path(g,[[xx,scaleY-size],[xx,scaleY+3]],i/44<=progress?white:"#A6C3D1AE",i%4===0?2:1.25);
+  }
+  const cursor=lerp(left,right,progress);
+  g.fillStyle=scarlet;g.fillRect(cursor-2,scaleY-24,4,32);
+  type((x-X0).toFixed(2)+" m",R,scaleY-(p?20:17),p?32:27,{
+    align:"right",color:accent,letterSpacing:0.6,role:"distance",maxWidth:p?173:144,
+  });
+}
+
+stage.start((t,st)=>{
+  const plan=ease(19.1,22.1,t);
+  const opening=1.568*ease(8.06,10.86,t);
+  lock.rotation.x=-2.39*ease(6.17,7.77,t)+0.048*ease(7.77,7.94,t);
+  bolts.position.z=-0.188*ease(7.36,7.89,t);
+  door.rotation.y=-opening;
+  cutaway(t);
+  foldCards(t);
+  const x=walk(t,plan);
+  sweep(t);
+  trip(t);
+  drift(t);
+  frame(st,t,x,opening);
+  if (world.canvas.width!==st.W || world.canvas.height!==st.H) renderer.setSize(st.W,st.H,false);
+  backdrop(st,t,plan);
+  renderer.render(scene,camera);
+  st.ctx.drawImage(world.canvas,0,0,st.W,st.H);
+  blueprint(st,plan);
+  finish(st,t);
+  captions(st,t,x);
+});
+</script>
+</body>
+</html>

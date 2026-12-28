@@ -1,0 +1,681 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Understanding Bernoulli’s Equation</title>
+<script type="importmap">{"imports":{"three":"../../vendor/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import { OrthographicCamera, Vector3 } from "three";
+import { ExplainerStage } from "../../runtime/stage.js";
+import { TAU, createRng, lerp, noise2D, smoothstep, smootherstep } from "../../runtime/motion.js";
+
+const captions = [
+  {start: 0.35, end: 3.65, text: "What happens to pressure along this streamline?"},
+  {start: 4.35, end: 6.35, text: "Water flows steadily through a level pipe."},
+  {start: 6.35, end: 8.95, text: "Halving the area doubles the speed."},
+  {start: 9.4, end: 11.7, text: "Pressure pushes inward on each face."},
+  {start: 11.7, end: 14.35, text: "The pressure falls by six kilopascals."},
+  {start: 15.05, end: 17.15, text: "Now raise the outlet by one metre."},
+  {start: 17.15, end: 19.4, text: "That adds another 9.81 kilopascals."},
+  {start: 19.85, end: 23.9, text: "With no losses, the pressure drops by 15.81 kPa."}
+];
+const stage = new ExplainerStage({
+  id: "engineering-force-diagram", title: "Understanding Bernoulli’s Equation",
+  duration: 24.0, fps: 30, bg: "#080F28", captions,
+  chapters: [
+    {start: 0, title: "Streamline"}, {start: 4, title: "Continuity"},
+    {start: 9, title: "Pressure"}, {start: 14.5, title: "Elevation"},
+    {start: 19.5, title: "Bernoulli’s equation"}
+  ],
+  events: [
+    {t: 0.35, sfx: "click"}, {t: 3.67, sfx: "whoosh"},
+    {t: 4.8, sfx: "click"}, {t: 6.4, sfx: "click"},
+    {t: 9.24, sfx: "whoosh"}, {t: 11.74, sfx: "marker"},
+    {t: 14.66, sfx: "whoosh"}, {t: 17.15, sfx: "click"},
+    {t: 20.15, sfx: "chime"}
+  ]
+});
+stage.meta.bgm = "editorial_pulse";
+stage.meta.narration = captions.map(c => c.text).join(" ");
+const showCaptions = new URLSearchParams(location.search).get("nocap") !== "1";
+const white = "#FAFCFF", yellow = "#FFD458", ice = "#80EEFF", coral = "#FF917B";
+const sans = '"Helvetica Neue", Arial, sans-serif';
+const serif = '"STIX Two Text", Georgia, "DejaVu Serif", "Times New Roman", serif';
+const ctx = stage.ctx;
+const fade = (t,a,b) => smoothstep(a,b,t);
+function layer(alpha, draw) {
+  if (alpha <= 0) return;
+  ctx.save();
+  ctx.globalAlpha *= alpha;
+  draw();
+  ctx.restore();
+}
+function text(str, x, y, size, width, opts = {}) {
+  stage.drawText(str, x, y, {
+    align:"center", baseline:"middle", weight:700, color:white, family:sans,
+    size, maxWidth:width, shadowBlur:9, shadowColor:"#05091eae", ...opts
+  });
+}
+function math(str,x,y,size,width,color=white) {
+  text(str,x,y,size,width,{family:serif, style:"italic", weight:400, color, role:"formula"});
+}
+function line(x,y,X,Y,color,width=3) {
+  ctx.beginPath(); ctx.moveTo(x,y); ctx.lineTo(X,Y);
+  ctx.lineWidth=width; ctx.strokeStyle=color; ctx.stroke();
+}
+function disc(x,y,r,fill,stroke,width=3) {
+  ctx.beginPath(); ctx.arc(x,y,r,0,TAU);
+  if (fill) { ctx.fillStyle=fill; ctx.fill(); }
+  if (stroke) { ctx.lineWidth=width; ctx.strokeStyle=stroke; ctx.stroke(); }
+}
+function head(x,y,angle,size,color) {
+  ctx.save(); ctx.translate(x,y); ctx.rotate(angle);
+  ctx.beginPath(); ctx.moveTo(0,0); ctx.lineTo(-size,-size*0.45);
+  ctx.lineTo(-size*0.82,0); ctx.lineTo(-size,size*0.45);
+  ctx.closePath(); ctx.fillStyle=color; ctx.fill(); ctx.restore();
+}
+function arrow(x,y,X,Y,color,w=6,h=24) {
+  const a=Math.atan2(Y-y,X-x);
+  line(x,y,X-h*0.74*Math.cos(a),Y-h*0.74*Math.sin(a),color,w);
+  head(X,Y,a,h,color);
+}
+function surface(w,h) {
+  const c=document.createElement("canvas");
+  c.width=w; c.height=h;
+  return c;
+}
+
+// Paint the pigment and grain once at the native aspect. All caches are independent of time.
+function backdrop(w,h) {
+  const canvas=surface(w,h), g=canvas.getContext("2d"), rng=createRng(582);
+  const img=g.createImageData(w,h);
+  for(let y=0,i=0;y<h;y++) {
+    for(let x=0;x<w;x++,i+=4) {
+      const u=x/w, v=y/h;
+      const f=noise2D(x/267,y/231,22)+0.58*noise2D(x/94,y/75,86)
+        +0.32*noise2D(x/37,y/34,15)+0.16*noise2D(x/9,y/9,51);
+      const ink=0.98+0.39*f;
+      const blue=Math.exp(-7*(u-0.13)**2-4.4*(v-0.25)**2)*ink;
+      const red=Math.exp(-14*(u-0.92)**2-5.2*(v-0.22)**2)*ink;
+      const grain=(rng()-0.5)*8+f*4;
+      img.data[i]=6+red*131+grain;
+      img.data[i+1]=9+blue*45+grain;
+      img.data[i+2]=26+blue*122+red*30+grain;
+      img.data[i+3]=255;
+    }
+  }
+  g.putImageData(img,0,0);
+  return canvas;
+}
+
+// Orthographic sweep. A transported normal and binormal define every circular cut.
+// The area ratio is also the time per unit length for a fixed volume flux.
+const area = u => 1-0.5*smoothstep(0.34,0.67,u);
+function pipeModel(st,level) {
+  const {W,H,isPortrait:p}=st;
+  const camera=new OrthographicCamera(0,W,0,H,1,5000);
+  camera.position.z=2400;
+  camera.updateMatrixWorld();
+  const project = v => {
+    const ndc=v.clone().project(camera);
+    return {x:(ndc.x+1)*W/2,y:(1-ndc.y)*H/2};
+  };
+  const radius=p ? lerp(129,139,level) : lerp(163,148,level);
+  const rise = x => p
+    ? 1260-0.157*(x-215)-482*(1+Math.tanh((x-540)/223))/2
+    : 895-0.17*(x-450)-393*(1+Math.tanh((x-1180)/270))/2;
+  const yAt = x => lerp(rise(x),p?875:553,level);
+  const slope=lerp(0.225,0.355,level);
+  const sample = x => {
+    const dy=(yAt(x+1)-yAt(x-1))/2;
+    const origin=new Vector3(x,yAt(x),x*slope);
+    const normal=new Vector3(-dy,1,0).normalize();
+    const axis=new Vector3(1,dy,slope).normalize();
+    const across=new Vector3().crossVectors(axis,normal);
+    const r=radius*Math.sqrt(area(x/W));
+    // Project the basis once. The orthographic transform is linear along each radius.
+    const c=project(origin), edge=project(origin.clone().addScaledVector(normal,r));
+    const cut=n=>({x:lerp(c.x,edge.x,n),y:lerp(c.y,edge.y,n)});
+    return {...c,r,angle:Math.atan(dy),cut,depth:Math.hypot(across.x,across.y),origin};
+  };
+  const steps=240, path=[];
+  let volume=0;
+  for(let i=0;i<=steps;i++){
+    const s=sample(W*i/steps);
+    if(i) volume+=s.origin.distanceTo(path[i-1].origin)*area((i-0.5)/steps);
+    s.volume=volume;
+    path.push(s);
+  }
+  function atVolume(v) {
+    let a=0,b=steps;
+    while(b-a>1) {
+      const m=(a+b)>>1;
+      if(path[m].volume<v) a=m; else b=m;
+    }
+    return a+(v-path[a].volume)/(path[b].volume-path[a].volume);
+  }
+  const left=lerp(p?0.205:0.321,p?0.25:0.255,level);
+  const right=lerp(p?0.779:0.796,p?0.75:0.745,level);
+  const inlet=sample(W*lerp(p?0.068:0.247,p?0.033:0.095,level));
+  const outlet=sample(W*lerp(p?0.922:0.876,p?0.967:0.905,level));
+  const section=u=>{
+    const i=Math.floor(u*steps);
+    return {...sample(W*u),volume:lerp(path[i].volume,path[i+1].volume,u*steps-i)};
+  };
+  return {path,volume,atVolume,steps,a:section(left),b:section(right),inlet,outlet};
+}
+
+// Truck from the wide to the narrow section, then move in for the force diagram.
+// Keep the type on the screen plane and project leaders with the same camera.
+function shot(st,t) {
+  const {isPortrait:p,W,H}=st;
+  const level=smootherstep(3.38,4.27,t)-smootherstep(14.36,15.65,t);
+  const close=smootherstep(8.78,9.64,t)-smootherstep(14.26,15.12,t);
+  const intro=smootherstep(0,3.62,t)*(1-smootherstep(3.62,4.32,t));
+  const follow=smootherstep(4.52,7.87,t)*(1-smootherstep(8.74,9.51,t));
+  const lift=smootherstep(15.62,18.97,t)-smootherstep(19.04,20.32,t);
+  const resolve=smootherstep(20.32,23.93,t);
+  const zoom=1+(p?0.041:0.062)*intro+(p?0.095:0.174)*close+
+    (p?0.032:0.055)*follow+(p?0.036:0.067)*lift+0.035*resolve;
+  const x=(p?12:37)*follow+(p?8:24)*lift;
+  const y=(p?24:43)*close-(p?12:20)*lift;
+  const screen=s=>({...s,x:W/2+(s.x-W/2-x)*zoom,y:H/2+(s.y-H/2-y)*zoom,r:s.r*zoom});
+  return {level,zoom,x,y,screen,worldX:X=>W/2+x+(X-W/2)/zoom};
+}
+
+function trace(path,n,reverse=false,move=true) {
+  for(let j=0;j<path.length;j++){
+    const q=path[reverse?path.length-1-j:j].cut(n);
+    if(j===0 && move) ctx.moveTo(q.x,q.y); else ctx.lineTo(q.x,q.y);
+  }
+}
+function band(path,top,bottom,color) {
+  ctx.beginPath(); trace(path,top); trace(path,bottom,true,false);
+  ctx.closePath(); ctx.fillStyle=color; ctx.fill();
+}
+function contour(path,n,color,w) {
+  ctx.beginPath(); trace(path,n);
+  ctx.lineWidth=w; ctx.strokeStyle=color; ctx.stroke();
+}
+
+// Soft, broken reflections under the polished wall. The two scales give the water
+// structure at thumbnail size without competing with the section hatching.
+function caustics() {
+  const canvas=surface(512,512),g=canvas.getContext("2d");
+  const img=g.createImageData(512,512),rng=createRng("ripples");
+  for(let y=0,i=0;y<512;y++) for(let x=0;x<512;x++,i+=4){
+    const swell=noise2D(x/82,y/54,30);
+    const wave=noise2D(x/38+swell,y/26,78)+0.49*noise2D(x/18,y/13,4)
+      +0.29*noise2D(x/7,y/6,19)+0.16*noise2D(x/3,y/3,29);
+    const light=Math.max(0,1-Math.abs(wave)*2.6);
+    img.data[i]=169; img.data[i+1]=246; img.data[i+2]=255;
+    img.data[i+3]=(light**3*81+Math.max(0,wave+swell*0.65)*63+rng()*30)
+      *Math.min(1,x/20,y/20,(511-x)/20,(511-y)/20);
+  }
+  g.putImageData(img,0,0);
+  return ctx.createPattern(canvas,"repeat");
+}
+const waterLight=caustics();
+function gradient(g,stops) {
+  for(const [at,color] of stops) g.addColorStop(at,color);
+  return g;
+}
+function shell(model,level) {
+  const {inlet,outlet}=model;
+  const path=model.path.filter(s=>s.x>inlet.x-0.5*inlet.r && s.x<outlet.x+0.5*outlet.r);
+  ctx.save();
+  ctx.shadowColor="#000519dc"; ctx.shadowBlur=39; ctx.shadowOffsetY=21;
+  band(path,-1,1,"#175a9b");
+  ctx.restore();
+  const stops=[
+    [-1,[167,244,255]],[-0.976,[61,191,244]],[-0.93,[26,125,199]],
+    [-0.85,[42,182,240]],[-0.63,[18,144,219]],[-0.25,[3,79,170]],
+    [0.06,[3,98,196]],[0.42,[12,157,228]],[0.74,[58,211,253]],
+    [0.859,[126,245,255]],[0.935,[36,171,231]],[1,[153,247,255]]
+  ];
+  for(let i=1;i<stops.length;i++){
+    const [a,from]=stops[i-1], [b,to]=stops[i];
+    const count=Math.ceil((b-a)*70);
+    for(let j=0;j<count;j++){
+      const rgb=from.map((v,k)=>Math.round(lerp(v,to[k],(j+0.5)/count)));
+      band(path,lerp(a,b,j/count),lerp(a,b,(j+1)/count)+0.006,'rgb('+rgb.join(",")+')');
+    }
+  }
+  layer(1-level*0.44,()=>band(path,-0.91,0.91,waterLight));
+  const reflection=gradient(ctx.createLinearGradient(inlet.x,0,outlet.x,0),[
+    [0,"#071e57a6"],[0.115,"#08286e08"],[0.31,"#96fdff27"],[0.46,"#06398a17"],
+    [0.68,"#a5faff3b"],[0.84,"#134ed207"],[1,"#0d1854bd"]
+  ]);
+  band(path,-1,1,reflection);
+  // Softbox streaks narrow and break over the bend. A second key catches the underside.
+  const key=gradient(ctx.createLinearGradient(inlet.x,0,outlet.x,0),[
+    [0,"#d9ffff0e"],[0.16,"#d9ffff94"],[0.36,"#d9ffff07"],
+    [0.62,"#e4ffff9e"],[0.85,"#e4ffff22"],[1,"#eeffff63"]
+  ]);
+  band(path,-0.79,-0.54,"#d3ffff17");
+  band(path,-0.81,-0.69,key);
+  contour(path,-0.803,"#e4ffff8c",2);
+  contour(path,-0.988,"#b7f5ffdf",3);
+  contour(path,0.982,"#bcfaffe8",3);
+  contour(path,0.585,key,6);
+  contour(path,0.901,"#ebffff70",2);
+  for(const end of [inlet,outlet]){
+    const shade=gradient(ctx.createRadialGradient(end.x,end.y,0,end.x,end.y,1.48*end.r),[
+      [0,"#00184dc4"],[0.64,"#01275e44"],[1,"#00206300"]
+    ]);
+    band(path,-0.98,0.98,shade);
+  }
+}
+
+const rng=createRng("entrained air");
+const tracers=Array.from({length:1760},()=>({
+  phase:rng(), offset:(rng()*2-1)*0.84, radius:0.55+3.3*rng()**4,
+  depth:rng(), length:rng()**6*12
+}));
+// A diffuse pool of light moves with the fluid behind the crisp particles.
+const glint=surface(96,96);
+{
+  const g=glint.getContext("2d");
+  g.fillStyle=gradient(g.createRadialGradient(48,48,0,48,48,48),[
+    [0,"#e4ffffad"],[0.35,"#91efff54"],[1,"#67eaff00"]
+  ]);
+  g.fillRect(0,0,96,96);
+}
+function flowPoint(m,volume) {
+  const f=m.atVolume(volume),i=Math.floor(f),a=m.path[i],b=m.path[i+1];
+  return {x:lerp(a.x,b.x,f-i),y:lerp(a.y,b.y,f-i),angle:lerp(a.angle,b.angle,f-i),
+    r:lerp(a.r,b.r,f-i),u:f/m.steps};
+}
+function water(m,t,level) {
+  const phase=t*0.156;
+  ctx.save();
+  ctx.beginPath(); trace(m.path,-0.926); trace(m.path,0.926,true,false); ctx.closePath(); ctx.clip();
+  ctx.lineCap="round";
+  for(const s of tracers) {
+    const a=flowPoint(m,((s.phase+phase)%1)*m.volume);
+    if(a.x<m.inlet.x-m.inlet.r*0.38 || a.x>m.outlet.x+m.outlet.r*0.39) continue;
+    const offset=a.r*(s.offset+0.025*Math.sin(23*a.u+14*s.phase));
+    const dx=Math.cos(a.angle),dy=Math.sin(a.angle);
+    const x=a.x-dy*offset,y=a.y+dx*offset;
+    const len=s.length/area(a.u);
+    const shine=0.78+0.22*Math.sin(36*a.u+s.phase*87);
+    ctx.globalAlpha=(0.14+0.77*s.depth**2)*(1-0.52*level)*shine;
+    if(s.depth<0.15) {
+      const size=9+14*s.radius;
+      ctx.drawImage(glint,x-size,y-size,size*2,size*2);
+    } else if(len>2) {
+      line(x,y,x+len*dx,y+len*dy,"#e1ffff",s.radius);
+    } else if(s.radius>2.6) {
+      disc(x,y,s.radius,"#39b0dc","#cdffff",1.35);
+      disc(x-0.9,y-1.15,s.radius*0.39,white);
+    } else {
+      disc(x,y,s.radius,white);
+    }
+  }
+  ctx.restore();
+}
+
+// On the inlet the shoulder hides the glass. On the outlet we see the bore,
+// its bevel and the inner seal. Both use the projected section eccentricity.
+function fitting(s,dir) {
+  const {r,depth:d}=s;
+  ctx.save(); ctx.translate(s.x,s.y); ctx.rotate(s.angle); ctx.scale(dir*r,r);
+  const metal=gradient(ctx.createLinearGradient(0,-1.18,0,1.18),[
+    [0,"#435878"],[0.09,"#758ead"],[0.2,"#bed3e9"],[0.27,"#d9e7f6"],
+    [0.42,"#a9bdd5"],[0.67,"#7085a3"],[0.815,"#425670"],
+    [0.876,"#334055"],[0.97,"#bc9e9d"],[1,"#ffdbc5"]
+  ]);
+  const bevel=gradient(ctx.createLinearGradient(0,-1.2,0,1.2),[
+    [0,"#bddfff"],[0.12,"#ffffff"],[0.39,"#b5c4df"],[0.69,"#53627b"],
+    [0.89,"#9b8390"],[1,"#ffe2ce"]
+  ]);
+  function cylinder(start,end,radius,fill,cap=false) {
+    ctx.beginPath();
+    ctx.moveTo(start,-radius);
+    ctx.ellipse(end,0,d*radius,radius,0,-Math.PI/2,Math.PI/2,dir<0);
+    ctx.lineTo(start,radius);
+    ctx.ellipse(start,0,d*radius,radius,0,Math.PI/2,-Math.PI/2,!cap && dir>0);
+    ctx.closePath(); ctx.fillStyle=fill; ctx.fill();
+  }
+  // Looking along the inlet, the pipe itself occludes the backs of both shoulders.
+  if(dir>0) {
+    cylinder(-0.56,-0.055,1.166,bevel,true);
+    cylinder(-0.77,-0.56,1.068,bevel,true);
+  }
+  const joint=dir>0?-0.72:-0.36;
+  cylinder(-6,joint,1.035,metal);
+  const shadow=gradient(ctx.createLinearGradient(-1.4+d,0,-0.38,0),[
+    [0,"#14234400"],[0.48,"#10244237"],[1,"#081327eb"]
+  ]);
+  cylinder(-1.4,joint,1.037,shadow);
+  cylinder(-0.77,-0.52,1.068,"#1e304b");
+  cylinder(-0.77,-0.619,1.068,metal);
+  cylinder(-0.648,-0.619,1.068,bevel);
+  cylinder(-0.56,-0.035,1.166,metal);
+  cylinder(-0.56,-0.52,1.166,bevel);
+  cylinder(-0.091,-0.061,1.166,"#16264163");
+  cylinder(-0.041,0,1.144,bevel);
+  const brush=createRng(441);
+  for(let i=0;i<300;i++) {
+    const y=brush()*2-1,off=dir*d*Math.sqrt(1.166**2-y*y);
+    line(-0.514+off,y,-0.1+off,y,i%2?"#fff8ee0f":"#1d305111",0.0035);
+    line(-4,y,-1.19+brush()*0.15,y,i%2?"#ecdfff0b":"#192f490c",0.004);
+  }
+  if(dir<0) {
+    const rim=gradient(ctx.createLinearGradient(-d,-1,d,1),[
+      [0,"#effaff"],[0.34,"#8baccb"],[0.65,"#3b526e"],[1,"#b3c7dd"]
+    ]);
+    function ring(rad,color,width) {
+      ctx.beginPath(); ctx.ellipse(0,0,d*rad,rad,0,0,TAU);
+      ctx.strokeStyle=color; ctx.lineWidth=width; ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.ellipse(0,0,d*1.144,1.144,0,0,TAU);
+    ctx.ellipse(0,0,d*0.93,0.93,0,0,TAU);
+    ctx.fillStyle=rim; ctx.fill("evenodd");
+    ring(1.144,"#ecf5ff",0.018);
+    ring(1.013,"#19334c",0.041);
+    ring(0.946,"#6ad8ff",0.032);
+    ctx.scale(d,1);
+    disc(0,0,0.94,gradient(ctx.createRadialGradient(0.22,0.21,0,0,0,0.95),[
+      [0,"#053f8800"],[0.59,"#00387144"],[1,"#061e43db"]
+    ]));
+  }
+  ctx.restore();
+}
+
+function station(x,y,n,r=36) {
+  disc(x,y,r,"#071533b8",white,4);
+  text(String(n),x-1,y+1,r*1.43,1.4*r,{family:serif,style:"italic",role:"station"});
+}
+function streamline(m,t,p) {
+  const {a,b,path}=m;
+  const progress=smootherstep(0.18,1.52,t);
+  const front=flowPoint(m,lerp(a.volume,b.volume,progress));
+  const points=[a,...path.filter(q=>q.x>a.x && q.x<front.x)];
+  ctx.save();
+  ctx.beginPath(); trace(points,0); ctx.lineTo(front.x,front.y);
+  ctx.lineCap="round"; ctx.lineWidth=p?7:10;
+  ctx.shadowBlur=15; ctx.shadowColor="#8eefff"; ctx.strokeStyle="#ffffffea";
+  ctx.stroke(); ctx.restore();
+  const phase=((t-1.52)*m.volume*0.156/(b.volume-a.volume))%1;
+  const marker=progress<1 ? front : flowPoint(m,lerp(a.volume,b.volume,phase));
+  const opacity=progress<1 ? fade(t,0.21,0.48)*(1-fade(progress,0.9,1))
+    : fade(phase,0.03,0.11)*(1-fade(phase,0.93,1));
+  layer(opacity,()=>{
+    ctx.drawImage(glint,marker.x-71,marker.y-71,142,142);
+    head(marker.x,marker.y,marker.angle,p?30:36,white);
+  });
+  for(const [i,s] of [a,b].entries()) {
+    const cy=s.y-s.r-(p?61:62);
+    layer(i?fade(t,1.14,1.47):1,()=>{
+      line(s.x,cy+(p?33:38),s.x,s.y-12,"#ffffffae",2);
+      disc(s.x,s.y,p?13:17,white);
+      station(s.x,cy,i+1,p?33:38);
+    });
+  }
+}
+
+function title(st,lead,main,width,size,offset=0) {
+  const {safe:S,isPortrait:p}=st;
+  text(lead,S.left+5,S.top+(p?39:33),p?51:46,width,
+    {align:"left",color:yellow,weight:600,role:"kicker"});
+  text(main,S.left+7,S.top+(p?151:135)+offset,size,width,
+    {align:"left",weight:800,letterSpacing:-2,role:"title"});
+}
+function opening(st,t) {
+  const {safe:S,isPortrait:p,W}=st;
+  const left=S.left+8, width=p?S.w-16:1180;
+  text("UNDERSTANDING",left,S.top+(p?39:38),p?52:55,width,
+    {align:"left",color:yellow,weight:600,role:"kicker"});
+  for(const [i,str] of ["BERNOULLI’S","EQUATION"].entries()) {
+    text(str,left,S.top+(p?151+i*133:151+i*163),p?138:182,width,
+      {align:"left",weight:800,letterSpacing:-4,role:"title"});
+  }
+  layer(fade(t,0.67,1.26)*(1-fade(t,3.28,3.64)),()=>{
+    ctx.save();
+    ctx.translate(p?W/2:1427,p?1501:863);
+    ctx.rotate(p?-0.072:-0.174);
+    // Set the two dynamic-pressure fractions on the same sloping baseline.
+    const runs=["P₁ +","ρv₁²","+ ρgh₁ = P₂ +","ρv₂²","+ ρgh₂"];
+    ctx.font="italic 400 52px "+serif;
+    const widths=runs.map(str=>ctx.measureText(str).width);
+    const span=widths.reduce((a,b)=>a+b)+4*16;
+    const scale=Math.min((p?882:766)/span,1.16);
+    ctx.scale(scale,scale);
+    let cursor=-span/2;
+    runs.forEach((str,i)=>{
+      const w=widths[i],x=cursor;
+      if(i%2) {
+        math(str,x+w/2,-27,46,w);
+        line(x,0,x+w,0,white,2.6);
+        text("2",x+w/2,25,43,w,{family:serif,weight:400,role:"formula"});
+      } else math(str,x+w/2,0,52,w+1);
+      cursor+=w+16;
+    });
+    ctx.restore();
+    const x=p?733:1478,y=p?1397:759,X=p?610:1364,Y=p?1124:625;
+    ctx.beginPath(); ctx.moveTo(x,y); ctx.quadraticCurveTo(x-4,Y+74,X,Y);
+    ctx.lineWidth=5; ctx.strokeStyle=white; ctx.stroke();
+    head(X,Y,Math.atan2(-74,X-x+4),29,white);
+  });
+}
+function cut(s,color) {
+  const ry=s.r*0.91,rx=s.depth*ry;
+  ctx.save(); ctx.translate(s.x,s.y); ctx.rotate(s.angle);
+  const tint=gradient(ctx.createLinearGradient(-rx,-ry,rx,ry),[
+    [0,color+"ab"],[0.41,"#082653bb"],[0.75,"#0d396aa6"],[1,color+"9c"]
+  ]);
+  // A shadow on the far edge separates the face from the bright glass rim.
+  ctx.beginPath(); ctx.ellipse(0,0,rx,ry,0,0,TAU);
+  ctx.lineWidth=9; ctx.strokeStyle="#001c4385"; ctx.stroke();
+  ctx.fillStyle=tint; ctx.fill();
+  ctx.lineWidth=4; ctx.strokeStyle=color; ctx.stroke();
+  ctx.clip();
+  for(let y=-ry-rx;y<ry+rx;y+=15) line(-rx,y+rx,rx,y-rx,color+"96",2);
+  ctx.restore();
+}
+
+function comparison(st,m,t,force) {
+  const {W,safe:S,isPortrait:p}=st;
+  const color=force?yellow:ice;
+  title(st,force?"STATIC PRESSURE":"CONTINUITY",force?"PRESSURE FORCES":"FLOW SPEED",p?S.w-10:1070,p?100:force?88:104,!p && force?-23:0);
+  math(force?"F = P A":"A₁v₁ = A₂v₂",p?W/2:1495,p?460:183,p?86:84,p?S.w:595,color);
+  const top=p?606:force?279:327;
+  for(const [i,s] of [m.a,m.b].entries()){
+    const {x,y,r}=s;
+    const sign=i?-1:1;
+    const reveal=fade(t,(force?9.12:4.19)+i*0.14,(force?9.48:4.53)+i*0.14);
+    layer(reveal,()=>{
+      cut(s,color);
+      const label=force?["30 kPa","24 kPa"][i]:["40 cm²","20 cm²"][i];
+      const dy=force?top:top+3;
+      line(x,dy+35,x,y-r*0.91,color,2.5);
+      disc(x,y-r*0.91,5,color);
+      station(x-(p?95:105),dy,i+1,p?27:28);
+      text(label,x+36,dy,force?46:48,p?192:212,{role:"section"});
+      ctx.save();
+      ctx.shadowColor="#00214f"; ctx.shadowBlur=9;
+      if(force) {
+        const len=(p?114:211)*(i?0.8:1);
+        for(let j=-2;j<=2;j++){
+          const off=j*0.29;
+          const end=x-sign*s.depth*r*Math.sqrt(0.91**2-off**2);
+          const grow=fade(t,9.21+Math.abs(j)*0.065,9.72+Math.abs(j)*0.065);
+          if(grow>0) arrow(end-sign*len*grow,y+r*off,end,y+r*off,yellow,
+            (p?6:8)*Math.sqrt(grow),Math.min(p?21:26,len*grow));
+        }
+      } else {
+        const speed=fade(t,4.48+i*0.88,5.04+i*0.88);
+        if(speed>0.05) {
+          const length=(p?121:204)*(i+1)*speed;
+          arrow(x-length/2,y,x+length/2,y,white,p?10:12,Math.min(p?32:43,length));
+        }
+        layer(speed,()=>text(i?"4 m/s":"2 m/s",x,p?1112:791,p?63:60,p?360:420,{color:ice,role:"speed"}));
+      }
+      ctx.restore();
+    });
+  }
+  if(force) layer(fade(t,9.32,9.68)*(1-fade(t,14.22,14.48)),()=>pressurePlot(st,m,t));
+  else layer(fade(t,6.36,6.91)*(1-fade(t,8.72,9.05)),()=>{
+    const y=p?1312:791;
+    math("Q",W/2-(p?131:108),y,p?78:64,88);
+    text("= 8 L/s",W/2+(p?44:38),y,p?78:64,p?242:211,{family:serif,weight:400,role:"formula"});
+  });
+}
+function pressurePlot(st,m,t) {
+  const {W,isPortrait:p}=st;
+  const from=m.a.x, to=m.b.x, top=p?1140:732, bottom=p?1394:859;
+  const pressureY=u=>lerp(top,bottom,(1/area(u)**2-1)/3);
+  const progress=fade(t,9.76,12.68);
+  const end=lerp(from,to,progress);
+  ctx.save();
+  ctx.setLineDash([8,9]);
+  for(const y of [top,bottom]) line(from,y,to,y,"#ffffff78",2);
+  ctx.restore();
+  for(const [i,y] of [top,bottom].entries()) {
+    text(i?"24 kPa":"30 kPa",from-24,y,p?36:34,p?139:167,{align:"right",role:"axis"});
+  }
+  line(from,top-17,from,bottom+18,"#e1ecffac",2);
+  if(progress>0) {
+    ctx.beginPath();
+    for(let i=0;i<=120;i++){
+      const x=lerp(from,end,i/120);
+      ctx.lineTo(x,pressureY(m.worldX(x)/W));
+    }
+    ctx.lineWidth=6; ctx.strokeStyle=yellow; ctx.stroke();
+    ctx.lineTo(end,bottom+4); ctx.lineTo(from,bottom+4); ctx.closePath();
+    const fill=ctx.createLinearGradient(0,top,0,bottom);
+    fill.addColorStop(0,"#ffd45852"); fill.addColorStop(1,"#ffd45804");
+    ctx.fillStyle=fill; ctx.fill();
+    const u=m.worldX(end)/W, y=pressureY(u);
+    // Tie the current plot sample back to the same station on the contraction.
+    layer(fade(progress,0.04,0.16)*(1-fade(progress,0.84,0.98)),()=>{
+      const wall=m.a.y+m.a.r*Math.sqrt(area(u));
+      ctx.save(); ctx.setLineDash([6,6]); line(end,wall,end,y,"#ffdd81cc",2.5); ctx.restore();
+      disc(end,wall,6,yellow,"#825a16",2);
+    });
+    disc(end,y,9,yellow);
+  }
+  layer(fade(t,12.27,12.76),()=>{
+    const x=to+(p?42:62);
+    line(x,top+5,x,bottom-5,yellow,3);
+    head(x,top,-Math.PI/2,18,yellow); head(x,bottom,Math.PI/2,18,yellow);
+    text("−6 kPa",to-5,top+(p?78:56),p?46:43,p?198:300,{align:"right",color:yellow,role:"delta"});
+  });
+}
+
+function elevation(st,m,t) {
+  const {isPortrait:p,safe:S}=st;
+  title(st,"ELEVATION","A HIGHER OUTLET",p?S.w-10:1010,p?98:108);
+  layer(fade(t,15.36,15.68),()=>{
+    math("ρg Δh",S.left+119,S.top+(p?291:276),p?80:76,211,coral);
+    layer(fade(t,17.08,17.42),()=>{
+      text("= 9.81 kPa",S.left+231,S.top+(p?291:276),p?74:69,490,
+        {family:serif,weight:400,color:coral,role:"formula",align:"left"});
+    });
+  });
+  layer(fade(t,14.82,15.01),()=>{
+    const x=p?940:1769, y1=m.a.y, y2=m.b.y;
+    // Contrast behind the dimension keeps it legible across water, metal and air.
+    ctx.save(); ctx.shadowBlur=5; ctx.shadowColor="#001337";
+    ctx.save(); ctx.setLineDash([12,9]);
+    for(const s of [m.a,m.b]){
+      line(s.x+20,s.y,x+27,s.y,"#031334a6",5);
+      line(s.x+20,s.y,x+27,s.y,white,2.5);
+    }
+    ctx.restore();
+    line(x,y1-9,x,y2+9,"#061332ad",8);
+    line(x,y1-9,x,y2+9,coral,5);
+    head(x,y1,Math.PI/2,25,coral); head(x,y2,-Math.PI/2,25,coral);
+    ctx.restore();
+    const y=(y1+y2)/2+(p?42:0);
+    if(t<15.65) {
+      layer(fade(t,15,15.2),()=>math("Δh",x-81,y,62,130,coral));
+    } else text("1 m",x-33,y,p?58:62,180,{align:"right",role:"dimension",color:coral});
+  });
+  layer(fade(t,16.23,16.67),()=>{
+    text("Water density",p?540:1488,p?1435:719,p?40:38,469,{weight:500,role:"term"});
+    text("ρ = 1,000 kg/m³",p?540:1488,p?1517:798,p?62:54,550,{family:serif,weight:400,role:"formula"});
+  });
+}
+function answer(st,t) {
+  const {safe:S,isPortrait:p}=st;
+  title(st,"PRESSURE DROP","15.81 kPa",p?S.w-12:905,p?155:180);
+  // Measure the four runs together so the symbol sizes stay consistent across font fallbacks.
+  const terms=[["P₁ − P₂ =",yellow],["½ρ(v₂² − v₁²)",ice],["+",white],["ρg Δh",coral]];
+  const gap=15;
+  ctx.save();
+  ctx.font="italic 400 66px "+serif;
+  const widths=terms.map(([str])=>ctx.measureText(str).width);
+  ctx.restore();
+  const scale=Math.min(1,((p?S.w-36:930)-gap*3)/widths.reduce((a,b)=>a+b));
+  let left=S.left+14;
+  terms.forEach(([str,color],i)=>{
+    const w=widths[i]*scale;
+    math(str,left+w/2,S.top+(p?304:307),66*scale,w+1,color);
+    left+=w+gap;
+  });
+  const x=p?540:1497, offset=p?210:176;
+  const labels=p?1438:729, values=p?1526:811;
+  text("Speed",x-offset,labels,p?46:42,281,{color:ice,role:"term"});
+  text("6.00 kPa",x-offset,values,p?64:58,p?306:280,{role:"term"});
+  layer(fade(t,19.73,20.15),()=>{
+    text("+",x,values,67,68,{weight:400,role:"operator"});
+    text("Height",x+offset,labels,p?46:42,281,{color:coral,role:"term"});
+    text("9.81 kPa",x+offset,values,p?64:58,p?306:280,{role:"term"});
+  });
+}
+function caption(st,t) {
+  if(!showCaptions || t<4) return;
+  const cue=captions.find(c=>t>=c.start && t<c.end);
+  if(!cue) return;
+  const {safe:S,isPortrait:p,W}=st;
+  const onRight=!p && t>=14.5;
+  layer(fade(t,cue.start,cue.start+0.14)*(1-fade(t,cue.end-0.15,cue.end)),()=>{
+    text(cue.text,onRight?1390:W/2,S.bottom-(p?56:43),p?40:37,onRight?845:S.w-28,
+      {role:"caption",weight:500,shadowBlur:13,shadowColor:"#02071c"});
+  });
+}
+
+let bg, cached;
+stage.onResize(()=>{ bg=null; cached=null; });
+stage.start((t,st)=>{
+  const {W,H,isPortrait:p}=st;
+  const camera=shot(st,t),{level,screen}=camera;
+  if(!bg) bg=backdrop(W,H);
+  // Hold the native shell for each settled geometry, independent of zoom and time.
+  const locked=level===0 || level===1;
+  if(cached?.level!==level) {
+    const m=pipeModel(st,level);
+    let still=null;
+    if(locked) {
+      still=surface(W,H);
+      shell(m,level);
+      still.getContext("2d").drawImage(st.canvas,0,0);
+    }
+    cached={m,level,still};
+  }
+  const {m,still}=cached;
+  ctx.drawImage(bg,0,0);
+  st.useCamera(camera,()=>{
+    if(still) ctx.drawImage(still,0,0);
+    else shell(m,level);
+    water(m,t,level);
+    fitting(m.inlet,1); fitting(m.outlet,-1);
+    layer(1-fade(t,3.28,3.64)+fade(t,14.67,14.87),()=>streamline(m,t,p));
+  });
+  const view={a:screen(m.a),b:screen(m.b),worldX:camera.worldX};
+  if(t<3.89) opening(st,t);
+  else if(t<9.08) comparison(st,view,t,false);
+  else if(t<14.49) comparison(st,view,t,true);
+  else if(t<19.42) elevation(st,view,t);
+  else answer(st,t);
+  caption(st,t);
+});
+
+</script>
+</body>
+</html>

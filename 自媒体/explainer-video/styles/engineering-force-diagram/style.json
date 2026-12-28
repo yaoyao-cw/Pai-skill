@@ -1,0 +1,53 @@
+{
+  "id": "engineering-force-diagram",
+  "station": "06-science-3d",
+  "stationTitleEn": "How Things Work & 3D Cutaways",
+  "stationTitleZh": "万物原理与三维视觉奇观",
+  "order": 105,
+  "titleEn": "Engineering Force Diagram",
+  "titleZh": "工程受力图解",
+  "taglineEn": "Follow a streamline through a narrowing pipe as section cuts, pressure forces and equations explain the flow.",
+  "taglineZh": "跟随流线穿过渐缩弯管，用剖面、压力箭头和公式看懂水流的变化。",
+  "palette": [
+    "#073782",
+    "#080F28",
+    "#900037",
+    "#49DEFF",
+    "#FFD458",
+    "#FAFCFF"
+  ],
+  "bgm": "editorial_pulse",
+  "demoTitleEn": "Understanding Bernoulli’s Equation",
+  "demoTitleZh": "理解伯努利方程",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js orthographic projection",
+    "Canvas 2D",
+    "Variable-area flow",
+    "Pressure vectors",
+    "Section plots"
+  ],
+  "bestForEn": [
+    "Fluid mechanics and hydraulics",
+    "Free-body diagrams and force balances",
+    "Worked engineering examples"
+  ],
+  "bestForZh": [
+    "流体力学与水力学",
+    "受力分析与力的平衡",
+    "工程计算实例"
+  ],
+  "benchmarkChannel": {
+    "name": "The Efficient Engineer",
+    "handle": "@TheEfficientEngineer",
+    "url": "https://www.youtube.com/@TheEfficientEngineer",
+    "subscribers": 1520000,
+    "subscribersDisplay": "1.52M",
+    "referenceVideo": "https://www.youtube.com/watch?v=DW4rItB20h4",
+    "referenceTitle": "Understanding Bernoulli's Equation"
+  }
+}

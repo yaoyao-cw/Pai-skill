@@ -2,8 +2,7 @@
 
 - Skill: `holo-card`
 - Upstream: https://github.com/LerSent001/holo-card
-- License: MIT
 - Synced: 2026-09-09
-- Note: 分层全息卡片 skill：视差、轮廓光与可选 API 工作流。
+- Session use: 从图片生成可交互全息卡（分层、视差、轮廓光）
 
-This directory is a snapshot of upstream skill files for PAI's agent skill library. Prefer the upstream repo for updates.
+This snapshot is the upstream `skills/holo-card/` instruction + helper layer (`SKILL.md`, agents, references, scripts, renderer assets, tests). Upstream also ships `packages/holo-card-api/` and demo media. Install from upstream if you need the standalone API service.

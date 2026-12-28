@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Common orbit</title>
+</head>
+<body>
+<script type="module">
+import { ExplainerStage } from "../../runtime/stage.js";
+import { THREE, createPhysicalWorld, PhysicalMaterials, drawMonumentType, drawPhysicalCaption } from "../../runtime/physical-world.js";
+import { lerp, smoothstep, TAU } from "../../runtime/motion.js";
+
+const acts = [
+  ["The conductor", "One pulse sets the agents in motion."],
+  ["Murmuration", "Independent orbits gather around the core."],
+  ["Phase lock", "Each agent finds its place on the sphere."],
+  ["One formation", "All 180 now turn together."],
+];
+const chapters = acts.map(([title], i) => ({ title, start: i * 5, end: (i + 1) * 5 }));
+const captions = acts.map(([, text], i) => ({ text, start: i * 5 + 0.2, end: (i + 1) * 5 - 0.15 }));
+const st = new ExplainerStage({
+  id: "agent-swarm-orch", title: "Common orbit", duration: 20, chapters, captions,
+  events: [{ t: 0.5, sfx: "sub_hit" }, { t: 6, sfx: "whoosh" }, { t: 14.8, sfx: "chime" }]
+});
+st.meta.narration = captions.map(cue => cue.text).join(" ");
+st.meta.bgm = "cyber_grid";
+const world = createPhysicalWorld("noir-maquette", { shadowSpan: 8 });
+const { scene, camera } = world;
+
+function mesh(geometry, material, parent = scene) {
+  const part = new THREE.Mesh(geometry, material);
+  part.castShadow = part.receiveShadow = true;
+  parent.add(part);
+  return part;
+}
+
+const coreHeight = 3.55;
+const coreMaterial = PhysicalMaterials.brushedMetal("#E8BC68", 0.74, 0.16);
+coreMaterial.emissive.set("#FFD08B");
+coreMaterial.emissiveIntensity = 1.7;
+const core = mesh(new THREE.IcosahedronGeometry(0.59, 2), coreMaterial);
+core.position.y = coreHeight;
+const bronze = PhysicalMaterials.brushedMetal("#AE771E");
+const armature = new THREE.Group();
+core.add(armature);
+for (const tilt of [-0.58, 0.58]) {
+  const collar = mesh(new THREE.TorusGeometry(0.86, 0.047, 10, 96), bronze, armature);
+  collar.rotation.set(0.95, tilt, tilt * 0.7);
+}
+const lamp = new THREE.PointLight(0xffc069, 23, 10, 2);
+lamp.position.copy(core.position);
+scene.add(lamp);
+
+// Nine triangles per icosahedral face. Their 180 centroids become the landing
+// sites on the shell, preserving exact threefold symmetry on each face.
+const shell = new THREE.IcosahedronGeometry(1, 2);
+const positions = shell.getAttribute("position");
+const nodes = [];
+for (let i = 0; i < positions.count; i += 3) {
+  const site = new THREE.Vector3();
+  for (let v = 0; v < 3; v++) site.add(new THREE.Vector3().fromBufferAttribute(positions, i + v));
+  nodes.push(site.normalize());
+}
+shell.dispose();
+const skin = PhysicalMaterials.brushedMetal("#FFFFFF", 0.78, 0.23);
+const swarm = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), skin, 180);
+swarm.castShadow = swarm.receiveShadow = true;
+swarm.frustumCulled = false;
+scene.add(swarm);
+const tool = new THREE.Object3D();
+const cyan = new THREE.Color("#38BDF8"), brass = new THREE.Color("#F4AE42");
+nodes.forEach((_, i) => swarm.setColorAt(i, Math.floor(i / 9) % 3 === 0 ? cyan : brass));
+swarm.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+const flight = new THREE.Vector3(), goal = new THREE.Vector3();
+const up = new THREE.Vector3(0, 1, 0);
+const projected = new THREE.Vector3();
+function arrange(t, portrait) {
+  const lock = smoothstep(8.0, 15.0, t);
+  const turn = t * 0.19;
+  core.rotation.y = t * 0.38;
+  core.scale.setScalar(1 + 0.07 * Math.sin(t * 2.8));
+  armature.rotation.z = 0.4 + t * 0.23;
+  camera.position.set(portrait ? 2.4 : 3.6, coreHeight + 2.2, 12.8);
+  camera.lookAt(0, coreHeight, 0);
+  camera.updateMatrixWorld();
+  let left = Infinity, right = -Infinity, bottom = Infinity, top = -Infinity;
+  nodes.forEach((site, i) => {
+    const stream = Math.floor(i / 30);
+    const a = TAU * (i % 30) / 30 + stream * 0.24 + turn * (1.1 + stream * 0.075);
+    const r = 2.85 + 0.42 * Math.sin(3 * a + stream * 0.65);
+    flight.set(r * Math.cos(a), 0.38 * (stream - 2.5) + 1.72 * Math.sin(2 * a + stream * 0.42), r * Math.sin(a));
+    goal.copy(site).applyAxisAngle(up, turn).multiplyScalar(2.75);
+    tool.position.copy(flight).lerp(goal, lock);
+    tool.position.y += coreHeight;
+    tool.rotation.set(0.35 + site.y + t * (1 - lock), turn + i * 0.47, a * (1 - lock));
+    tool.scale.set(lerp(0.19, 0.165, lock), 0.132, lerp(0.30, 0.165, lock));
+    tool.updateMatrix();
+    swarm.setMatrixAt(i, tool.matrix);
+    projected.copy(tool.position).applyMatrix4(camera.matrixWorldInverse);
+    const radius = tool.scale.z;
+    left = Math.min(left, (projected.x - radius) / -projected.z);
+    right = Math.max(right, (projected.x + radius) / -projected.z);
+    bottom = Math.min(bottom, (projected.y - radius) / -projected.z);
+    top = Math.max(top, (projected.y + radius) / -projected.z);
+  });
+  swarm.instanceMatrix.needsUpdate = true;
+  const aspect = st.W / st.H;
+  const span = Math.max((right - left) / (aspect * 0.71), (top - bottom) / 0.64);
+  camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(span / 2));
+  camera.setViewOffset(st.W, st.H, st.W * (left + right) / (2 * span * aspect),
+    st.H * (-0.03 - (top + bottom) / (2 * span)), st.W, st.H);
+}
+
+st.start(t => {
+  // The physical compositors use logical width/height, including after a live aspect switch.
+  st.width = st.W;
+  st.height = st.H;
+  arrange(t, st.isPortrait);
+  camera.updateProjectionMatrix();
+  world.renderToStage(st);
+  const act = Math.min(3, Math.floor(t / 5));
+  drawMonumentType(st, {
+    text: acts[act][0], x: st.safe.left, y: st.safe.top + (st.isPortrait ? 50 : 6),
+    size: st.isPortrait ? 106 : 94, maxWidth: st.safe.w, alpha: 1,
+    color: "#F8FAFC",
+  });
+  const cue = captions[act];
+  if (t >= cue.start && t < cue.end) drawPhysicalCaption(st, cue.text, world.preset);
+});
+</script>
+</body>
+</html>

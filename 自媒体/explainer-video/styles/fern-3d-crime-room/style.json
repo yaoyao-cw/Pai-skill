@@ -1,0 +1,55 @@
+{
+  "id": "fern-3d-crime-room",
+  "station": "04-documentary",
+  "stationTitleEn": "Investigations, Scams & True Crime",
+  "stationTitleZh": "起底调查、塌房与真实悬案",
+  "order": 46,
+  "titleEn": "3D Isometric Crime Scene",
+  "titleZh": "三维案件空间还原",
+  "taglineEn": "A steel door swings open. Follow a seven-second walk through the vault, then read the route on the floor plan.",
+  "taglineZh": "钢门开启，镜头跟随人影走过金库走廊。七秒后，俯视蓝图显出完整路径。",
+  "palette": [
+    "#0A1420",
+    "#90A4AF",
+    "#72E6FF",
+    "#FFAA42",
+    "#FF3752",
+    "#F4F4EC"
+  ],
+  "bgm": "docu_drone",
+  "demoTitleEn": "Seven Seconds in Room B (Director's Cut)",
+  "demoTitleZh": "B 室的七秒（导演剪辑版）",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js Physical World · noir-maquette",
+    "ACES filmic tone mapping and PCF soft shadows",
+    "Instanced architecture and articulated vault hardware",
+    "Procedural light shafts and seeded airborne dust",
+    "Two-link leg IK and camera-projected plan drawings"
+  ],
+  "bestForEn": [
+    "Spatial investigations",
+    "Witness timelines",
+    "Architectural cutaways"
+  ],
+  "bestForZh": [
+    "空间调查",
+    "目击时间线还原",
+    "建筑剖面演示"
+  ],
+  "featured": true,
+  "featuredRank": 7,
+  "benchmarkChannel": {
+    "name": "fern",
+    "handle": "@fern-tv",
+    "url": "https://www.youtube.com/@fern-tv",
+    "subscribers": 5770000,
+    "subscribersDisplay": "5.77M",
+    "referenceVideo": "https://www.youtube.com/watch?v=wkVygetgeRY",
+    "referenceTitle": "The Hunt for America's Smartest Killer"
+  }
+}

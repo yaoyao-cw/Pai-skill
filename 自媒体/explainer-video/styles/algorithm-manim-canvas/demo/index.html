@@ -1,0 +1,813 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Dijkstra vs A*: Watching Search Waves Collide</title>
+  <script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import { Vector2, SplineCurve } from "three";
+import { ExplainerStage } from "/core/runtime/stage.js";
+import { TAU, clamp, lerp, createRng, noise2D, smoothstep, smootherstep, withAlpha } from "/core/runtime/motion.js";
+
+// Map units are independent of the projection. Only the two bridges cross the river.
+const vec = (x, y) => new Vector2(x, y);
+const river = y => 500 + 32 * Math.sin(y * .014 - .5) - 14 * Math.cos(y * .027);
+const unit = 18;
+
+function buildMap(seed) {
+  const random = createRng(seed);
+  const nodes = [], edges = [], grid = [];
+  const extents = [[2,8],[1,10],[0,10],[0,11],[0,11],[1,11],[1,10],[3,9]];
+  for (const [r, [start,end]] of extents.entries()) {
+    grid[r] = [];
+    for (let c = start; c <= end; c++) {
+      const y = 88 * r + (random() - .5) * 40 + (c % 2) * 21 - 10;
+      const offset = (river(y) - 500) * (1 - Math.abs(c - 5.5) / 5.5);
+      const x = 88 * c + (c >= 6 ? 32 : 0) + offset + (random() - .5) * 34;
+      const node = { id: nodes.length, pos: vec(x,y), edges: [] };
+      grid[r][c] = node;
+      nodes.push(node);
+    }
+  }
+  const source = grid[4][0], goal = grid[3][11];
+  source.pos.set(-12,368);
+  goal.pos.set(1012,232);
+
+  function connect(a,b) {
+    if (!a || !b) return;
+    const length = a.pos.distanceTo(b.pos);
+    const cost = Math.ceil(length / unit) + (random() < .08 ? 1 : 0);
+    const edge = { a, b, cost, length };
+    edges.push(edge);
+    a.edges.push({ to:b, edge });
+    b.edges.push({ to:a, edge });
+  }
+
+  grid.forEach((row, r) => row.forEach((a, c) => {
+    const b = row[c+1], d = grid[r+1]?.[c], e = grid[r+1]?.[c+1];
+    if (c === 5 ? r === 1 || r === 6 : random() < .87) connect(a,b);
+    if (random() < .88) connect(a,d);
+    if (c === 5 || !b || !d || !e || random() > .62) return;
+    if (a.pos.distanceTo(e.pos) < b.pos.distanceTo(d.pos)) connect(a,e);
+    else connect(b,d);
+  }));
+  return {nodes, edges, source, goal};
+}
+
+const { nodes, edges, source, goal } = buildMap(406);
+
+// Each queue removal finalizes exactly one node. With straight-line h, the
+// triangle inequality and cost >= length / unit guarantee consistency.
+function solve(guided) {
+  const g = nodes.map(() => Infinity);
+  const h = nodes.map(n => guided ? n.pos.distanceTo(goal.pos) / unit : 0);
+  const open = new Set([source]);
+  const parent = [], via = [], order = [], rank = [], updates = [];
+  g[source.id] = 0;
+  const score = n => g[n.id] + h[n.id];
+  while (open.size) {
+    const current = [...open].sort((a,b) => score(a) - score(b) || a.id - b.id)[0];
+    open.delete(current);
+    rank[current.id] = order.length;
+    order.push(current);
+    if (current === goal) break;
+    for (const { to, edge } of current.edges) {
+      const next = g[current.id] + edge.cost;
+      if (next >= g[to.id]) continue;
+      parent[to.id] = current;
+      via[to.id] = edge;
+      g[to.id] = next;
+      open.add(to);
+      updates.push({ from:current, to, edge, step:order.length-1 });
+    }
+  }
+  const path = [];
+  for (let p = goal; p; p = parent[p.id]) path.unshift(p);
+  const route = path.slice(1).map((to,i) => {
+    const from = path[i];
+    return { from, to, edge:via[to.id] };
+  });
+  return { order, rank, updates, parent, via, path, route, cost:g[goal.id] };
+}
+
+const dijkstra = solve(false), astar = solve(true);
+const visits = dijkstra.order.length - astar.order.length;
+const first = 3.7, beat = 5/30;
+const finish = run => first + beat * (run.order.length - 1);
+
+const stage = new ExplainerStage({
+  id: "algorithm-manim-canvas",
+  title: "Dijkstra vs A*: Watching Search Waves Collide",
+  duration: 24, fps: 30, bg: "#100D25",
+  chapters: [
+    { start:0, end:first, title:"A river crossing" },
+    { start:first, end:finish(astar), title:"Two search rules" },
+    { start:finish(astar), end:finish(dijkstra), title:"The far bank" },
+    { start:finish(dijkstra), end:24, title:"One shortest path" }
+  ],
+  events: [
+    { t:1.7, sfx:"radar_ping" }, { t:2.9, sfx:"whoosh" },
+    { t:first, sfx:"data_tick" }, { t:finish(astar), sfx:"chime" },
+    { t:finish(dijkstra), sfx:"chime" }, { t:19.1, sfx:"whoosh" },
+    { t:21.7, sfx:"radar_ping" }
+  ]
+});
+const ink = "#130D2B", paper = "#FFFBFF", lilac = "#D9C6FF";
+const blue = "#A7C5FF", gold = "#FFF568";
+const serif = 'Baskerville, "Times New Roman", serif';
+const ctx = stage.ctx;
+const fade = (t,a,b,c,d) => smoothstep(a,b,t) * (1-smoothstep(c,d,t));
+
+function layer(w,h) {
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  return canvas.getContext("2d");
+}
+
+function gradient(g, x1,y1,x2,y2, colors) {
+  const paint = g.createLinearGradient(x1,y1,x2,y2);
+  colors.forEach((c,i) => paint.addColorStop(i/(colors.length-1),c));
+  return paint;
+}
+
+function glow(g, x,y,r, color, strength) {
+  if (strength <= 0) return;
+  const light = g.createRadialGradient(x,y,0,x,y,r);
+  light.addColorStop(0,withAlpha(color,strength));
+  light.addColorStop(.36,withAlpha(color,strength*.46));
+  light.addColorStop(1,withAlpha(color,0));
+  g.fillStyle = light;
+  g.fillRect(x-r,y-r,2*r,2*r);
+}
+
+function line(g,a,b,color,width) {
+  g.beginPath();
+  g.moveTo(a.x,a.y);
+  g.lineTo(b.x,b.y);
+  g.strokeStyle = color;
+  g.lineWidth = width;
+  g.stroke();
+}
+
+function disc(p,r,fill,stroke,width=1) {
+  ctx.beginPath();
+  ctx.arc(p.x,p.y,r,0,TAU);
+  if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+  if (stroke) { ctx.lineWidth = width; ctx.strokeStyle = stroke; ctx.stroke(); }
+}
+
+// The only random inputs to the print are the map seed and this grain plate.
+function ground(w,h) {
+  const g = layer(w,h), random = createRng(618);
+  g.fillStyle = gradient(g,0,0,w*.22,h,["#3C0B9A","#270C66","#140C32"]);
+  g.fillRect(0,0,w,h);
+  glow(g,.12*w,.23*h,Math.max(w,h)*.64,"#843BF4",.71);
+  glow(g,.87*w,.52*h,.71*w,"#5622B2",.5);
+  const pixels = g.getImageData(0,0,w,h);
+  for (let i=0; i<pixels.data.length; i+=4) {
+    const grain = (random()+random()-1)*10;
+    for (let k=0; k<3; k++) pixels.data[i+k] += grain;
+  }
+  g.putImageData(pixels,0,0);
+  return g.canvas;
+}
+
+// Every ink layer uses the same road samples. The bends are cartographic
+// detail, independent of edge costs and of the straight-line heuristic.
+const roads = new Map(edges.map((e,i) => {
+  const a = e.a.pos, b = e.b.pos;
+  const normal = vec(a.y-b.y,b.x-a.x).normalize();
+  const bridge = a.x < 500 && b.x > 500;
+  const samples = Array.from({length:17},(_,k) => {
+    const u = k/16;
+    const bend = bridge || !k || k===16 ? 0 : Math.sin(Math.PI*u) *
+      (9*noise2D(i,3*u,43) + 2.8*noise2D(i,11*u,16));
+    return a.clone().lerp(b,u).addScaledVector(normal,bend);
+  });
+  return [e,{bridge,samples}];
+}));
+
+// A cut-paper shoreline, sparse winding roads in the hills to the west,
+// denser blocks in the east and a recessed channel beneath the bridges.
+function atlas() {
+  const g = layer(2560,1820), random = createRng(73);
+  g.scale(2,2);
+  g.translate(140,145);
+  g.lineJoin = g.lineCap = "round";
+  function curve(points,color,width) {
+    g.beginPath();
+    for (const p of points) g.lineTo(p.x,p.y);
+    g.strokeStyle = color;
+    g.lineWidth = width;
+    g.stroke();
+  }
+  const shore = new SplineCurve([
+    [-52,150],[33,102],[65,26],[119,-68],[209,-37],[252,-27],[341,-76],
+    [466,-33],[585,-51],[716,-66],[787,8],[876,31],[954,22],[965,114],
+    [1047,170],[1060,267],[1037,320],[1060,401],[1020,505],[950,505],
+    [897,560],[849,691],[741,663],[639,678],[565,650],[477,692],
+    [359,658],[256,664],[211,566],[92,601],[21,475],[-63,397],[-34,270],[-52,150]
+  ].map(([x,y])=>vec(x,y))).getPoints(1400);
+  for (const p of shore) {
+    const n = (k,s) => noise2D(p.x/k,p.y/k,s);
+    p.add(vec(23*n(39,12)+10*n(9,4)+4*n(2,7), 26*n(32,3)+10*n(8,9)+4*n(2,1)));
+  }
+  g.beginPath();
+  for (const p of shore) g.lineTo(p.x,p.y);
+  g.closePath();
+  g.save();
+  g.shadowOffsetY = 12;
+  g.shadowBlur = 26;
+  g.shadowColor = "#0D042A";
+  g.fillStyle = gradient(g,0,-40,240,675,["#5827B8","#401586","#301269"]);
+  g.fill();
+  g.restore();
+  g.save();
+  g.clip();
+  glow(g,0,240,620,"#A261FF",.42);
+  glow(g,822,182,430,"#6531CF",.53);
+  // A shared distortion field keeps all local intersections joined.
+  const block = (x,y) => {
+    const roughness = 1-.68*smoothstep(200,870,x);
+    const bend = s => roughness*(49*noise2D(x/183,y/183,s)+
+      13*noise2D(x/54,y/54,s+1)+3*noise2D(x/11,y/11,s+2));
+    return vec(x+bend(5),y+bend(15));
+  };
+  for (const vertical of [true,false]) {
+    for (let d=-140; d<1150; d+=12) {
+      const points = [];
+      for (let l=-158; l<=1190; l+=5) {
+        points.push(vertical ? block(d,l) : block(l,d));
+      }
+      const major = (d+140)%60===0;
+      curve(points,withAlpha("#F4D3FF",major ? .45 : .13+random()*.12),major ? 1.15 : .72);
+    }
+  }
+  // Secondary avenues radiate from the eastern junctions.
+  for (const id of [13,36,38,59,70]) {
+    const center = nodes[id].pos;
+    for (let j=0; j<14; j++) {
+      const dir = vec(1,0).rotateAround(vec(0,0),j*TAU/14+.24);
+      const length = 70+random()*123;
+      const pts = Array.from({length:23},(_,i)=>{
+        const p = center.clone().addScaledVector(dir,i*length/22);
+        return p.lerp(block(p.x,p.y),.4);
+      });
+      curve(pts,"#E9CBFF4A",.91);
+    }
+  }
+  const water = Array.from({length:222},(_,i)=>{
+    const y = i*4-128;
+    return vec(river(y)+3*noise2D(6,y/10),y);
+  });
+  for (const sign of [-1,1]) {
+    for (let i=1; i<=8; i++) {
+      curve(water.map(p=>vec(p.x+sign*(18+i*3+i*i*1.7+2*i*noise2D(4,p.y/60)),p.y)),
+        withAlpha("#E4CBFF",.42-i*.042),.88);
+    }
+  }
+  curve(water,"#17072CA8",42);
+  curve(water,"#C2A1F8",38);
+  curve(water,"#200D54",35);
+  curve(water.map(p=>vec(p.x-3,p.y)),"#140731",27);
+  for (const road of roads.values()) {
+    if (!road.bridge) continue;
+    const {samples} = road;
+    curve(samples,"#15092F",17);
+    curve(samples,"#E2C4FF",12);
+    curve(samples,"#4A247B",9);
+  }
+  g.restore();
+  curve(shore,gradient(g,0,0,90,702,["#DFBFFF","#B791F3","#8252D5"]),1.6);
+  // Let the upper and lower coast dissolve into the title and the coda.
+  g.globalCompositeOperation = "destination-in";
+  const fade = g.createLinearGradient(0,-105,0,726);
+  for (const [at,opacity] of [[0,0],[.19,1],[.74,1],[1,.14]]) {
+    fade.addColorStop(at,withAlpha(paper,opacity));
+  }
+  g.fillStyle = fade;
+  g.fillRect(-140,-145,1280,910);
+  return g.canvas;
+}
+
+const map = atlas();
+let backdrop;
+
+// The wave crest is a level set around *settled* vertices. No screen-space
+// flood fill or accumulated particles, and no interpolation of the counters.
+const pitch = 12, nx = 107, ny = 75;
+function waveSamples(pos) {
+  const samples = [];
+  const cx = (pos.x+132)/pitch, cy = (pos.y+132)/pitch;
+  for (let y=Math.floor(cy)-9; y<=Math.ceil(cy)+9; y++) {
+    for (let x=Math.floor(cx)-9; x<=Math.ceil(cx)+9; x++) {
+      const d = ((x-cx)**2+1.4*(y-cy)**2)/81;
+      if (d < 1) samples.push([y*nx+x, (1-d)**2]);
+    }
+  }
+  return samples;
+}
+const kernels = nodes.map(n => waveSamples(n.pos));
+
+function wave(project, run, step, color, alpha) {
+  if (step < 0 || alpha <= 0) return;
+  const field = new Float32Array(nx*ny);
+  for (let i=0; i<=step; i++) {
+    const v = smoothstep(-.35,2.4,step-i);
+    for (const [j,weight] of kernels[run.order[i].id]) field[j] += v*weight;
+  }
+  // March the two isocontours. Interpolate crossings to sub-cell precision.
+  for (const level of [.18,.45]) {
+    ctx.beginPath();
+    for (let y=0; y<ny-1; y++) {
+      for (let x=0; x<nx-1; x++) {
+        const i = x+y*nx;
+        const a=field[i], b=field[i+1], c=field[i+nx+1], d=field[i+nx];
+        if (Math.max(a,b,c,d) < level || Math.min(a,b,c,d) >= level) continue;
+        let firstPoint = true;
+        function cross(v,w,u1,v1,u2,v2) {
+          if ((v<level) === (w<level)) return;
+          const t = (level-v)/(w-v);
+          const p = project((x+lerp(u1,u2,t))*pitch-132, (y+lerp(v1,v2,t))*pitch-132);
+          if (firstPoint) ctx.moveTo(p.x,p.y);
+          else ctx.lineTo(p.x,p.y);
+          firstPoint = !firstPoint;
+        }
+        cross(a,b,0,0,1,0);
+        cross(b,c,1,0,1,1);
+        cross(c,d,1,1,0,1);
+        cross(d,a,0,1,0,0);
+      }
+    }
+    ctx.strokeStyle = withAlpha(color,alpha*(level<.3 ? .34 : .9));
+    ctx.lineWidth = level<.3 ? 1.2 : 2.4;
+    ctx.stroke();
+  }
+}
+
+// Unfold in two axes. Both copies reach the same longitude before their
+// latitudes coincide, so the two routes never appear to cross one another.
+function framing(st, side, t, split) {
+  const { W, isPortrait:p, safe } = st;
+  const dual = smootherstep(.46,1,split);
+  const apart = smoothstep(0,.44,split);
+  // Follow the first crossing, then return to the shared optical center.
+  const travel = smootherstep(first,finish(astar),t);
+  const settle = smootherstep(finish(astar)+1,finish(dijkstra)+1,t);
+  const push = t < first ? smootherstep(0,2.6,t) : smootherstep(19.85,24,t);
+  const zoom = lerp(.973+.052*push,.964+.043*travel+.012*Math.sin(Math.PI*settle),split);
+  const drift = (14-24*travel)*(1-settle)*dual;
+  const center = W/2 + (p ? 0 : side*(safe.w/4+28)*dual);
+  const x = center+drift;
+  const lift = p ? side*(178*apart+172*dual) : side*138*apart*(1-smoothstep(.73,1,split));
+  const y = lerp(p?949:555,p?854:520,dual) + lift - (p?46:56)*apart*(1-dual);
+  const sx = (p ? .805 : lerp(1.548,.724,smootherstep(.03,.95,split)))*zoom;
+  const sy = lerp(p ? 1.015 : .767,p ? .61 : .635,dual)*zoom;
+  const project = (u,v) => vec(x+(u-500)*sx, y+(v-310)*sy);
+  return { center,sx,sy,project,points:nodes.map(n=>project(n.pos.x,n.pos.y)) };
+}
+
+// Add any fraction of a road in either direction to the current canvas path.
+function trace(frame,edge,from,fraction=1,join=false) {
+  const {samples} = roads.get(edge);
+  const last = samples.length-1, stop = clamp(fraction)*last;
+  const at = i => samples[from===edge.a ? i : last-i];
+  const start = frame.points[from.id];
+  if (!join) ctx.moveTo(start.x,start.y);
+  let head = start;
+  for (let i=1; i<=Math.ceil(stop); i++) {
+    const p = i<=stop ? at(i) : at(i-1).clone().lerp(at(i),stop-i+1);
+    head = frame.project(p.x,p.y);
+    ctx.lineTo(head.x,head.y);
+  }
+  return head;
+}
+
+function text(str,x,y,size,color,opts={}) {
+  if (opts.alpha <= .01) return;
+  stage.drawText(str,x,y,{
+    size, color, family:serif, weight:400, baseline:"middle", align:"center",
+    shadowColor:withAlpha("#09051C",opts.alpha), shadowBlur:5, ...opts
+  });
+}
+
+// Highlight selected road costs during the comparison. The final close-up
+// reveals every addend on the route, including the price of the crossing.
+const examples = [[8,9],[11,12],[13,25],[26,27],[21,32],[49,60],[40,41],[52,63],[67,68],[59,70]]
+  .map(([a,b]) => nodes[a].edges.find(link => link.to === nodes[b]).edge);
+
+function weight(edge,frame,alpha,highlight) {
+  if (alpha <= .01) return;
+  const terminal = n => n===source || n===goal;
+  const i = terminal(edge.a) ? 10 : terminal(edge.b) ? 6 : 8;
+  const pt = roads.get(edge).samples[i];
+  const m = frame.project(pt.x,pt.y);
+  const size = highlight ? (stage.isPortrait?37:42) : 27;
+  if (highlight) {
+    const offset = stage.isPortrait ? 43 : 49;
+    line(ctx,vec(m.x,m.y+10),vec(m.x,m.y+offset-20),withAlpha(gold,.84*alpha),1.8);
+    m.y += offset;
+  }
+  text(edge.cost,m.x,m.y,size,highlight?"#FFFB9B":"#F4EBFF",{
+    alpha,role:"edge-cost",weight:700,strokeColor:ink,strokeWidth:highlight?6:5,shadowBlur:3
+  });
+}
+
+function flare(p,r,color) {
+  glow(ctx,p.x,p.y,r,color,.46);
+  for (const [dx,dy] of [[r*.87,0],[0,r*.61]]) {
+    const light = gradient(ctx,p.x-dx,p.y-dy,p.x+dx,p.y+dy,
+      [withAlpha(color,0),color,withAlpha(color,0)]);
+    line(ctx,vec(p.x-dx,p.y-dy),vec(p.x+dx,p.y+dy),light,2);
+  }
+}
+
+// Bake a small lit lens once per enamel color. The view faces +Z and the
+// key comes from the upper left. GGX specular + Fresnel at grazing angles
+// keeps the silhouettes readable even inside the additive search light.
+const lenses = new Map();
+function lens(p,r,color) {
+  if (!lenses.has(color)) {
+    const size = 96, g = layer(size,size), pixels = g.createImageData(size,size);
+    const base = [1,3,5].map(k=>(parseInt(color.slice(k,k+2),16)/255)**2.2);
+    const a2 = .22**2, k = .13;
+    const mask = n => n/(n*(1-k)+k);
+    for (let y=0; y<size; y++) for (let x=0; x<size; x++) {
+      const u = 2*(x+.5)/size-1, v = 2*(y+.5)/size-1;
+      const q = u*u+v*v;
+      if (q>=1) continue;
+      const z = Math.sqrt(1-q), i = 4*(y*size+x);
+      const nl = Math.max(0,-.48*u-.6*v+.64*z);
+      const nh = Math.max(0,(nl+z)/Math.sqrt(3.28));
+      const distribution = a2/(Math.PI*(nh*nh*(a2-1)+1)**2);
+      const spec = distribution*.055*mask(nl)*mask(z)/(4*z);
+      const rim = (1-z)**3;
+      for (let c=0; c<3; c++) {
+        const light = base[c]*(.51+.62*nl) + 3*spec + rim*(.38+.19*c);
+        pixels.data[i+c] = 255*clamp(light)**(1/2.2);
+      }
+      pixels.data[i+3] = 255*clamp((1-q)*size/4);
+    }
+    g.putImageData(pixels,0,0);
+    lenses.set(color,g.canvas);
+  }
+  ctx.drawImage(lenses.get(color),p.x-r,p.y-r,2*r,2*r);
+}
+
+function terminal(p,letter,t,size,arrived,alpha) {
+  const isStart = letter==="S", color = isStart ? "#F6EEFF" : gold;
+  const pulse = (t*.68+(isStart ? .1 : .6))%1;
+  const r = size + arrived*3;
+  flare(p,r*(2.85+arrived),color);
+  disc(p,r*(1.25+.94*pulse),null,withAlpha(color,.64*(1-pulse)**2),1.7);
+  // Registration marks stay attached to the goal as the maps pull apart.
+  if (!isStart) {
+    for (let i=0; i<12; i++) {
+      const a = TAU*i/12, len = i%3 ? .102 : .28;
+      const tick = k => vec(p.x+k*r*Math.cos(a),p.y+k*r*Math.sin(a));
+      line(ctx,tick(1.39),tick(1.39+len),withAlpha(color,i%3 ? .48 : .85),1.6);
+    }
+  }
+  disc(p,r+4.5,ink,withAlpha(color,.8),1.4);
+  lens(p,r,color);
+  disc(p,r,null,withAlpha(paper,.84),1.45);
+  text(letter,p.x,p.y+1,r*1.45,ink,{weight:700,shadowBlur:0,alpha,role:"endpoint"});
+}
+
+function routeStroke(run, frame, progress, size, t) {
+  if (progress<=0) return;
+  const {route, cost} = run, {points} = frame;
+  const cool = run === dijkstra;
+  ctx.save();
+  ctx.beginPath();
+  const start = points[source.id];
+  ctx.moveTo(start.x,start.y);
+  const units = progress * cost;
+  let spent = 0, head = start;
+  for (const { from, edge } of route) {
+    if (spent >= units) break;
+    const fraction = clamp((units-spent)/edge.cost);
+    head = trace(frame,edge,from,fraction,true);
+    spent += edge.cost;
+  }
+  ctx.shadowColor = cool ? "#867CFF" : "#FFDC29";
+  ctx.shadowBlur = size*2.9;
+  ctx.lineWidth = size*1.9;
+  ctx.strokeStyle = cool ? "#AA96FF5C" : "#FFCB3242";
+  ctx.stroke();
+  ctx.shadowBlur = size*1.42;
+  ctx.strokeStyle = cool ? blue : "#FFEB44";
+  ctx.lineWidth = size;
+  ctx.stroke();
+  ctx.shadowBlur = size*.8;
+  ctx.strokeStyle = cool ? "#FBFAFF" : "#FFFFA8";
+  ctx.lineWidth = size*.48;
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+  spent = 0;
+  for (const { to,edge } of route) {
+    spent += edge.cost;
+    if (spent > units || to===goal) continue;
+    const p = points[to.id];
+    lens(p,size*.94,cool?blue:gold);
+    disc(p,size*.94,null,cool?paper:"#FFFCB4",1.8);
+  }
+  if (progress<1) {
+    flare(head,size*6,cool?blue:gold);
+    disc(head,size*.79,paper);
+  } else {
+    const f = (t*.52)%1;
+    disc(head,size*(3+5*f),null,withAlpha(cool?blue:gold,.82*(1-f)),2);
+  }
+  ctx.restore();
+}
+
+function searchLayer(frame,run,step,color,t,alpha) {
+  const { points, project } = frame;
+  if (step < 0 || alpha <= 0) return;
+  const live = 1-smoothstep(finish(run),finish(run)+1.2,t);
+  ctx.save();
+  ctx.globalAlpha *= alpha;
+  ctx.globalCompositeOperation = "lighter";
+  for (let i=0; i<=step; i++) {
+    const p = points[run.order[i].id], age = step-i;
+    glow(ctx,p.x,p.y,88,color,.081+.14*live*(1-smoothstep(0,6,age)));
+  }
+  ctx.globalCompositeOperation = "source-over";
+  wave(project,run,step,color,live*.91);
+  if (run===astar && live>0 && step<run.order.length-1) {
+    // Hold a real, settled example while explaining h. Advancing the
+    // pointer on every queue removal makes a dashed line flicker at 6 Hz.
+    const anchor = [0,3,9,13,23,26,33,37].filter(i=>i<=step).at(-1);
+    const origin = points[run.order[anchor].id], target = points[goal.id];
+    const dir = target.clone().sub(origin).normalize();
+    const end = target.clone().addScaledVector(dir,-35);
+    const start = origin.clone().addScaledVector(dir,12);
+    const strength = fade(t,4.3,5.1,9.7,finish(run));
+    if (strength>0 && start.distanceTo(end)>23) {
+      ctx.save();
+      ctx.globalAlpha *= strength;
+      ctx.setLineDash([12,9]);
+      ctx.lineDashOffset = -t*39;
+      line(ctx,start,end,ink,5);
+      line(ctx,start,end,gold,2.8);
+      ctx.setLineDash([]);
+      for (const s of [-1,1]) {
+        const wing = end.clone().addScaledVector(dir,-14).addScaledVector(vec(-dir.y,dir.x),8*s);
+        line(ctx,end,wing,gold,3.7);
+      }
+      disc(origin,16,null,gold,2.2);
+      ctx.restore();
+    }
+  }
+  for (const u of run.order) {
+    if (u === source) continue;
+    const v = run.parent[u.id];
+    const f = clamp(step - run.rank[u.id]+1);
+    if (!f) break;
+    ctx.beginPath();
+    trace(frame,run.via[u.id],v,f);
+    ctx.strokeStyle = withAlpha(color,.94);
+    ctx.lineWidth = 3.5;
+    ctx.stroke();
+  }
+  // One ring per pending candidate, regardless of how many improvements it had.
+  const waiting = new Set();
+  for (const { from,to,edge,step:s } of run.updates) {
+    if (s > step) break;
+    if (run.rank[to.id] <= step) continue;
+    const u = clamp(step-s);
+    if (u<1) {
+      ctx.beginPath();
+      const end = trace(frame,edge,from,u);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 3.6;
+      ctx.stroke();
+      glow(ctx,end.x,end.y,18,color,.72);
+      disc(end,3.5,paper);
+    } else waiting.add(to);
+  }
+  for (const n of waiting) {
+    const p = points[n.id];
+    glow(ctx,p.x,p.y,22,color,.57*live);
+    disc(p,8.4,ink,withAlpha(color,.46+.54*live),2.7);
+  }
+  for (let i=0; i<=step; i++) {
+    const p = points[run.order[i].id], age = step-i;
+    const flash = (1-smoothstep(0,3,age))*live;
+    glow(ctx,p.x,p.y,24+16*flash,color,.47+.38*flash);
+    const radius = 8.4+3.6*flash;
+    disc(p,radius+1.7,ink);
+    lens(p,radius,color);
+    disc(p,radius,null,withAlpha(paper,.93),1.5);
+    if (flash>.02) disc(p,12+age*5,null,withAlpha(paper,flash*.98),1.8);
+  }
+  ctx.restore();
+}
+
+function diagram(st,run,frame,t,split,step) {
+  const { project, points, sx, sy } = frame;
+  const left = run===dijkstra;
+  const color = left ? blue : gold;
+  const result = smoothstep(finish(run)+.06,finish(run)+1.26,t);
+  const intro = (.27+.73*smoothstep(0,1.72,t))*(1-smoothstep(3.25,3.70,t));
+  const final = smoothstep(19.85,20.52,t);
+  const pathFocus = Math.max(intro*.5,result*.64,final);
+  // While the maps change scale, leave only the two glowing polylines in flight.
+  const countAlpha = smoothstep(.90,1,split);
+  const labelAlpha = left ? countAlpha : Math.max(countAlpha,1-smoothstep(.01,.21,split));
+  const land = (left ? 0 : 1-smoothstep(.015,.34,split))+smoothstep(.73,.98,split);
+  const r = lerp(4.2,5.8,split);
+
+  ctx.save();
+  ctx.lineJoin = ctx.lineCap = "round";
+  if (left) ctx.globalAlpha *= smoothstep(.02,.29,split);
+  const p0 = project(-140,-145);
+  ctx.save();
+  ctx.globalAlpha *= land;
+  ctx.save();
+  ctx.globalAlpha *= .93 - .32*split;
+  ctx.drawImage(map,p0.x,p0.y,1280*sx,910*sy);
+  ctx.restore();
+
+  ctx.beginPath();
+  for (const edge of edges) trace(frame,edge,edge.a);
+  ctx.lineWidth = lerp(2,1.85,split);
+  ctx.strokeStyle = withAlpha("#EDDCFF",.61-.32*pathFocus);
+  ctx.stroke();
+  for (const p of points) {
+    disc(p,r,ink,withAlpha(lilac,.92-.35*pathFocus),1.9);
+    disc(p,r*.45,withAlpha("#EFDCFF",.76-.41*pathFocus));
+  }
+  searchLayer(frame,run,step,color,t,split*(1-.46*result));
+  ctx.restore();
+  routeStroke(run,frame,Math.max(result,intro),lerp(st.isPortrait?10:12.5,7.4,split),t);
+  const weights = countAlpha*(1-smoothstep(0,.32,result));
+  for (const e of examples) weight(e,frame,weights,false);
+  if (!left && final>0) {
+    run.route.forEach(({edge},i) => weight(edge,frame,smoothstep(20.13+i*.114,20.43+i*.114,t),true));
+  }
+  const size = lerp(13,lerp(st.isPortrait ? 26 : 30,20,split),labelAlpha);
+  terminal(points[source.id],"S",t,size,0,labelAlpha);
+  terminal(points[goal.id],"G",t,size,Math.max(smoothstep(.89,1,result),smoothstep(.97,1,intro)),labelAlpha);
+  ctx.restore();
+}
+
+// Typeset a line as measured spans, including true italics and optical gaps.
+function lineOfType(parts, cx, y, width, alpha, role) {
+  if (alpha < .01) return;
+  ctx.save();
+  const widths = parts.map(([word,sz,,style="normal",weight=400,,tracking=0]) => {
+    if ("letterSpacing" in ctx) ctx.letterSpacing = tracking+"px";
+    ctx.font = style+" "+weight+" "+sz+"px "+serif;
+    return ctx.measureText(word).width;
+  });
+  ctx.restore();
+  const total = widths.reduce((sum,w,i) => sum+w+(parts[i][5] || 0),0);
+  const scale = Math.min(1,width/total);
+  let x = cx-total*scale/2;
+  for (const [i,[word,sz,color,style="normal",weight=400,gap=0,tracking=0]] of parts.entries()) {
+    x += gap*scale;
+    text(word,x+widths[i]*scale/2,y,sz*scale,color,{style,weight,role,alpha,letterSpacing:tracking*scale});
+    x += widths[i]*scale;
+  }
+}
+
+function silver(y,sz) {
+  return gradient(ctx,0,y-sz*.43,0,y+sz*.53,["#FFFFFF","#F6EEFF","#BCA0FF"]);
+}
+
+function opening(st,t) {
+  const { W, isPortrait:p, safe } = st;
+  const x = W/2, alpha = 1-smoothstep(2.38,2.93,t);
+  const lift = 10*(1-smootherstep(0,1.62,t));
+  const y = (p?233:165)+lift;
+  const titleInk = gradient(ctx,0,y-82,0,y+80,["#FFFFFF","#E9D9FF","#9061DC"]);
+  const name = ["DIJKSTRA",p?173:174,titleInk,"normal",400,0,p?7:15];
+  const vs = ["vs",p?86:90,lilac,"italic",400,p?0:48];
+  const star = ["A*",p?141:176,gold,"normal",700,40];
+  if (p) {
+    lineOfType([name],x,y,safe.w-44,alpha,"title");
+    lineOfType([vs,star],x,404+lift,safe.w,alpha,"title");
+    text("Watching",x,1462,73,lilac,{alpha,role:"subtitle",style:"italic"});
+    text("Search Waves Collide",x,1564,92,paper,{alpha,role:"subtitle",maxWidth:safe.w-30});
+  } else {
+    lineOfType([name,vs,star],x,y,safe.w-30,alpha,"title");
+    text("Watching Search Waves Collide",x,931,89,paper,{
+      alpha,role:"subtitle",maxWidth:safe.w-80,letterSpacing:1.3,shadowBlur:9
+    });
+  }
+}
+
+function comparison(st,run,x,t,count,alpha) {
+  const p = st.isPortrait, left = run===dijkstra;
+  const color = left ? blue : gold;
+  const y = p ? (left?193:893) : 124;
+  const eq = [["f(n) =",47,lilac,"italic"],["g(n)",47,left?blue:paper,"italic",400,15]];
+  if (!left) eq.push(["+ h(n)",47,gold,"italic",400,13]);
+  const alphaIn = smoothstep(3.28,3.58,t)*(1-smoothstep(18.76,19.09,t));
+  text(left?"Dijkstra":"A*",p?st.safe.left+13:x,y,p?79:90,left?silver(y,90):gold,{
+    alpha:alphaIn, role:"algorithm", weight:700, align:p?"left":"center", maxWidth:p?400:660
+  });
+  lineOfType(eq,p?st.safe.right-223:x,p?y+3:y+83,p?425:700,alphaIn,"priority");
+  const done = smoothstep(finish(run),finish(run)+.36,t);
+  const cy = p ? y+615 : 844;
+  lineOfType([
+    [String(count),p?78:85,color,"normal",700],
+    [count===1?"node visited":"nodes visited",p?44:46,paper,"normal",400,22]
+  ],x,cy,680,alpha,"counter");
+  if (done*alpha>.01) {
+    const length = done*alpha*104;
+    line(ctx,vec(x-length,cy+44),vec(x+length,cy+44),
+      gradient(ctx,x-length,0,x+length,0,[withAlpha(color,0),color,withAlpha(color,0)]),2);
+  }
+}
+
+function note(st,t) {
+  const lines = [
+    [3.35,6.45, "Dijkstra ranks nodes by cost so far."],
+    [6.45,10.1, "A* adds a straight-line estimate to G."],
+    [10.1,13.6, "A* reaches the goal in "+astar.order.length+" visits."],
+    [13.6,16.95, "Dijkstra keeps exploring the far bank."],
+    [16.95,19.03, "Dijkstra reaches the goal in "+dijkstra.order.length+" visits."]
+  ];
+  const p = st.isPortrait, x = st.W/2, y = st.safe.bottom-(p?56:40);
+  for (const [a,b,word] of lines) {
+    const alpha = fade(t,a,a+.28,b-.21,b);
+    if (alpha <= 0) continue;
+    text(word,x,y+7*(1-alpha),p?49:51,paper,{
+      alpha, style:"italic",role:"explanation",maxWidth:st.safe.w-36
+    });
+  }
+}
+
+// At the join, plumb lines link corresponding vertices of the two
+// independently computed solutions. The city stays visible as a faint print.
+function registration(st,a,b,split,t) {
+  const alpha = smoothstep(.015,.24,split)*(1-smoothstep(.61,.88,split));
+  if (alpha<=0) return;
+  const plate = framing(st,0,t,0), p = plate.project(-140,-145);
+  ctx.save();
+  ctx.globalAlpha = alpha*.37;
+  ctx.drawImage(map,p.x,p.y,1280*plate.sx,910*plate.sy);
+  ctx.globalAlpha = alpha*(1-smoothstep(.445,.485,split));
+  ctx.setLineDash([3,7]);
+  ctx.lineDashOffset = -t*24;
+  for (let i=0; i<astar.path.length; i++) {
+    const u = a.points[dijkstra.path[i].id], v = b.points[astar.path[i].id];
+    if (v.y-u.y<38) continue;
+    const tint = gradient(ctx,u.x,u.y,v.x,v.y,[blue,withAlpha(lilac,.39),gold]);
+    line(ctx,vec(u.x,u.y+15),vec(v.x,v.y-15),tint,1.8);
+  }
+  ctx.restore();
+}
+
+function ending(st,t) {
+  const { W, safe, isPortrait:p } = st;
+  const alpha = smoothstep(20.53,21.05,t);
+  const x = W/2, y = (p?233:148)+14*(1-alpha);
+  const same = fade(t,19.09,19.43,20.33,20.61);
+  text("Same route",x,(p?302:164)+16*(1-same),p?158:146,silver(p?302:164,155),{
+    alpha:same,weight:700,role:"match",maxWidth:safe.w-46
+  });
+  const part1 = [["A*",p?139:116,gold,"normal",700],["visited",p?121:111,paper,"normal",400,31]];
+  const part2 = [[String(visits),p?145:130,gold,"normal",700,p?0:35],
+    ["fewer nodes",p?110:111,paper,"normal",400,30]];
+  if (p) {
+    lineOfType(part1,x,y,safe.w-30,alpha,"result");
+    lineOfType(part2,x,y+151,safe.w-30,alpha,"result");
+  } else lineOfType([...part1,...part2],x,y,safe.w-90,alpha,"result");
+  const base = p ? 1512 : 935;
+  const label = smoothstep(19.06,19.48,t);
+  lineOfType([["Path cost",p?91:78,paper,"italic"],["=",p?83:73,lilac,"normal",400,24],
+    [String(astar.cost),p?124:100,gold,"normal",700,24]],x,base,safe.w-20,label,"cost");
+}
+
+stage.start((t,st) => {
+  if (!backdrop || backdrop.width!==st.W) backdrop = ground(st.W,st.H);
+  ctx.drawImage(backdrop,0,0);
+  // Pause briefly in register, with enough time to follow a pair of vertices.
+  const join = .59*smootherstep(18.72,19.47,t)+.41*smootherstep(19.71,20.28,t);
+  const split = smootherstep(2.64,3.69,t)*(1-join);
+  const clock = (t-first)/beat;
+  const left = split>0 && framing(st,-1,t,split);
+  const right = framing(st,1,t,split);
+  if (left) registration(st,left,right,split,t);
+  for (const [run,frame] of [[dijkstra,left],[astar,right]]) {
+    if (!frame) continue;
+    const step = Math.min(run.order.length-1,clock+1e-8);
+    diagram(st,run,frame,t,split,step);
+    const count = Math.max(0,Math.floor(step)+1);
+    if (split>0) comparison(st,run,frame.center,t,count,smoothstep(.85,1,split));
+  }
+  if (t<3) opening(st,t);
+  note(st,t);
+  if (t>19) ending(st,t);
+});
+</script>
+</body>
+</html>

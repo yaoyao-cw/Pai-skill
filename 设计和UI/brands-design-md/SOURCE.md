@@ -1,9 +1,8 @@
 # Source
 
-- Skill: `brands-design-md`
+- Reference: `brands-design-md`（无 SKILL.md）
 - Upstream: https://github.com/ricocc/brands-design-md
-- License: 未声明
 - Synced: 2026-09-09
-- Note: 品牌 DESIGN.md 参考库（仅 README + 各品牌 DESIGN.md，不含封面图/预览页）。
+- Session use: 品牌 DESIGN.md / tokens 参考库，给 AI 设计与前端当视觉上下文
 
-This directory is a snapshot of upstream skill files for PAI's agent skill library. Prefer the upstream repo for updates.
+This snapshot is README + registry + each brand's `DESIGN.md` and `tokens.json`. Previews, covers and CSS stay upstream.

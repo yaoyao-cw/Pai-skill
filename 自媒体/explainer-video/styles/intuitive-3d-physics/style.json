@@ -1,0 +1,53 @@
+{
+  "id": "intuitive-3d-physics",
+  "station": "03-ai-tech",
+  "stationTitleEn": "AI Workflows & Tech Reviews",
+  "stationTitleZh": "AI 工作流与科技横评",
+  "order": 28,
+  "titleEn": "Intuitive 3D Physics",
+  "titleZh": "直观三维物理演示",
+  "taglineEn": "Follow the red arrows around a gold circuit, then look inside the transistor to see what sets the electrons in motion.",
+  "taglineZh": "沿着红色箭头追踪金色回路中的电流，再进入晶体管内部，观察电子怎样形成导电沟道。",
+  "palette": [
+    "#000000",
+    "#FFCA22",
+    "#FF1018",
+    "#173DFF",
+    "#28ED42",
+    "#75E5FF"
+  ],
+  "bgm": "cyber_grid",
+  "demoTitleEn": "How Gate Voltage Controls Current in an N-Channel MOSFET",
+  "demoTitleZh": "栅极电压如何控制 N 沟道 MOSFET 的电流",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js",
+    "Orthographic camera",
+    "Phong shading",
+    "Electric field vectors",
+    "Canvas 2D labels"
+  ],
+  "bestForEn": [
+    "Transistors and circuits",
+    "Electric fields and charge transport",
+    "Vector diagrams in three dimensions"
+  ],
+  "bestForZh": [
+    "晶体管与电路原理",
+    "电场与电荷输运",
+    "三维矢量图解"
+  ],
+  "benchmarkChannel": {
+    "name": "Physics Videos by Eugene Khutoryansky",
+    "handle": "@EugeneKhutoryansky",
+    "url": "https://www.youtube.com/@EugeneKhutoryansky",
+    "subscribers": 1040000,
+    "subscribersDisplay": "1.04M",
+    "referenceVideo": "https://www.youtube.com/watch?v=Bine_PbyFSQ",
+    "referenceTitle": "Transistors - Field Effect and Bipolar Transistors:  MOSFETS and BJTs"
+  }
+}
