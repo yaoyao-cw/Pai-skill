@@ -1,0 +1,1205 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Inside the $3.42 Billion Midnight Ledger Trail</title>
+  <script type="importmap">{"imports":{"three":"../../vendor/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from "three";
+import { ExplainerStage } from "../../runtime/stage.js";
+import { createPhysicalWorld, PhysicalMaterials } from "../../runtime/physical-world.js";
+import { TAU, clamp, lerp, smoothstep, smootherstep, createRng, noise2D, formatNumber } from "../../runtime/motion.js";
+
+const total = 3420000000;
+const amount = "$" + formatNumber(total);
+const acts = [
+  { title: "Offshore Shell", text: "Three offshore firms shared one mailbox.", metric: "Reported cash" },
+  { title: "Phantom Audit", text: "The auditor’s signature was missing.", metric: "Unverified cash" },
+  { title: "Midnight Wire", text: "At midnight, Atlas sent it all to one shell.", metric: "Amount wired" },
+  { title: "Collapse", text: "By dawn, Atlas had filed for bankruptcy.", metric: "Cash left" },
+];
+const captions = acts.map(({ text }, i) => ({ start: i * 6, end: i * 6 + 6, text }));
+const stage = new ExplainerStage({
+  id: "magnates-corkboard",
+  title: "Inside the $3.42 Billion Midnight Ledger Trail",
+  duration: 24,
+  fps: 30,
+  chapters: acts.map(({ title }, i) => ({ title, start: i * 6, end: i * 6 + 6 })),
+  captions,
+  events: [
+    { t: 0.12, sfx: "click", gain: 0.7 },
+    { t: 1.45, sfx: "shutter", gain: 0.6 },
+    { t: 3.4, sfx: "click", gain: 0.55 },
+    { t: 4.88, sfx: "marker", gain: 0.44 },
+    { t: 5.48, sfx: "whoosh", gain: 0.62 },
+    { t: 6.62, sfx: "paper_flip", gain: 0.64 },
+    { t: 8.05, sfx: "marker", gain: 0.8 },
+    { t: 11.46, sfx: "whoosh", gain: 0.6 },
+    { t: 12.6, sfx: "keystroke", gain: 0.5 },
+    ...[13.1, 13.62, 14.06, 14.42, 14.7].map(t => ({ t, sfx: "data_tick", gain: 0.46 })),
+    { t: 15.2, sfx: "stamp", gain: 0.78 },
+    { t: 17.46, sfx: "whoosh", gain: 0.63 },
+    { t: 18.58, sfx: "shutter", gain: 0.58 },
+    { t: 19.08, sfx: "riser", gain: 0.64 },
+    { t: 21.2, sfx: "sub_drop", gain: 0.78 },
+  ],
+});
+stage.meta.narration = captions.map(cue => cue.text).join(" ");
+stage.meta.bgm = "docu_drone";
+const showCaptions = new URLSearchParams(location.search).get("nocap") !== "1";
+const world = createPhysicalWorld("noir-maquette", { floor: false, fogDensity: 0, exposure: 1.04 });
+const { scene, camera, renderer, sun, hemi, rim } = world;
+const V = THREE.Vector3;
+const serif = 'Georgia, "Times New Roman", serif';
+const sans = '"Helvetica Neue", Arial, sans-serif';
+const mono = '"Courier New", Courier, monospace';
+const ink = "#201f1e", oxblood = "#a51522", ivory = "#fff4dc";
+const pitch = 7.6;
+const centers = [0.08, 0.24, 0.03, 0.16].map((y, i) => new V(pitch * i, y, 0.18));
+
+// The desk is horizontal. The front of the cork is z = 0, with the lens on +Z.
+scene.background = new THREE.Color("#171213");
+scene.environmentIntensity = 0.24;
+hemi.intensity = 0.44;
+hemi.color.set("#a9cbff");
+hemi.groundColor.set("#66504d");
+sun.castShadow = false;
+sun.position.set(4, 3, 7);
+sun.color.set("#ffe7c5");
+sun.intensity = 0.19;
+rim.position.set(7, 2, 0.9);
+rim.color.set("#9ecaff");
+rim.intensity = 1.08;
+const key = new THREE.SpotLight(0xffdfb8, 178, 18, 0.69, 0.79, 2);
+key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048);
+key.shadow.camera.near = 1;
+key.shadow.camera.far = 16;
+key.shadow.bias = -0.00011;
+key.shadow.normalBias = 0.005;
+key.shadow.intensity = 0.86;
+scene.add(key, key.target);
+
+// All plates are exposed once on local canvases. Only the ink reveals change in time.
+function surface(w, h) {
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  return canvas.getContext("2d");
+}
+function texture(g, repeatX = 1, repeatY = 1) {
+  const map = new THREE.CanvasTexture(g.canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+  map.wrapS = map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(repeatX, repeatY);
+  return map;
+}
+function rect(g, x, y, w, h, color) {
+  g.fillStyle = color;
+  g.fillRect(x, y, w, h);
+}
+function rule(g, x, y, x2, y2, color = ink, weight = 2) {
+  g.strokeStyle = color;
+  g.lineWidth = weight;
+  g.beginPath();
+  g.moveTo(x, y);
+  g.lineTo(x2, y2);
+  g.stroke();
+}
+function type(g, str, x, y, size, face = mono, color = ink, align = "left", weight = 700, limit = 0) {
+  g.font = weight + " " + size + "px " + face;
+  if (limit) {
+    const width = g.measureText(str).width;
+    if (width > limit) g.font = weight + " " + size * limit / width + "px " + face;
+  }
+  g.textBaseline = "alphabetic";
+  g.textAlign = align;
+  g.fillStyle = color;
+  g.fillText(str, x, y);
+}
+function grain(g, seed, strength) {
+  const { width, height } = g.canvas;
+  const img = g.getImageData(0, 0, width, height);
+  const data = img.data, rng = createRng(seed);
+  for (let i = 0; i < data.length; i += 4) {
+    const n = (rng() + rng() - 1) * strength;
+    data[i] += n;
+    data[i + 1] += n;
+    data[i + 2] += n;
+  }
+  g.putImageData(img, 0, 0);
+}
+function stock(w, h, seed, paper = "#eddfc1") {
+  const g = surface(w, h), rand = createRng(seed);
+  rect(g, 0, 0, w, h, paper);
+  const patina = g.createLinearGradient(0, 0, w, h);
+  for (const [p, c] of [[0, "#76361c30"], [0.24, "#ffffff18"], [0.55, "#884c2109"], [1, "#64351038"]])
+    patina.addColorStop(p, c);
+  rect(g, 0, 0, w, h, patina);
+  for (let i = 0; i < 2200; i++) {
+    const x = w * rand(), y = h * rand();
+    rect(g, x, y, rand() * 9, 0.5 + rand(), rand() < 0.6 ? "#50250018" : "#fffbdf4a");
+  }
+  // Darken the cut edge and leave the inside of the paper white.
+  for (let inset = 0; inset < 7; inset++) {
+    g.strokeStyle = inset === 0 ? "#6c46299b" : inset === 1 ? "#fffce4d4" : "#6a3e1811";
+    g.strokeRect(inset + 0.5, inset + 0.5, w - 2 * inset - 1, h - 2 * inset - 1);
+  }
+  return g;
+}
+
+// An emulsion with graduated sky, distant haze and lit rooms behind individual panes.
+// Each facade uses a common vanishing point above the print.
+function city(seed, bank = false) {
+  const g = surface(960, 700), rng = createRng(seed);
+  const sky = g.createLinearGradient(40, 0, 170, 650);
+  sky.addColorStop(0, "#173960");
+  sky.addColorStop(0.54, "#8bb8cc");
+  sky.addColorStop(1, "#f4d9ac");
+  rect(g, 0, 0, 960, 700, sky);
+  const haze = g.createRadialGradient(805, 286, 5, 805, 286, 440);
+  haze.addColorStop(0, "#fff3cb");
+  haze.addColorStop(1, "#fff6e200");
+  rect(g, 0, 0, 960, 700, haze);
+  for (let i = 0; i < 1400; i++) {
+    const x = rng() * 1100 - 120, y = rng() * 560;
+    const n = noise2D(x * 0.003, y * 0.017, seed);
+    if (n < 0) continue;
+    g.fillStyle = "rgba(255,250,224," + n * 0.062 + ")";
+    g.beginPath();
+    g.ellipse(x, y, 25 + 120 * rng(), 1 + 16 * rng(), -0.12, 0, TAU);
+    g.fill();
+  }
+  function tower(x, y, left, right, rows, cols, night) {
+    const vp = [465, -760];
+    function side(end, lit) {
+      const point = (u, v) => {
+        const k = 1 + v * (900 - y) / (y + 760);
+        return [vp[0] + (lerp(x, end[0], u) - vp[0]) * k,
+                vp[1] + (lerp(y, end[1], u) - vp[1]) * k];
+      };
+      function quad(u, v, u2, v2, color) {
+        g.beginPath();
+        g.moveTo(...point(u, v));
+        g.lineTo(...point(u2, v));
+        g.lineTo(...point(u2, v2));
+        g.lineTo(...point(u, v2));
+        g.closePath();
+        g.fillStyle = color;
+        g.fill();
+      }
+      const detail = createRng(seed + end[0]);
+      quad(0, 0, 1, 1, lit ? "#192c3e" : "#09141f");
+      quad(0, 0, 1, 0.005, lit ? "#ffedcb" : "#90abba");
+      quad(0, 0.006, 1, 0.02, lit ? "#445866" : "#1d3447");
+      quad(0, 0.02, 1, 0.023, "#0a121c");
+      for (let i = 0; i < cols; i++) {
+        const u = i / cols, tint = 0.68 + rng() * 0.32;
+        for (let j = 1; j < rows; j++) {
+          const v = j / rows;
+          const occupied = rng() < (night ? 0.25 : 0.1);
+          // The skyline reflects across entire bays. Individual windows break the reflection.
+          const reflection = 1 - 0.45 * smoothstep(0.24 + 0.31*u, 0.28 + 0.31*u, v)
+            + 0.33 * Math.exp(-((v + 0.29*u - 0.34) ** 2) / 0.002);
+          const b = (lit ? 155 - 48 * u : 53 + 27 * u) * tint * (1 - 0.58 * v) * reflection + 13 * rng();
+          const pane = occupied ? (rng() < 0.42 ? "#ffcf77" : "#bb8960") :
+            "rgb(" + [b * 0.51, b * 0.93 + 8, b * 1.22 + 16].map(Math.round) + ")";
+          quad(u + 0.09 / cols, v, u + 0.91 / cols, v + 0.79 / rows, pane);
+          if (occupied) {
+            quad(u + 0.09 / cols, v, u + 0.91 / cols, v + 0.14 / rows, "#fff9df");
+            quad(u + 0.09 / cols, v + (0.39 + 0.39 * detail()) / rows, u + 0.91 / cols, v + 0.79 / rows, "#44332892");
+            if (detail() < 0.4) quad(u + 0.51 / cols, v, u + 0.65 / cols, v + 0.79 / rows, "#402b2a9c");
+          }
+          if (j % 5 === 0) {
+            quad(u, v - 0.25 / rows, u + 1 / cols, v, "#07111c");
+            quad(u, v - 0.24 / rows, u + 1 / cols, v - 0.18 / rows, lit ? "#88a7b5" : "#445764");
+          }
+        }
+        if (i % 3 === 0) {
+          quad(u, 0.006, u + 0.18 / cols, 1, "#07131f");
+          quad(u, 0.006, u + 0.09 / cols, 1, lit ? "#bbd8de" : "#547180");
+        }
+      }
+      quad(0, 0.01, 0.012, 1, lit ? "#fff3dd" : "#11171e");
+    }
+    side(left, false);
+    side(right, true);
+  }
+  tower(155, 305, [15, 352], [250, 369], 20, 10, true);
+  tower(779, 334, [678, 410], [858, 376], 24, 10, true);
+  tower(953, 96, [790, 194], [1020, 146], 25, 14, false);
+  tower(12, 63, [-110, 115], [123, 191], 27, 11, false);
+  if (bank) {
+    // Stone pediment, fluted portico and deep colonnade.
+    rect(g, 35, 318, 890, 386, "#171c20");
+    g.beginPath();
+    g.moveTo(0, 315);
+    g.lineTo(480, 83);
+    g.lineTo(960, 315);
+    g.fillStyle = "#6b6960";
+    g.fill();
+    for (const a of [0, 24, 42]) {
+      rule(g, 0, 315 + a, 480, 83 + a, "#c7bdae", 11);
+      rule(g, 480, 83 + a, 960, 315 + a, "#eee0c6", 11);
+    }
+    // Recessed medallion, dentil course and veins in the stone lintel.
+    for (let i = 0; i < 34; i++) {
+      const x = 17 + 28 * i, y = 149 + Math.abs(x - 480) * 232 / 480;
+      if (y < 292) rect(g, x, y, 15, 14, "#d3c3aa");
+    }
+    seal(g, 480, 245, 47, "M", "#ccc0ac");
+    const limestone = g.createLinearGradient(0, 299, 0, 415);
+    ["#ebe0cb","#968b78","#d7cdbc","#c0b7a6","#665f54"].forEach((c,i) => limestone.addColorStop([0,.14,.21,.84,1][i],c));
+    rect(g, 0, 299, 960, 110, limestone);
+    for (let i = 0; i < 8; i++) rule(g, i*135 + 8, 317, i*135 + 8, 395, "#6053434a", 2);
+    type(g, "M E R I D I A N    B A N K", 482, 376, 42, serif, "#fff9df", "center");
+    type(g, "M E R I D I A N    B A N K", 480, 374, 42, serif, ink, "center");
+    for (let i = 0; i < 7; i++) {
+      const x = 37 + i * 135;
+      const stone = g.createLinearGradient(x, 0, x + 80, 0);
+      ["#3d4140", "#827e71", "#dbcfb5", "#998f7b"].forEach((c, j) => stone.addColorStop(j / 3, c));
+      rect(g, x, 440, 78, 300, stone);
+      for (let c = 1; c < 8; c++) {
+        rect(g, x + c * 10, 440, 5, 300, "#2c2a2470");
+        rect(g, x + c * 10, 440, 1.5, 300, "#ffeec49e");
+      }
+      for (let j = 0; j < 4; j++) rect(g, x - 22 + j * 5, 407 + j * 10, 122 - j * 10, 8, stone);
+    }
+  } else {
+    tower(454, 88, [254, 222], [678, 152], 28, 18, true);
+    rule(g, 456, 90, 456, 42, "#212a31", 3);
+    rect(g, 453, 40, 6, 6, "#ff402b");
+    tower(188, 542, [40, 586], [301, 618], 8, 12, false);
+    tower(860, 465, [685, 565], [984, 499], 13, 12, true);
+  }
+  const burn = g.createRadialGradient(470, 252, 164, 460, 320, 617);
+  burn.addColorStop(0, "#070e1700");
+  burn.addColorStop(1, "#010711ba");
+  rect(g, 0, 0, 960, 700, burn);
+  grain(g, seed, 31);
+  return g.canvas;
+}
+
+function mailbox() {
+  const g = surface(960, 700);
+  rect(g, 0, 0, 960, 700, "#101313");
+  for (let i = 0; i < 9; i++) {
+    const x = (i % 3 - 1) * 420 + 270, y = (Math.floor(i / 3) - 1) * 256 + 222;
+    const metal = g.createLinearGradient(x, y, x + 400, y + 225);
+    ["#182431", "#52646e", "#344351", "#13191f"].forEach((c, j) => metal.addColorStop(j / 3, c));
+    rect(g, x, y, 408, 242, metal);
+    rule(g, x, y + 3, x + 400, y + 3, "#c9cec7", 5);
+    rule(g, x + 4, y + 4, x + 4, y + 238, "#8a9293", 4);
+    rule(g, x, y + 237, x + 405, y + 237, "#07090a", 7);
+    g.strokeStyle = "#918776";
+    g.lineWidth = 3;
+    g.strokeRect(x + 10, y + 10, 387, 220);
+    rect(g, x + 32, y + 40, 345, 33, "#090a0c");
+    rule(g, x + 32, y + 74, x + 377, y + 74, "#948470", 6);
+    rect(g, x + 28, y + 96, 236, 112, "#070a10");
+    rect(g, x + 36, y + 102, 220, 97, i === 4 ? "#ffe3a0" : "#948167");
+    for (const dx of [48,244]) {
+      rect(g,x+dx-4,y+147,8,8,"#3f2e20");
+      rule(g,x+dx-4,y+151,x+dx+4,y+151,"#f8dda6",2);
+    }
+    type(g, "" + (405 + i), x + 148, y + 179, 86, serif, ink, "center");
+    for (const [r, c] of [[48, "#0f1214"], [43, "#b39055"], [30, "#705330"], [26, "#b19869"]]) {
+      g.fillStyle = c;
+      g.beginPath();
+      g.arc(x + 322, y + 150, r, 0, TAU);
+      g.fill();
+    }
+    rule(g, x + 316, y + 165, x + 328, y + 135, ink, 8);
+  }
+  const gleam = g.createRadialGradient(438,284,40,438,284,528);
+  gleam.addColorStop(0,"#ffce7f19");
+  gleam.addColorStop(1,"#0309139e");
+  rect(g,0,0,960,700,gleam);
+  grain(g, 409, 37);
+  return g.canvas;
+}
+
+const hq = city(42);
+const bank = city(85, true);
+const box409 = mailbox();
+function instant(photo, title, code) {
+  const g = stock(1040, 956, code, "#fff8e5");
+  g.drawImage(photo, 40, 49);
+  g.strokeStyle = "#4c3828";
+  g.lineWidth = 4;
+  g.strokeRect(39,48,962,702);
+  rule(g,40,752,1000,752,"#fffef3",4);
+  type(g, title, 49, 876, 68, mono);
+  type(g, "Nº " + code, 987, 875, 42, mono, oxblood, "right");
+  return g;
+}
+function bars(g, x, y, w, h, seed) {
+  const rng = createRng(seed);
+  for (let i = 0; i < w - 5;) {
+    const width = Math.ceil(rng() * 5);
+    rect(g, x + i, y, width, h, ink);
+    i += width + 2 + Math.floor(rng() * 4);
+  }
+}
+function seal(g, x, y, r, initial = "A", color = "#304b61") {
+  g.save();
+  g.translate(x, y);
+  g.strokeStyle = color;
+  for (const k of [0.6, 0.67, 0.92, 1]) {
+    g.lineWidth = k === 0.92 ? 4 : 2;
+    g.beginPath();
+    g.arc(0, 0, r * k, 0, TAU);
+    g.stroke();
+  }
+  for (let i = 0; i < 40; i++) {
+    g.rotate(TAU / 40);
+    rect(g, -2, r * 0.72, 4, r * 0.12, color);
+  }
+  type(g, initial, 0, r * 0.31, r, serif, color, "center");
+  g.restore();
+}
+function imprint(g, text, x, y, w, h, angle, opacity = 1) {
+  g.save();
+  g.translate(x, y);
+  g.rotate(angle);
+  g.globalAlpha = opacity;
+  g.strokeStyle = oxblood;
+  g.lineWidth = h * 0.065;
+  g.strokeRect(-w / 2, -h / 2, w, h);
+  g.lineWidth = 2;
+  g.strokeRect(-w / 2 + 8, -h / 2 + 8, w - 16, h - 16);
+  type(g, text, 0, h * 0.23, Math.min(h * 0.67, 1.27 * w / text.length), sans, oxblood, "center", 900);
+  const rng = createRng(text);
+  for (let i = 0; i < 550; i++)
+    rect(g, (rng() - 0.5) * w, (rng() - 0.5) * h, rng() * 8, 1 + rng() * 3, "#f5e7c378");
+  g.restore();
+}
+function circleMark(g, x, y, rx, ry, p) {
+  if (p <= 0) return;
+  g.save();
+  g.translate(x, y);
+  g.rotate(-0.056);
+  g.lineCap = "round";
+  const rand = createRng(879);
+  for (let i = 0; i < 7; i++) {
+    g.beginPath();
+    g.ellipse(rand() * 14, rand() * 8, rx + rand() * 7, ry + rand() * 6,
+      rand() * 0.033, -1.09, -1.09 + TAU * p * 1.12);
+    g.strokeStyle = "#b20b1b98";
+    g.lineWidth = 1 + rand() * 5;
+    g.stroke();
+  }
+  g.restore();
+}
+function redaction(g, x, y, w, h) {
+  rect(g, x, y, w, h, "#141415");
+  rule(g, x - 6, y + 4, x + w + 3, y + 1, "#161514ca", 6);
+  rule(g, x + 4, y + h + 3, x + w - 7, y + h - 1, "#16151499", 5);
+}
+
+function registry() {
+  const g = stock(790, 698, 84, "#f1e2c1");
+  type(g, "OWNERSHIP REGISTER", 395, 142, 54, serif, ink, "center", 700, 682);
+  rule(g, 56, 165, 734, 165, ink, 5);
+  rule(g, 395, 242, 395, 405, ink, 5);
+  rule(g, 152, 320, 638, 320, ink, 5);
+  // All three companies connect to the one box.
+  rule(g, 152, 479, 638, 479, oxblood, 5);
+  rule(g, 395, 405, 395, 531, oxblood, 5);
+  for (const x of [152, 638]) {
+    rule(g, x, 320, x, 405, ink, 5);
+    rule(g, x, 405, x, 479, oxblood, 5);
+  }
+  for (const [x, y, title] of [[395, 242, "ATLAS"], [152, 395, "ORIN LTD"], [395, 395, "LARCH CO"], [638, 395, "QUAY INC"]]) {
+    rect(g, x - 112, y - 42, 224, 84, ink);
+    type(g, title, x, y + 13, 39, mono, "#f4e5c4", "center");
+  }
+  type(g, "P.O. BOX 409", 395, 597, 60, mono, ink, "center");
+  return g;
+}
+function audit() {
+  const g = stock(1000, 930, 23, "#f1f1e9");
+  type(g, "ATLAS   /   FINANCIAL STATEMENTS", 63, 98, 27);
+  type(g, "EX. 02", 937, 98, 27, mono, ink, "right");
+  rule(g, 61, 119, 939, 119, ink, 6);
+  rule(g, 61, 130, 939, 130);
+  type(g, "Independent Audit", 500, 246, 94, serif, ink, "center", 700, 891);
+  type(g, "S C H E D U L E    O F    A S S E T S", 500, 306, 26, sans, ink, "center");
+  const data = [["Cash on deposit", amount], ["Accounts receivable", "$0"], ["Total assets", amount]];
+  data.forEach(([title, val], i) => {
+    const y = 405 + 84 * i;
+    if (i === 2) rect(g, 61, y - 55, 878, 80, "#70899145");
+    rule(g, 61, y - 57, 939, y - 57);
+    type(g, title, 78, y, 41, serif, ink, "left", i === 2 ? 700 : 400);
+    type(g, val, 920, y, 42, mono, ink, "right");
+  });
+  rule(g, 61, 600, 939, 600, ink, 4);
+  rule(g, 61, 609, 939, 609);
+  seal(g, 185, 756, 104);
+  type(g, "SIGNATURE OF AUDITOR", 370, 691, 37);
+  type(g, "×", 379, 801, 58, serif);
+  rule(g, 426, 804, 910, 804, ink, 3);
+  return g;
+}
+function wire(copy) {
+  const g = stock(1200, 756, 35, copy ? "#b9cfce" : "#ecf1de");
+  for (let y = 45; y < 756; y += 75) {
+    for (const x of [28, 1172]) {
+      g.beginPath();
+      g.arc(x, y, 11, 0, TAU);
+      g.fillStyle = "#524332";
+      g.fill();
+      g.strokeStyle = "#fff9dc";
+      g.lineWidth = 2;
+      g.beginPath();
+      g.arc(x, y, 12, 0.15, 2.85);
+      g.stroke();
+    }
+  }
+  g.setLineDash([12,5]);
+  for (const x of [55,1145]) rule(g, x, 0, x, 756, "#788576", 3);
+  g.setLineDash([]);
+  type(g, copy ? "BANK COPY" : "WIRE TRANSFER", 93, 145, 72, sans, "#1a2a2c", "left", 900);
+  bars(g, 821, 80, 280, 64, 1107);
+  rule(g, 91, 178, 1109, 178, ink, 6);
+  const fields = [["ORIGINATOR", "ATLAS HOLDINGS"], ["BENEFICIARY", "ORIN LTD"], ["ACCOUNT", ""], ["VALUE TIME", "00:00:17  UTC"]];
+  fields.forEach(([name, value], i) => {
+    const y = 246 + 78 * i;
+    type(g, name, 98, y, 33, mono, "#3f4b47");
+    type(g, value, 445, y, 43);
+    if (i === 2 || copy && i === 1) redaction(g, 442, y - 37, i === 2 ? 593 : 300, 41);
+    if (i === 1) redaction(g, 726, y - 36, 178, 36);
+    rule(g, 90, y + 20, 1110, y + 20, "#676c60", 2);
+  });
+  rect(g, 91, 537, 1017, 152, "#93b5ac59");
+  g.save();
+  g.beginPath();
+  g.rect(91,537,1017,152);
+  g.clip();
+  // Fine engraved security pattern beneath the amount.
+  g.strokeStyle = "#275d6147";
+  g.lineWidth = 1.2;
+  for (let j = -4; j < 25; j++) {
+    g.beginPath();
+    for (let x = 91; x <= 1110; x += 3)
+      g.lineTo(x, 537 + j*8 + 27 * Math.sin(x*0.027 + j*0.19) * Math.sin(x*0.009));
+    g.stroke();
+  }
+  g.restore();
+  type(g, "USD", 114, 635, 46, sans);
+  rule(g, 90, 690, 1110, 690, ink, 6);
+  return g;
+}
+
+function frontPage() {
+  const g = stock(1000, 940, 96, "#eee4cd");
+  type(g, "The Financial Record", 500, 149, 87, serif, ink, "center", 700, 918);
+  rule(g, 43, 170, 957, 170, ink, 7);
+  type(g, "MORNING EDITION", 47, 209, 27);
+  type(g, "BUSINESS    /    MARKETS", 957, 209, 27, mono, ink, "right");
+  rule(g, 43, 227, 957, 227);
+  type(g, "Atlas goes under", 500, 349, 113, serif, ink, "center", 700, 922);
+  g.save();
+  g.filter = "grayscale(1) contrast(1.23)";
+  g.drawImage(hq, 0, 26, 960, 492, 45, 392, 908, 465);
+  g.restore();
+  for (let y = 392; y < 856; y += 4) rect(g, 45, y, 908, 1.2, "#f1e6c933");
+  type(g, "Atlas headquarters before the bankruptcy filing.", 47, 900, 30, serif, ink, "left", 700, 900);
+  const crease = g.createLinearGradient(456,0,526,0);
+  for (const [u,c] of [[0,"#41332a00"],[.5,"#5344372d"],[.55,"#fff5d748"],[1,"#fff5d700"]])
+    crease.addColorStop(u,c);
+  rect(g,456,0,70,940,crease);
+  return g;
+}
+
+// Desk copies and index cards are supporting props, printed at a lower resolution.
+function memo(kind) {
+  const g = stock(576, 316, kind, ["#dfc79a", "#d5ceac", "#ced4c9", "#efdfbc"][kind % 4]);
+  const label = ["BOX 409", "ORIN LTD", "FILE 02", "00:00:17", "QUAY INC"][kind];
+  rule(g, 28, 74, 548, 74, ink, 3);
+  rule(g, 28, 83, 548, 83, "#43382f93", 2);
+  if (label) {
+    type(g, label, 31, 166, 69);
+    if (kind % 2 === 0) rule(g, 35, 184, 31 + g.measureText(label).width, 179, oxblood, 6);
+  } else {
+    // In the upper crop use redacted slips so no heading competes with the masthead.
+    redaction(g, 35, 124, 294 + 31 * (kind % 3), 37);
+    bars(g, 425, 123, 121, 35, kind);
+  }
+  redaction(g, 32, 206, 242, 32);
+  bars(g, 333, 201, 212, 64, kind + 6);
+  return g;
+}
+function carbon(kind = 0) {
+  const g = stock(630, 840, 33 + kind, ["#c1ac88","#acb4aa","#ccaf8d","#c6bea9","#d0c2a2"][kind]);
+  const rand = createRng(899 + kind);
+  const title = ["DEPOSIT JOURNAL","MAIL REGISTER","SHAREHOLDERS","BANK LEDGER","PAYMENT LOG"][kind];
+  type(g, title, 46, 83, 43, serif, ink, "left", 700, 530);
+  rule(g, 40, 100, 588, 100, ink, 4);
+  for (let i = 0; i < 20; i++) {
+    const y = 152 + i * 32;
+    rule(g, 40, y + 8, 588, y + 8, "#604832a0");
+    if (rand() < 0.26) redaction(g, 55, y - 20, 294, 23);
+    else type(g, "AC / " + Math.floor(1000000 * rand()), 54, y, 21);
+    type(g, formatNumber(Math.ceil(1000000 * rand())), 572, y, 22, mono, ink, "right");
+  }
+  rule(g, 377, 115, 377, 802);
+  return g;
+}
+
+// Unvarnished cork chips and long, ebonized oak pores. Repeat in physical units.
+function corkSurface() {
+  const g = surface(768, 768), rng = createRng(376);
+  rect(g, 0, 0, 768, 768, "#855736");
+  const chips = ["#63361d", "#b98859", "#563118", "#c79160", "#371c0f", "#d59e69", "#9e6039"];
+  for (let i = 0; i < 32000; i++) {
+    const x = rng() * 768, y = rng() * 768, r = 1 + 8 * rng() ** 2;
+    g.globalAlpha = 0.14 + rng() * 0.46;
+    g.fillStyle = chips[Math.floor(rng() * chips.length)];
+    g.beginPath();
+    for (let j = 0; j < 6; j++) {
+      const a = TAU * j / 6, d = r * (0.4 + rng());
+      g.lineTo(x + Math.cos(a) * d, y + Math.sin(a) * d * 0.74);
+    }
+    g.fill();
+  }
+  g.globalAlpha = 1;
+  grain(g, 43, 45);
+  return texture(g, 8, 2);
+}
+function oakSurface() {
+  const g = surface(1024, 512);
+  const rand = createRng(335);
+  rect(g, 0, 0, 1024, 512, "#271d1a");
+  for (let i = 0; i < 3100; i++) {
+    const y = rand() * 535 - 10;
+    g.strokeStyle = rand() < 0.47 ? "#95634029" : "#0c090a69";
+    g.lineWidth = 0.2 + rand() * 1.5;
+    g.beginPath();
+    for (let x = 0; x <= 1024; x += 8)
+      g.lineTo(x, y + 6 * noise2D(x / 260, y / 58, 33) + 3 * Math.sin(x / 87 + y / 49) + rand());
+    g.stroke();
+  }
+  grain(g, 165, 13);
+  return texture(g, 4, 1);
+}
+const unit = new THREE.BoxGeometry();
+function mesh(geo, material, x, y, z, cast = true) {
+  const m = new THREE.Mesh(geo, material);
+  m.position.set(x, y, z);
+  m.castShadow = cast;
+  m.receiveShadow = true;
+  scene.add(m);
+  return m;
+}
+function block(mat, x, y, z, w, h, d, angle = 0) {
+  const m = mesh(unit, mat, x, y, z);
+  m.scale.set(w, h, d);
+  m.rotation.z = angle;
+  return m;
+}
+const cork = corkSurface(), oak = oakSurface();
+const wood = new THREE.MeshStandardMaterial({ map: oak, bumpMap: oak, bumpScale: 0.012, roughness: 0.42 });
+const brass = PhysicalMaterials.brushedMetal("#e7ac51", 0.82, 0.24);
+const darkMetal = PhysicalMaterials.brushedMetal("#473323", 0.76, 0.32);
+const edge = PhysicalMaterials.paper("#b19a74");
+const kraft = PhysicalMaterials.paper("#bd945c");
+const cotton = PhysicalMaterials.paper("#8a0417");
+const wallCenter = 1.5 * pitch, deskY = -2.24;
+// Soft occlusion under the lifts and the pen. The spot casts the longer shadow.
+const falloff = surface(192,192);
+falloff.shadowColor = "#000";
+falloff.shadowBlur = 9;
+rect(falloff, 13, 13, 166, 166, "#000");
+const shade = new THREE.MeshBasicMaterial({
+  map: texture(falloff), opacity: 0.41, transparent: true, depthWrite: false,
+});
+const plane = new THREE.PlaneGeometry();
+function contact(x,y,z,w,h,angle,flat = false) {
+  const m = mesh(plane, shade, x, y, z, false);
+  m.rotation.set(flat ? -Math.PI/2 : 0, 0, angle);
+  m.scale.set(w*1.17,h*1.17,1);
+  m.receiveShadow = false;
+}
+mesh(new THREE.PlaneGeometry(40, 10), new THREE.MeshStandardMaterial({
+  map: cork, bumpMap: cork, bumpScale: 0.007, roughness: 0.96,
+}), wallCenter, deskY + 5, 0, false);
+block(wood, wallCenter, deskY - 0.22, 5.88, 40, 0.44, 12);
+block(wood, wallCenter, deskY + 0.14, 0.08, 40, 0.28, 0.29);
+block(brass, wallCenter, deskY + 0.25, 0.232, 40, 0.018, 0.014);
+block(wood, wallCenter, deskY + 0.28, 0.102, 40, 0.046, 0.206);
+block(darkMetal, wallCenter, deskY + 0.217, 0.232, 40, 0.018, 0.025);
+block(darkMetal, wallCenter, deskY + 0.04, 0.24, 40, 0.047, 0.028);
+
+function turned(profile, segments = 32) {
+  return new THREE.LatheGeometry(profile.map(([r, h]) => new THREE.Vector2(r, h)), segments);
+}
+const spool = turned([[0.08,0],[0.29,0],[0.31,0.018],[0.31,0.064],[0.28,0.081],
+  [0.13,0.081],[0.13,0.63],[0.3,0.63],[0.31,0.65],[0.31,0.7],[0.3,0.71],[0.08,0.71],[0.08,0]]);
+const windings = turned(Array.from({ length: 73 }, (_, i) => [0.271 + 0.009 * (i % 2), 0.08 + 0.55 * i / 72]));
+const graphite = new THREE.MeshStandardMaterial({ color: "#15171a", roughness: 0.26, metalness: 0.35 });
+const pen = turned([[0.014,-0.93],[0.04,-0.8],[0.058,-0.79],[0.071,-0.72],[0.063,-0.61],
+  [0.074,-0.48],[0.074,0.36],[0.086,0.37],[0.086,0.81],[0.078,0.9],[0.045,0.93],[0,0.94]]);
+const deskPaper = new THREE.MeshStandardMaterial({ map: texture(carbon()), roughness: 0.86 });
+for (const [i, pos] of centers.entries()) {
+  const x = pos.x + (i % 2 ? 1 : -1) * 2.47;
+  if (i === 0 || i === 3) {
+    mesh(spool, brass, x, deskY, 0.76);
+    mesh(windings, cotton, x, deskY, 0.76);
+    contact(x,deskY+0.003,0.76,0.6,0.6,0,true);
+  }
+  const pile = pos.x + (i % 2 ? -1.6 : 1.6);
+  const skew = [0.06,-0.14,0.19,-0.045][i];
+  contact(pile,deskY+0.003,1.35,3.46,2.2,skew,true);
+  for (let j = 0; j < 4; j++) {
+    const folder = block(j % 2 ? edge : kraft, pile, deskY + 0.025 + 0.05 * j, 1.35, 3.4, 0.046, 2.1);
+    folder.rotation.y = skew - 0.12 + j * 0.076;
+  }
+  const sheet = mesh(new THREE.PlaneGeometry(1.52, 2.1), deskPaper, pile, deskY + 0.205, 1.35);
+  sheet.rotation.set(-Math.PI / 2, 0, -1.35 + skew);
+  if (i === 0 || i === 2) {
+    const barrel = mesh(pen, graphite, pile - 0.22, deskY + 0.293, 1.51);
+    const angle = i ? 1.84 : 1.13;
+    barrel.rotation.set(Math.PI / 2, 0, angle);
+    contact(barrel.position.x,deskY+0.21,barrel.position.z,0.17,1.92,-angle,true);
+    for (const [k,r,len] of [[-0.939,0.015,0.045],[-0.79,0.061,0.025],[0.38,0.089,0.04],
+      [0.43,0.088,0.012],[0.82,0.086,0.026]]) {
+      const ring = mesh(new THREE.CylinderGeometry(r,r,len,24),brass,0,0,0);
+      barrel.add(ring);
+      ring.position.y = k;
+    }
+    barrel.add(block(brass,0,0.62,-0.092,0.046,0.4,0.019));
+  }
+}
+
+// Each mount has a cut edge and a slightly curled print above it. Lift the
+// bottom corners away from the board to catch a thin crescent of shadow.
+const paperGeo = new THREE.PlaneGeometry(1, 1, 24, 12);
+const pos = paperGeo.attributes.position;
+for (let i = 0; i < pos.count; i++) {
+  const u = 2 * pos.getX(i), v = 0.5 - pos.getY(i);
+  pos.setZ(i, 0.003 + 0.046 * u ** 4 * (0.26 + v ** 2) + 0.018 * v ** 3);
+}
+paperGeo.computeVertexNormals();
+const mounts = [];
+function plate(g, gloss = false) {
+  grain(g, 483, 16);
+  const mat = PhysicalMaterials.paper("#ffffff");
+  mat.map = texture(g);
+  mat.roughness = gloss ? 0.42 : 0.84;
+  mat.bumpScale = 0.006;
+  return mat;
+}
+function mount(material, x, y, z, w, h, angle) {
+  contact(x+0.016,y-0.028,z-0.026,w,h,angle);
+  const m = mesh(paperGeo, material, x, y, z);
+  m.rotation.z = angle;
+  m.scale.set(w, h, 1);
+  block(edge, x, y, z - 0.011, w * 0.998, h * 0.998, 0.022, angle);
+  return m;
+}
+function pin(x, y, size = 1) {
+  mounts.push([x, y, size]);
+  return new V(x, y, 0.317);
+}
+function tack(m, offset = 0, size = 1, inset = 0.082) {
+  const p = m.localToWorld(new V(offset, 0.5 - inset / m.scale.y, 0));
+  return pin(p.x, p.y, size);
+}
+function installPins() {
+  // Lathed brass heads, collars and steel shafts share one draw call per finish.
+  const profile = [[0,0.19],[0.063,0.19],[0.069,0.2],[0.069,0.22],[0.042,0.236],
+    [0.033,0.27],[0.033,0.339],[0.092,0.351],[0.106,0.36],[0.106,0.374],
+    [0.101,0.38],[0.105,0.385],[0.098,0.395],[0.088,0.4],[0.081,0.396],
+    [0.076,0.387],[0.071,0.396],[0.042,0.408],[0,0.412]];
+  const pinBrass = PhysicalMaterials.brushedMetal("#ffbf55", 0.79, 0.19);
+  pinBrass.envMap = scene.environment;
+  pinBrass.envMapIntensity = 1.48;
+  pinBrass.bumpScale = 0.001;
+  const shaft = turned([[0.014,0],[0.014,0.225]], 10);
+  const temp = new THREE.Object3D();
+  for (const [geo, mat] of [[turned(profile), pinBrass], [shaft, darkMetal]]) {
+    const batch = new THREE.InstancedMesh(geo, mat, mounts.length);
+    mounts.forEach(([x, y, size], i) => {
+      temp.rotation.x = Math.PI / 2;
+      temp.position.set(x, y, 0);
+      temp.scale.set(size, 1, size);
+      temp.updateMatrix();
+      batch.setMatrixAt(i, temp.matrix);
+    });
+    batch.castShadow = batch.receiveShadow = true;
+    scene.add(batch);
+  }
+}
+
+// Repaint from an immutable master. Rewinding before an annotation removes it.
+const inkTracks = [];
+function annotated(g, progress, draw) {
+  const mat = plate(g);
+  const master = surface(g.canvas.width, g.canvas.height);
+  master.drawImage(g.canvas, 0, 0);
+  let previous;
+  inkTracks.push(t => {
+    const p = progress(t);
+    if (p === previous) return;
+    g.drawImage(master.canvas, 0, 0);
+    g.save();
+    draw(g, p);
+    g.restore();
+    mat.map.needsUpdate = true;
+    previous = p;
+  });
+  return mat;
+}
+const reveal = (start, end) => t => smoothstep(start, end, t);
+const transferAt = t => Math.round(total * smootherstep(12.55, 14.7, t));
+function transferPrint(copy = false) {
+  // One time source for both carbon copies, the typeset amount and the HUD.
+  return annotated(wire(copy), t => clamp(t, 12.55, copy ? 14.7 : 15.26), (g, t) => {
+    type(g, "$" + formatNumber(transferAt(t)), 1081, 649, 95, mono, ink, "right");
+    if (t > 15.14) imprint(g, "POSTED", 952, 474, 286, 84, -0.112, smoothstep(15.14, 15.26, t));
+  });
+}
+function crash(g, p) {
+  if (!p) return;
+  const chart = [[70,442],[146,485],[203,461],[281,530],[342,509],[418,554],
+    [492,578],[570,548],[663,655],[716,618],[776,719],[824,692],[917,820]];
+  const stop = clamp(p / 0.94) * (chart.length - 1);
+  g.lineJoin = g.lineCap = "round";
+  const stroke = new Path2D();
+  stroke.moveTo(...chart[0]);
+  let x, y;
+  for (let i = 1; i <= Math.ceil(stop); i++) {
+    const a = chart[i - 1], b = chart[i], u = clamp(stop - i + 1);
+    x = lerp(a[0], b[0], u);
+    y = lerp(a[1], b[1], u);
+    stroke.lineTo(x, y);
+  }
+  const wash = new Path2D(stroke);
+  wash.lineTo(x,857);
+  wash.lineTo(chart[0][0],857);
+  const stain = g.createLinearGradient(0,482,0,857);
+  stain.addColorStop(0,"#ff122982");
+  stain.addColorStop(1,"#90061a08");
+  g.fillStyle = stain;
+  g.fill(wash);
+  const head = smoothstep(0.94,1,p);
+  if (head) {
+    stroke.moveTo(x - 69 * head,y - 20 * head);
+    stroke.lineTo(x,y);
+    stroke.lineTo(x + 1 * head,y - 72 * head);
+  }
+  for (const [width,color] of [[24,"#210407a6"],[16,"#ff172d"],[5,"#ff6153"]]) {
+    g.strokeStyle = color;
+    g.lineWidth = width;
+    g.stroke(stroke);
+  }
+}
+const ledgers = Array.from({length: 5}, (_,i) => plate(carbon(i)));
+const indexCards = Array.from({ length: 10 }, (_, i) => plate(memo(i)));
+const leads = [
+  [plate(instant(hq, "ATLAS HOLDINGS", 1), true), 3.65, 3.35, 0.083],
+  [annotated(audit(), reveal(8.05, 8.96), (g, p) => circleMark(g, 645, 792, 302, 69, p)), 3.62, 3.37, -0.055],
+  [transferPrint(), 4.57, 2.88, 0.046],
+  [annotated(frontPage(), t => clamp((t - 19.08) / 2.12), crash), 3.61, 3.4, -0.078],
+];
+const primary = leads.map(([mat, w, h, angle], i) => {
+  const { x, y } = centers[i];
+  const sign = Math.sign(angle);
+  block(kraft, x - 0.19 * sign, y + 0.02, 0.045, w * 1.052, h * 1.036, 0.048, -angle * 0.76);
+  mount(ledgers[i], x + 0.27 * sign, y + 0.01, 0.098, w * 0.94, h * 1.01, -angle * 1.34);
+  const hero = mount(mat, x, y, 0.185, w, h, angle);
+  return tack(hero, [-0.22,-0.035,-0.14,-0.035][i], 1.08);
+});
+const exhibits = [plate(instant(box409, "P.O. BOX 409", 9), true),
+  annotated(registry(), reveal(4.88, 5.53), (g,p) => circleMark(g,389,577,275,65,p)),
+  plate(instant(bank, "CLEARING BANK", 7), true), transferPrint(true), plate(instant(hq, "ATLAS HQ", 1), true)];
+const sides = exhibits.map((mat, i) => {
+  const x = (i - 0.5) * pitch + [0.18, -0.08, -0.22, 0.16, -0.18][i];
+  const y = [0.31, 0.18, 0.37, 0.19, 0.25][i], sign = i % 2 ? 1 : -1;
+  const w = i === 3 ? 2.53 : 2.31, h = i === 3 ? 1.59 : 2.08;
+  mount(ledgers[(i+1)%5], x + sign * 0.22, y, 0.04, 2.34, 3.15, sign * 0.09);
+  const print = mount(mat, x, y, 0.129, w, h, sign * 0.117);
+  const top = tack(print, -0.13 * sign, 0.87, 0.047);
+  // Seat side runs in the unprinted margins, clear of the names and figures.
+  const corner = (side, v) => {
+    const p = print.localToWorld(new V(side * 0.526, v, 0));
+    return pin(p.x, p.y, 0.76);
+  };
+  const west = corner(-1, -0.32 + sign * 0.11);
+  const east = corner(1, -0.25 - sign * 0.15);
+  const card = mount(indexCards[i], x - 0.13 * sign, [-1.245,-1.38,-1.22,-1.23,-1.32][i],
+    0.153, 1.78, 0.85, -sign * 0.068);
+  const low = tack(card, 0, 0.76, 0.042);
+  const high = tack(mount(indexCards[5+i], x + 0.44 * sign, 2.72, 0.095, 2.54, 1.34, -sign * 0.109), 0, 0.93);
+  return { top, low, high, west, east, print };
+});
+const upper = centers.map(({ x }, i) => {
+  const lean = i % 2 ? 1 : -1;
+  mount(ledgers[(i+3)%5], x - lean * 0.8, 3.6, 0.043, 2.13, 2.54, 0.19 * lean);
+  return tack(mount(indexCards[9-i], x + lean * 0.66, 3.14, 0.134, 2.57, 1.31, -lean * 0.064));
+});
+
+// The string hangs between nail collars. UV ridges follow the twist of the yarn.
+// Use indexed draw ranges on the tube and its soft sheath so a seek can unwind it.
+const twist = surface(512, 32);
+rect(twist, 0, 0, 512, 32, "#ee102e");
+for (let i = -32; i <= 512; i += 16) {
+  rule(twist, i, 0, i + 32, 32, "#6c001c", 4);
+  rule(twist, i + 5, 0, i + 37, 32, "#ff5460", 2);
+}
+grain(twist, 197, 36);
+const yarn = new THREE.MeshStandardMaterial({
+  map: texture(twist, 2, 1), roughness: 0.69, emissive: "#df001c", emissiveIntensity: 0.32,
+});
+const backing = yarn.clone();
+backing.color.set("#cb9291");
+backing.emissiveIntensity = 0.105;
+const glow = new THREE.MeshBasicMaterial({
+  color: "#ff0026", transparent: true, opacity: 0.095, blending: THREE.AdditiveBlending, depthWrite: false,
+});
+const routes = [];
+const slices = 144, radial = 8;
+function thread(a, b, start = -2, length = 0.72, lead = false) {
+  const mid = a.clone().lerp(b, 0.5);
+  mid.y -= Math.min(0.16, a.distanceTo(b) * 0.035);
+  mid.z += 0.07 + routes.length % 4 * 0.039;
+  const curve = new THREE.QuadraticBezierCurve3(a, mid, b);
+  const cord = mesh(new THREE.TubeGeometry(curve, slices, lead ? 0.023 : 0.016, radial), lead ? yarn : backing, 0, 0, 0);
+  const halo = lead ? mesh(new THREE.TubeGeometry(curve, slices, 0.048, radial), glow, 0, 0, 0, false) : null;
+  routes.push({ start, length, curve, cord, halo });
+}
+centers.forEach(({ x }, i) => {
+  const reach = leads[i][1] / 2 + 0.34;
+  const left = pin(x - reach, 2.02 + 0.16 * (i % 2), 0.81);
+  const right = pin(x + reach, 1.99 - 0.18 * (i % 2), 0.84);
+  const lower = pin(x + reach - 0.025, sides[i+1].low.y - 0.035, 0.8);
+  const other = pin(x - reach + 0.02, sides[i].low.y + 0.07, 0.8);
+  const t = i * 6;
+  thread(sides[i].top, left, i ? t - 0.08 : 0.08, i ? 0.53 : 0.56, true);
+  thread(left, primary[i], i ? t + 0.45 : 0.64, i ? 0.64 : 0.81, true);
+  thread(primary[i], right, t + 2.54, 0.86, true);
+  thread(right, sides[i + 1].top, t + 3.4, i === 0 ? 1.48 : 2.1, true);
+  thread(upper[i], right);
+  thread(upper[i], sides[i].high);
+  thread(sides[i].east, left);
+  thread(sides[i].east, other);
+  thread(sides[i + 1].west, right, t + 1.56, 0.89);
+  thread(sides[i + 1].west, lower);
+  thread(lower, sides[i + 1].low, t + 3.44, 0.78);
+  thread(other, sides[i].low);
+});
+thread(pin(-7.3, 2.66), sides[0].top);
+thread(pin(-6.95, -1.29), sides[0].west);
+thread(sides[4].east, pin(30.4, -0.83));
+installPins();
+
+const tip = mesh(new THREE.SphereGeometry(0.041, 12, 8),
+  new THREE.MeshBasicMaterial({ color: new THREE.Color(3.5, 0.42, 0.09) }), 0, 0, 0, false);
+const spill = new THREE.PointLight(0xff0826, 0, 0.78);
+scene.add(spill);
+function trace(t) {
+  tip.visible = false;
+  tip.position.set(0, 0, 0);
+  spill.position.set(0, 0, 0);
+  spill.intensity = 0;
+  for (const { start, length, curve, cord, halo } of routes) {
+    const p = smoothstep(start, start + length, t);
+    const n = Math.round(slices * p);
+    cord.visible = n > 0;
+    cord.geometry.setDrawRange(0, n * radial * 6);
+    if (!halo) continue;
+    halo.visible = n > 0;
+    halo.geometry.setDrawRange(0, n * radial * 6);
+    if (p <= 0 || p >= 1) continue;
+    tip.visible = true;
+    curve.getPointAt(n / slices, tip.position);
+    spill.position.copy(tip.position);
+    spill.intensity = 0.26 * Math.sin(p * Math.PI);
+  }
+}
+
+// World-space particles scatter most strongly within the moving cone. The seeds
+// stay on the GPU, so neither scrubbing nor a different render rate changes them.
+const dust = new THREE.BufferGeometry();
+const motes = [], phases = [], rand = createRng("tungsten");
+for (let i = 0; i < 1800; i++) {
+  motes.push(rand() * 40 - 8, rand() * 8 - 2.2, 0.53 + 6.25 * rand());
+  phases.push(rand() * TAU, rand());
+}
+dust.setAttribute("position", new THREE.Float32BufferAttribute(motes, 3));
+dust.setAttribute("seed", new THREE.Float32BufferAttribute(phases, 2));
+const air = new THREE.ShaderMaterial({
+  uniforms: { time: { value: 0 }, bulb: { value: key.position }, aim: { value: key.target.position } },
+  transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  vertexShader: `
+    uniform float time;
+    uniform vec3 bulb, aim;
+    attribute vec2 seed;
+    varying float intensity;
+    void main(){
+      float s = time * (0.23 + 0.17 * seed.y) + seed.x;
+      vec3 p = position + vec3(0.19*sin(s),0.17*cos(1.37*s),0.09*sin(2.0*s));
+      p.x += 0.035*time;
+      vec3 ray = normalize(p - bulb);
+      float power = smoothstep(0.67,0.97,dot(ray,normalize(aim - bulb)));
+      intensity = (0.02 + power) * (0.1 + 0.49*seed.y) * (0.67 + 0.33*cos(s*3.0));
+      vec4 view = modelViewMatrix * vec4(p,1.0);
+      gl_Position = projectionMatrix * view;
+      gl_PointSize = clamp((13.0 + 45.0*pow(seed.y,4.0)) / max(0.5,-view.z), 1.3, 19.0);
+    }`,
+  fragmentShader: `
+    varying float intensity;
+    void main(){
+      float d = length(gl_PointCoord - 0.5);
+      gl_FragColor = vec4(1.0,0.68,0.33,intensity*(1.0-smoothstep(0.03,0.5,d)));
+    }`,
+});
+scene.add(new THREE.Points(dust, air));
+
+// Keep the lamp and brass in linear light until after the depth-of-field pass.
+// Use real view depth, including the desk and the yarn in front of the paper.
+camera.near = 0.32;
+camera.far = 55;
+const frame = new THREE.WebGLRenderTarget(1, 1, {
+  type: renderer.extensions.has("EXT_color_buffer_float") ? THREE.HalfFloatType : THREE.UnsignedByteType,
+  depthTexture: new THREE.DepthTexture(1, 1, THREE.UnsignedIntType),
+});
+const optics = {
+  plateColor: { value: frame.texture }, plateDepth: { value: frame.depthTexture },
+  texel: { value: new THREE.Vector2() }, clipRange: { value: new THREE.Vector2(camera.near, camera.far) },
+  focus: { value: 10 }, frameNumber: { value: 0 }, sweep: { value: 0 }, pull: { value: 0 },
+};
+const resolve = new THREE.ShaderMaterial({
+  uniforms: optics,
+  depthTest: false, depthWrite: false,
+  vertexShader: `
+    varying vec2 coord;
+    void main(){
+      coord = uv;
+      gl_Position = vec4(position.xy, 0.0, 1.0);
+    }`,
+  fragmentShader: `
+    varying vec2 coord;
+    uniform sampler2D plateColor;
+    uniform sampler2D plateDepth;
+    uniform vec2 texel, clipRange;
+    uniform float focus, frameNumber, sweep, pull;
+    void main(){
+      float d = texture2D(plateDepth,coord).x;
+      float z = clipRange.x * clipRange.y / (clipRange.y - d * (clipRange.y - clipRange.x));
+      vec2 field = coord - vec2(0.5,0.605);
+      float tall = step(texel.y,texel.x);
+      vec2 lens = field*mix(vec2(1.19,0.94),vec2(0.68,1.28),tall);
+      lens.x *= 1.0 - 0.36*pull;
+      float edge = smoothstep(0.27,0.62,length(lens));
+      float header = smoothstep(0.82,0.928,coord.y);
+      float footer = 1.0-smoothstep(0.22,0.338,coord.y);
+      float coc = min(7.8,5.4*smoothstep(0.35,1.94,abs(z-focus)) + 2.55*edge + 4.5*(header+footer));
+      vec3 color = texture2D(plateColor,coord).rgb;
+      if(coc > 0.35){
+        vec2 stepDir = vec2(1.0,0.0);
+        float sum = 1.0;
+        for(int i=0; i<14; ++i){
+          stepDir = mat2(-0.73737,0.67549,-0.67549,-0.73737)*stepDir;
+          vec2 uv = coord + stepDir * texel * coc * sqrt((float(i)+1.0)/14.0);
+          vec3 sampleColor = texture2D(plateColor,uv).rgb;
+          float w = 1.0 + min(2.0,max(sampleColor.r,sampleColor.g))*0.43;
+          color += sampleColor*w;
+          sum += w;
+        }
+        color /= sum;
+      }
+      float beam = (coord.x - 0.72*(1.0-coord.y) - sweep) / (0.13 + 0.28*(1.0-coord.y));
+      float shafts = 0.85 + 0.105*sin(beam*7.5) + 0.045*sin(beam*17.0);
+      color += vec3(0.064,0.037,0.016)*exp(-beam*beam)*shafts*pow(coord.y,2.4);
+      float pool = smoothstep(0.15,0.64,length(lens));
+      color *= mix(vec3(1.0),vec3(0.34,0.41,0.54),pool);
+      float dark = 1.0 - smoothstep(0.0,0.115,dot(color,vec3(0.21,0.72,0.07)));
+      color += vec3(0.0014,0.0035,0.0068)*dark;
+      gl_FragColor = vec4(color,1.0);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+      float noise = fract(52.982*fract(dot(gl_FragCoord.xy+frameNumber,vec2(0.06711056,0.00583715))));
+      gl_FragColor.rgb += vec3((noise-0.5)*0.024);
+    }`,
+});
+const screen = new THREE.Scene(), ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 2);
+const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), resolve);
+quad.frustumCulled = false;
+screen.add(quad);
+function expose(t, st) {
+  const { W, H } = st;
+  if (frame.width !== W || frame.height !== H) {
+    renderer.setSize(W, H, false);
+    frame.setSize(W, H);
+    optics.texel.value.set(1 / W, 1 / H);
+  }
+  air.uniforms.time.value = t;
+  optics.frameNumber.value = Math.floor(t * 30);
+  renderer.setRenderTarget(frame);
+  renderer.render(scene, camera);
+  renderer.setRenderTarget(null);
+  renderer.render(screen, ortho);
+  st.ctx.drawImage(renderer.domElement, 0, 0, W, H);
+}
+
+// Track the pins in board coordinates. Wide framing specifies height, portrait
+// specifies width. At the end only the wide camera retreats to the wire.
+function dolly(portrait) {
+  const [hq, audit, transfer, news] = centers.map(p => p.x);
+  const [box, register, bank, copy] = sides.map(side => side.print.position.x);
+  // time, aim X, aim Y, wide H, tall W, yaw, elevation, roll (radians)
+  return [
+    [0,    box + (portrait ? 0 : .48), .31, 5.68, 3.78, -.235, .16, .034],
+    [.42,  box + (portrait ? .08 : .8), .29, 5.92, 3.88, -.22, .15, .026],
+    [1.85, hq - .12, .12, 7.02, 5.34, -.156, .11, .013],
+    [3.62, hq + .09, .04, 6.34, 4.97, -.07, .08,-.012],
+    [5.12, register - .09, .18, 6.07, 3.98, .055, .09,-.028],
+    [5.86, register + .05, .15, 6.81, 4.07, .10, .105,-.021],
+    [7.32, audit - .07, .29, 6.98, 5.28, .185, .14,-.014],
+    [8.02, audit, .205, 6.57, 5.07, .135, .119,-.003],
+    [9.27, audit + (portrait ? .055 : .28), .182, 6.22, 4.81, .062, .07, .011],
+    [10.48,audit + .09, .225, 6.42, 5.02, .02, .08, .019],
+    [11.8, bank - .08, .26, 7.31, 4.13,-.093, .125, .028],
+    [12.11,bank + .14, .26, 7.39, 4.22,-.14, .135, .019],
+    [13.5, transfer - .078, .057, 6.41, 6.06,-.195, .115, .012],
+    [15.2, transfer + .024,-.043, 5.62, 5.58,-.092, .07,-.009],
+    [16.75,transfer + .09, .012, 5.97, 5.85,-.023, .09,-.017],
+    [17.91,copy - .08, .16, 7.43, 4.23, .085, .115,-.028],
+    [18.15,copy + .12, .18, 7.49, 4.26, .117, .124,-.021],
+    [19.38,news - .095, .205, 6.86, 5.29, .165, .135,-.017],
+    [21.2, news + .061, .115, 6.29, 4.92, .078, .082, .01],
+    [23.22,news - (portrait ? .055 : 3.81), .14, 8.96, 6.09, .02, .127, .006],
+    [24,   news - (portrait ? .07 : 3.93), .155, 9.19, 6.21,-.016, .142, .002],
+  ];
+}
+const dollyPaths = [dolly(false), dolly(true)];
+// Monotone cubic interpolation keeps a continuous velocity and never overshoots
+// the print at a reversal. The tangent is shared by both sides of each key.
+function shot(t, portrait) {
+  const path = dollyPaths[Number(portrait)];
+  let i = 0;
+  while (i < path.length - 2 && t > path[i + 1][0]) i++;
+  const a = path[i], b = path[i + 1], dt = b[0] - a[0];
+  const u = clamp((t - a[0]) / dt);
+  function sample(k) {
+    const slope = (p,q) => (q[k] - p[k]) / (q[0] - p[0]);
+    const d = slope(a,b);
+    const tangent = s => d*s > 0 ? 2*d*s / (d+s) : 0;
+    const m0 = i ? tangent(slope(path[i-1],a)) : d;
+    const m1 = i+2 < path.length ? tangent(slope(b,path[i+2])) : d;
+    return lerp(a[k], b[k], u*u*(3-2*u)) + dt*u*(1-u)*((1-u)*m0 - u*m1);
+  }
+  return { x: sample(1), y: sample(2), span: sample(portrait ? 4 : 3),
+    yaw: sample(5) * (portrait ? 0.7 : 1), tilt: sample(6), bank: sample(7) };
+}
+function impact(t, hit) {
+  const dt = t - hit;
+  return dt <= 0 ? 0 : Math.exp(-11 * dt) * Math.sin(41 * dt);
+}
+function direct(t, st) {
+  const portrait = st.isPortrait;
+  const { x, y, span, yaw, tilt, bank } = shot(t, portrait);
+  const hit = impact(t, 15.2) + impact(t, 21.2);
+  const target = new V(x, y + 0.034 * hit, 0.2);
+  camera.aspect = st.W / st.H;
+  camera.fov = portrait ? 49 : 33;
+  const distance = span / ((portrait ? camera.aspect : 1) * 2 * Math.tan(camera.fov * Math.PI / 360));
+  camera.position.set(Math.sin(yaw) * Math.cos(tilt), Math.sin(tilt), Math.cos(yaw) * Math.cos(tilt))
+    .multiplyScalar(distance).add(target);
+  camera.lookAt(target);
+  camera.rotateZ(bank + 0.005 * hit);
+  camera.setViewOffset(st.W, st.H, 0, st.H * (portrait ? 0.099 : 0.114), st.W, st.H);
+
+  // The lamp anticipates each discovery. Bias toward the unsigned line and
+  // the ink stamp, then widen the light pool to encompass the two final prints.
+  const ahead = shot(Math.min(24,t+0.19),portrait).x - x;
+  const pan = Math.sin(t * 1.07 - 1.21);
+  const travel = Math.cos(t * 0.68 + 0.3);
+  const signature = smoothstep(7.4,8.44,t) - smoothstep(9.3,10.68,t);
+  const posted = smoothstep(13.8,15.2,t) - smoothstep(15.85,17.05,t);
+  const pull = smootherstep(21.2,23.38,t);
+  key.position.set(x - 3.18 + 1.1 * pan + ahead, y + 4.35, 5.68);
+  key.target.position.set(x + 0.69*pan + ahead + 0.52*signature + 1.35*posted,
+    y + 0.38*travel - 1.23*signature - 0.69*posted, 0);
+  key.angle = 0.635 + (portrait ? 0.05 : 0.245)*pull;
+  key.intensity = (179 + 5*travel) * (1 + 0.13*pull) * (1 - 0.112*pan);
+  optics.focus.value = distance - 0.035;
+  optics.sweep.value = 0.1 + pan * 0.13 + ahead * 0.084;
+  optics.pull.value = portrait ? 0 : pull;
+}
+
+// Optical mattes keep the two lines of copy legible as light paper crosses
+// behind them. The portrait edition gives the money its own full-width line.
+function lowerThird(t, st) {
+  const { ctx: g, W, H, safe, isPortrait: p } = st;
+  const i = Math.min(3, Math.floor(t / 6)), act = acts[i], age = t - i * 6;
+  const l = safe.left + 12, r = safe.right - 12, width = r - l;
+  const base = safe.bottom - (p ? 48 : 40);
+  const titleY = base - (p ? 270 : 83);
+  const captionY = base - (p ? 179 : 0);
+  const top = safe.top + (p ? 44 : 34);
+  const veil = g.createLinearGradient(0, 0, 0, H);
+  for (const [stop, alpha] of [[0,0.84],[0.097,0.60],[0.21,0],[p ? 0.59 : 0.60,0],
+    [p ? 0.674 : 0.735,0.69],[p ? 0.8 : 0.87,0.91],[1,0.98]])
+    veil.addColorStop(stop, "rgba(7,8,13," + alpha + ")");
+  rect(g, 0, 0, W, H, veil);
+
+  const scarlet = "#f32238";
+  const label = (str, x, y, size, limit, opts = {}) => st.drawText(str, x, y, {
+    size, family: sans, weight: 700, color: ivory, maxWidth: limit,
+    shadowColor: "#000a", shadowBlur: 8, ...opts,
+  });
+  // A three-strike mark echoes the redactions in the bank record.
+  for (let j = 0; j < 3; j++)
+    rect(g, l, top - 22 + j * 9, [34, 24, 30][j], 6, scarlet);
+  label("MIDNIGHT LEDGER", l + 51, top, p ? 29 : 23, width * 0.6,
+    { letterSpacing: p ? 4 : 4.6, role: "masthead" });
+  label("0" + (i + 1) + "  /  04", r, top, p ? 28 : 23, width * 0.27,
+    { align: "right", family: mono, role: "chapter" });
+
+  // Preserve readable copy right up to the cut. Keep the amount anchored.
+  const inBeat = i ? smootherstep(0, 0.35, age) : 1;
+  const outBeat = i < 3 ? smootherstep(5.7, 6, age) : 0;
+  const rise = 7 * (1 - inBeat) - 6 * outBeat;
+  const titleLimit = p ? width - 44 : width * 0.585;
+  g.save();
+  g.globalAlpha = 1 - 0.13 * outBeat;
+  rect(g, l, titleY - 72 + rise, 8, 73, scarlet);
+  label(act.title, l + 31, titleY + rise, p ? 103 : 101, titleLimit,
+    { family: serif, letterSpacing: -1.6, role: "headline", shadowBlur: 18 });
+  if (showCaptions)
+    label(captions[i].text, l, captionY + rise, p ? 42 : 38, p ? width - 8 : width * 0.595,
+      { weight: 500, color: "#f2e7d3", role: "caption" });
+  g.restore();
+
+  const transferred = transferAt(t);
+  const balance = i < 2 ? total : i === 2 ? transferred : total - transferred;
+  const metricY = p ? base - 13 : base - (i === 3 ? 93 : 84);
+  if (p) {
+    rect(g, l, base - 111, width, 2, "#f7eacd66");
+    rect(g, l, base - 111, 102, 4, scarlet);
+  } else {
+    rect(g, r - 65, metricY - 40, 65, 5, scarlet);
+  }
+  label(act.metric.toUpperCase(), p ? l : r, metricY, p ? 24 : 23, width * (p ? 0.34 : 0.31),
+    { letterSpacing: 2.8, align: p ? "left" : "right", color: "#edd2a6", role: "metric" });
+  label("$" + formatNumber(balance), r, base, i === 3 ? 90 : p ? 65 : 69, width * (p ? 0.63 : 0.36),
+    { align: "right", family: mono, letterSpacing: -2, color: i === 3 ? "#ff4351" : ivory, role: "counter" });
+}
+
+stage.start((t, st) => {
+  direct(t, st);
+  for (const update of inkTracks) update(t);
+  trace(t);
+  expose(t, st);
+  lowerThird(t, st);
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,820 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>70 · How 1 Depot Could Win 74% of U.S. Parcels</title>
+<script type="importmap">{"imports":{"three":"../../vendor/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from "three";
+import { ExplainerStage } from "../../runtime/stage.js";
+import { TAU, clamp, lerp, smoothstep, createRng, noise2D, Easing } from "../../runtime/motion.js";
+import { resolveScene } from "../../runtime/cinema.js";
+
+// Local atlas units. X runs east, Y south, Z up. Dates and parcel shares are
+// scenario inputs for Parcel West, a fictional carrier.
+const hubs = [
+  { name:"Portland", x:91,  y:101, year:2012, share:1,  title:"First depot" },
+  { name:"Denver",   x:327, y:251, year:2016, share:9,  title:"Across the Rockies" },
+  { name:"Dallas",   x:487, y:384, year:2019, share:21, title:"South to Texas" },
+  { name:"Chicago",  x:649, y:211, year:2022, share:43, title:"Two lines meet" },
+  { name:"Atlanta",  x:746, y:347, year:2024, share:58, title:"A second junction" },
+  { name:"Newark",   x:872, y:178, year:2026, share:74, title:"Coast to coast" },
+];
+const links = [[0,1],[1,2],[1,3],[2,3],[2,4],[3,4],[3,5],[4,5]];
+const shots = hubs.map((h,i) => ({start:i*4, end:i*4+4, title:h.title}));
+const st = new ExplainerStage({
+  id:"empire-territory-timelapse", title:"How 1 Depot Could Win 74% of U.S. Parcels",
+  duration:24, fps:30, chapters:shots, bg:"#176575",
+  events:[{t:0.08,sfx:"sub_drop"},{t:1.6,sfx:"radar_ping"},
+    ...shots.slice(1).flatMap(({start},i) => [
+      {t:start-0.18,sfx:"whoosh",gain:0.54},
+      {t:start+1.24,sfx:i===4?"chime":"stamp",gain:0.68},
+    ]),{t:19,sfx:"riser",gain:0.52}],
+});
+st.meta.bgm = "docu_drone";
+st.meta.narration = "Imagine a carrier with one depot in Portland. A rail link across the Rockies puts Denver within reach. Dallas opens a route through Texas. In Chicago, two lines meet. Atlanta connects both branches to the Southeast. With Newark, six depots now handle seventy-four percent of the parcels in this model.";
+const ctx = st.ctx;
+const ink = "#050505", orange = "#ff8a00", yellow = "#ffeb16";
+const family = '"Avenir Next", "Arial Black", "Helvetica Neue", Arial, sans-serif';
+
+function surface(w,h) {
+  const c = document.createElement("canvas");
+  c.width = w; c.height = h;
+  return c.getContext("2d");
+}
+function path(g,points) {
+  g.beginPath();
+  points.forEach(([x,y],i) => i ? g.lineTo(x,y) : g.moveTo(x,y));
+}
+function line(g,points,color,width) {
+  path(g,points);
+  g.strokeStyle=color; g.lineWidth=width; g.stroke();
+}
+function polygon(g,points,color) {
+  path(g,points); g.closePath(); g.fillStyle=color; g.fill();
+}
+function circle(g,x,y,r,fill,stroke,w=1) {
+  g.beginPath(); g.arc(x,y,r,0,TAU);
+  if(fill) {g.fillStyle=fill; g.fill();}
+  if(stroke) {g.strokeStyle=stroke; g.lineWidth=w; g.stroke();}
+}
+
+// A continuous continental shelf, with separate inland water and national
+// clipping paths. Keep the unclipped land beyond the US in the close shots.
+const north = [[78,26],[158,49],[272,74],[382,86],[486,89],[567,87],[571,77],
+ [576,94],[602,93],[628,103],[668,110],[694,139],[727,154],[750,183],
+ [778,173],[796,153],[827,145],[845,119],[882,111],[900,106],[916,62],[938,51],[964,94]];
+const shore = [[964,94],[950,107],[950,115],[938,111],[935,121],[925,120],[918,133],
+ [924,148],[939,151],[941,145],[942,154],[921,160],[918,169],[911,166],[900,177],
+ [880,183],[905,169],[887,173],[873,179],[879,194],[872,205],[865,213],[861,199],
+ [854,209],[863,217],[853,235],[850,215],[840,207],[846,226],[841,234],[851,241],
+ [865,251],[868,265],[855,263],[846,280],[834,280],[817,302],[805,326],[795,340],
+ [783,359],[779,377],[795,408],[805,433],[822,456],[828,483],[824,499],[814,510],
+ [804,497],[801,485],[790,480],[780,454],[783,444],[771,435],[766,419],[752,411],
+ [744,420],[733,418],[719,411],[702,408],[691,414],[683,404],[676,416],[646,419],
+ [633,426],[640,438],[630,436],[635,450],[622,445],[612,457],[600,447],[578,444],
+ [562,436],[546,441],[540,433],[530,449],[509,461],[496,462],[485,477],[479,498],[480,527]];
+const south = [[480,527],[452,519],[434,502],[417,464],[393,453],[374,466],[345,443],
+ [322,405],[278,403],[276,416],[209,402],[150,377],[108,373]];
+const west = [[108,373],[102,350],[88,344],[82,331],[66,330],[61,312],[56,302],[51,279],
+ [44,274],[47,260],[38,254],[34,234],[20,209],[28,194],[24,171],[38,150],[46,121],
+ [58,105],[59,93],[64,83],[60,79],[66,74],[64,55],[81,64],[90,60],[84,77],[96,66],[90,48],[78,26]];
+const lakes = [
+ [[553,123],[572,109],[587,96],[605,105],[620,101],[633,113],[646,113],[661,131],[686,132],[674,146],[647,135],[632,140],[612,129],[597,136],[578,128],[557,140]],
+ [[649,210],[643,193],[647,171],[654,162],[658,145],[672,140],[665,163],[677,151],[671,176],[674,191],[668,210],[659,218]],
+ [[691,141],[705,143],[722,158],[728,171],[721,186],[712,176],[702,182],[709,168],[699,157],[685,153]],
+ [[712,207],[724,193],[742,191],[759,180],[776,181],[763,193],[739,204],[724,205]],
+ [[774,166],[780,157],[803,151],[825,152],[810,161],[783,169]],
+ [[183,216],[191,216],[198,229],[190,235],[187,223]],
+ [[497,9],[516,30],[529,65],[516,54],[507,29]],
+];
+// Use the very same shore vertices for the relief and the market mask.
+const atlantic=rough(shore,.91,createRng(41)), pacific=rough(west,.91,createRng(42));
+const usa = [...north,...atlantic,...south,...pacific];
+const land = [...rough([[-410,-890],[1410,-890],[1410,-300],[1140,-187],[1150,-49],[1090,-60],
+ [1050,4],[1028,11],[1050,32],[1000,39],[977,63],[1023,58],[998,78],[974,76]],.9,createRng(10)),
+ ...atlantic,...rough([[490,570],[485,596],[515,642],[560,670],[634,675],[647,630],[726,616],
+ [711,669],[665,710],[721,777],[789,779],[830,876],[924,930],[1091,1030],
+ [1370,1110],[1440,1500],[954,1500],[961,1010],[823,922],[741,822],[591,742],
+ [472,756],[353,690],[306,619],[260,581],[199,493],[147,401],[140,418],[176,498],
+ [216,541],[230,594],[210,585],[174,546],[155,543],[149,496],[109,435]],.9,createRng(20)),...pacific,
+ ...rough([[68,-12],[21,-40],[-5,-110],[-89,-123],[-154,-241],[-284,-245],[-410,-340]],.9,createRng(30))];
+const islands = [
+ [[48,42],[19,12],[0,-25],[17,-20],[60,14],[78,46]],
+ [[967,96],[988,83],[1028,80],[1060,58],[1049,86],[1005,103],[969,105]],
+ [[719,550],[770,543],[811,551],[872,581],[915,586],[890,600],[829,578],[776,556]],
+ [[877,521],[886,528],[902,548],[893,544]],[[850,518],[857,499],[864,516]],
+];
+const borders = [
+ [[59,93],[99,100],[128,97],[171,109],[187,55]], [[24,171],[85,184],[173,201],[184,153],[171,143],[171,109]],
+ [[85,184],[68,246],[130,325],[124,342],[108,373]],[[130,325],[141,312],[143,283],[155,286],[173,201],[208,206],[248,212]],
+ [[187,55],[200,97],[216,131],[246,137],[251,164],[350,175],[357,83]],
+ [[251,164],[246,217],[345,225],[350,175]],[[155,286],[236,299],[246,217]],
+ [[236,299],[222,403]],[[322,405],[327,323],[403,327],[406,311]],[[364,309],[370,227],[345,225]],[[236,299],[364,309],[466,314],[466,258],[368,251]],
+ [[403,327],[400,359],[439,370],[461,366],[490,373],[505,370],[497,316],[466,314]],
+ [[350,175],[463,179],[476,226],[491,254],[466,258]],[[353,134],[457,137],[460,89]],
+ [[457,137],[463,179]],[[471,208],[347,204]],[[567,87],[558,140],[583,171],[462,164]],
+ [[583,171],[573,185],[598,207],[586,226],[476,226]],[[586,226],[609,245],[607,278],[628,300],[614,316],[497,316]],
+ [[598,207],[615,196],[601,161],[609,135]],[[615,196],[649,193],[661,235],[639,286],[628,300]],
+ [[661,235],[666,218],[739,208],[752,239],[711,269],[686,263],[639,286]],[[695,215],[697,257],[686,263]],
+ [[739,208],[742,188],[862,166],[865,195],[739,208]],[[781,181],[776,166]],[[819,174],[828,208],[854,209]],
+ [[846,119],[853,160],[906,150]],[[882,111],[888,151],[900,174]],[[900,106],[918,133]],
+ [[752,239],[791,211],[825,213],[849,225]],[[711,269],[862,250]],[[614,316],[646,309],[657,281],[711,269]],
+ [[646,309],[749,296],[770,284],[837,276]],[[749,296],[789,311],[810,311]],
+ [[691,414],[682,305]],[[720,298],[741,379],[779,377]],[[676,416],[666,389],[661,354],[677,331],[660,315]],
+ [[505,370],[531,375],[537,439]],[[531,375],[531,356],[610,357],[614,316]],[[610,357],[598,404],[630,404],[633,426]],
+];
+function rough(points,amount,seed) {
+  const out=[];
+  function split(a,b) {
+    const d=Math.hypot(a[0]-b[0],a[1]-b[1]);
+    if(d<1.25) {out.push(a); return;}
+    const shift=Math.min(4,d*0.19)*amount;
+    const m=[(a[0]+b[0])/2+shift*(seed()*2-1),(a[1]+b[1])/2+shift*(seed()*2-1)];
+    split(a,m); split(m,b);
+  }
+  for(let i=1;i<points.length;i++) split(points[i-1],points[i]);
+  return [...out,points.at(-1)];
+}
+
+// Bake a seeded elevation field once. Ridge belts follow the Cascades, Sierra,
+// Rockies and Appalachians. Sharpen the sun-facing slopes with a low NW key.
+const atlasScale=2, left=-260, top=-680;
+const country=new Path2D();
+function outline(p,points) {
+  p.moveTo(...points[0]);
+  for(const xy of points.slice(1)) p.lineTo(...xy);
+  p.closePath();
+}
+const water=lakes.map((p,i)=>rough(p,0.65,createRng(400+i)));
+const coast=new Path2D();
+outline(coast,land);
+islands.forEach((p,i)=>outline(coast,rough(p,.91,createRng(i+11))));
+water.forEach(p=>outline(coast,p));
+outline(country,usa);
+water.slice(0,6).forEach(p=>outline(country,p));
+function bakeAtlas() {
+  const g=surface(3040,4080);
+  const {width:w,height:h}=g.canvas;
+  g.scale(atlasScale,atlasScale); g.translate(-left,-top);
+  g.fillStyle="#114d60"; g.fillRect(left,top,w/2,h/2);
+  g.shadowColor="#47c8ca"; g.shadowBlur=58;
+  g.fillStyle="#cef0c0"; g.fill(coast,"evenodd");
+  g.shadowBlur=9; g.shadowColor="#b6ebe0"; g.fill(coast,"evenodd");
+  g.shadowBlur=0;
+  // Red encodes land, blue the continental shelf. Precompute only the
+  // high-frequency relief in the part of the map seen in regional shots.
+  const image=g.getImageData(0,0,w,h), data=image.data;
+  const relief=new Float32Array(w*1600);
+  const offset=(-top-110)*2;
+  const rng=createRng(701);
+  const belt=(x,r)=>Math.max(0,1-x*x/(r*r))**2;
+  const ridge=v=>1-Math.abs(v);
+  for(let j=0;j<1600;j++) {
+    const y=j/2-110;
+    for(let i=0;i<w;i++) {
+      const x=i/2+left, n=j*w+i;
+      if(data[(n+offset*w)*4]<190) continue;
+      const u=x+noise2D(x/59,y/88,21)*21+noise2D(x/9,y/12,23)*3;
+      const v=y+noise2D(x/42,y/35,22)*16;
+      const west=u-v*.39;
+      const east=u+v*.75;
+      const mountains=.127+.85*belt(west-166,93)+.59*belt(west-224,55)
+        +0.93*belt(u-96-Math.max(0,y-210)*.56,35)+.48*belt(west-31,28)
+        +.7*belt(east-948,65)*belt(y-224,210)+.37*belt(u-568,63)*belt(y-285,66)
+        +.19*belt(east-802,141)*belt(y-319,115);
+      const a=u-.32*v+1.08*smoothstep(407,750,x)*(v-275);
+      const f=ridge(noise2D(a/13,v/28,13))*.49+ridge(noise2D(a/6,v/11,8))*.265
+        +ridge(noise2D(a/2.6,v/5,9))*.14+ridge(noise2D(x/1.25,y/2,10))*.105;
+      relief[n]=mountains*(.1+f*f)*belt(Math.max(0,Math.abs(y-290)-305),94);
+    }
+  }
+  for(let j=0;j<h;j++) {
+    const y=j/2+top;
+    for(let i=0;i<w;i++) {
+      const k=(j*w+i)*4, x=i/2+left;
+      const grain=rng()-.5;
+      const base=noise2D(x/52,y/66,3)*13+noise2D(x/13,y/15,8)*4;
+      if(data[k]<190) {
+        const shelf=(data[k+2]-96)*.78;
+        const d=grain*8+base*.67+shelf;
+        data[k]=9+d*.68; data[k+1]=77+d; data[k+2]=90+d;
+      } else {
+        const n=(j-offset)*w+i;
+        const z=relief[n]||0;
+        const slope=(relief[n+1]||0)+(relief[n+w]||0)-(relief[n-1]||0)-(relief[n-w]||0);
+        // Check the upstream ridge at three distances for a penumbra.
+        const cast=z>0 && n>=16*w+16 ? Math.max(0,
+          relief[n-3*w-3]-z-.095, relief[n-8*w-8]-z-.23,
+          relief[n-16*w-16]-z-.47) : 0;
+        const shade=clamp(slope*423-134*cast,-139,86);
+        const snow=smoothstep(.62,1.2,z);
+        const green=smoothstep(380,785,x+base*5)*.7+.36*smoothstep(162,42,y);
+        const d=base*1.32+grain*(20+z*21)+shade+z*18;
+        data[k]=205-51*green+d+snow*31;
+        data[k+1]=155+2*green+d+snow*65;
+        data[k+2]=109-10*green+d*.91+snow*92;
+      }
+    }
+  }
+  g.save(); g.resetTransform(); g.putImageData(image,0,0); g.restore();
+  g.save(); g.clip(coast,"evenodd");
+  const riverRng=createRng(82);
+  g.lineJoin="round"; g.lineCap="round";
+  for(const b of borders) {
+    line(g,b,"#ffe5ba61",1.65);
+    line(g,b,"#37200e94",.72);
+  }
+  // A few finer tributaries give scale to the broad plains.
+  for(const branch of [
+    [[327,251],[359,225],[394,232],[435,217],[483,221]],
+    [[310,273],[361,288],[404,282],[465,311],[526,315],[562,337],[609,346]],
+    [[399,346],[455,363],[490,364],[537,365],[567,383],[601,380]],
+    [[784,242],[746,271],[712,292],[680,295],[655,282],[635,287]],
+    [[710,354],[719,376],[714,405]],[[760,288],[746,347],[770,419]],
+    [[119,88],[118,60],[163,29]],[[177,111],[199,101],[218,88]],
+    [[58,229],[72,254],[63,285]],[[260,286],[218,291]],
+  ]) line(g,rough(branch,1,riverRng),"#1c596670",.63);
+  for(const river of [
+    [[578,126],[566,158],[594,198],[588,224],[611,244],[613,266],[635,287],[616,324],[604,363],[595,402],[626,440]],
+    [[242,129],[362,131],[450,165],[483,221],[482,255],[537,255],[614,266]],
+    [[634,286],[695,262],[726,260],[758,225],[751,206]],
+    [[57,97],[98,99],[145,92],[173,123],[205,147],[253,159]],
+    [[312,239],[244,252],[220,293],[156,300],[129,327],[133,383]],
+    [[463,336],[493,381],[521,429],[508,459]],
+  ]) {
+    const bed=rough(river,1.13,riverRng);
+    line(g,bed,"#ffebbf66",1.96);
+    line(g,bed,"#165262ba",1.06);
+  }
+  for(const b of [north,south]) {
+    line(g,b,"#f8d5a691",2.2);
+    line(g,b,"#372413cc",1.15);
+  }
+  g.restore();
+  g.strokeStyle="#09293197"; g.lineWidth=1.5; g.stroke(coast);
+  g.strokeStyle="#ffedb999"; g.lineWidth=.47; g.stroke(coast);
+  return g.canvas;
+}
+const atlas=bakeAtlas();
+
+// Camera matrices are also used by the Canvas compositor. Project the ground
+// plane once per shot, using true altitude for freight, vehicles and shadows.
+const V3=THREE.Vector3;
+function rig(x,y,scale,heading,pitch,cx,cy) {
+  const camera=new THREE.OrthographicCamera(-1,1,1,-1,.1,8000);
+  camera.rotation.order="ZXY";
+  camera.rotation.z=heading;
+  camera.rotation.x=pitch;
+  camera.position.set(0,0,3000).applyQuaternion(camera.quaternion).add(new V3(x,-y,0));
+  camera.updateMatrixWorld();
+  const e=camera.matrixWorldInverse.elements;
+  const a=e[0]*scale, b=-e[1]*scale, c=-e[4]*scale, d=e[5]*scale;
+  const zx=e[8]*scale, zy=-e[9]*scale;
+  function project(X,Y,Z=0) {
+    return [cx+a*(X-x)+c*(Y-y)+zx*Z,cy+b*(X-x)+d*(Y-y)+zy*Z];
+  }
+  return {scale,project,ground(){ctx.transform(a,b,c,d,...project(0,0));}};
+}
+
+// Push into the first yard, then follow each link across the cut. Most of
+// the travel lands with the route at 1.24s. Coast through the count-up.
+function mapView(i,p) {
+  const tall=st.isPortrait;
+  const u=i===5 ? .76*smoothstep(0,.77,p)+.24*p
+    : .53*smoothstep(-.08,.42,p)+.31*p+.16*smoothstep(.42,1,p);
+  // Start/end screen anchors, magnifications, headings and end pitch.
+  const settings=tall ? [
+    [494,404,850,783, 2.97,4.21, -.14,.062,.24],
+    [901,832,1170,1147, 3.14,2.76, -.11,.17,.32],
+    [834,742,1230,1194, 4.68,3.48, .17,-.19,.39],
+    [913,817,722,786, 2.57,2.19, -.18,.063,.55],
+    [914,802,1082,992, 3.08,2.61, .175,-.14,.36],
+    [548,536,931,877, 1.11,1.032, -.144,.012,.16],
+  ] : [
+    [786,691,752,685, 3.61,4.96, -.16,.052,.245],
+    [1463,1224,738,714, 4.66,3.59, -.29,-.095,.51],
+    [1403,1170,785,739, 5.26,3.87, -.108,-.255,.438],
+    [1120,994,461,529, 3.19,2.57, -.205,.05,.609],
+    [1420,1268,771,662, 3.91,3.08, .01,-.097,.433],
+    [900,962,688,664, 1.86,1.438, -.114,.005,.285],
+  ];
+  const [x0,x1,y0,y1,s0,s1,r0,r1,pitch]=settings[i];
+  const {x,y}=i===5?{x:495,y:278}:hubs[i];
+  return rig(x,y,lerp(s0,s1,u),lerp(r0,r1,u),pitch+(i===5?.34:.215)*(1-u),
+    lerp(x0,x1,u),lerp(y0,y1,u));
+}
+
+const rng=createRng(271);
+const destinations=[];
+const markets=hubs.map((h,i)=> {
+  const rim=Array.from({length:288},(_,j)=>{
+    const t=TAU*j/288, x=Math.cos(t), y=Math.sin(t);
+    const k=1+.18*noise2D(x*4,y*4,i)+.08*noise2D(x*18,y*18,i+11);
+    return [k*x,k*y*.92,k];
+  });
+  const dots=[];
+  // Allocate real space around dots before projection so neighboring markets
+  // don't pile up on one another, even in the final continental view.
+  for(let j=0;j<178;j++) {
+    const r=12+rng()**1.24*160, a=rng()*TAU;
+    const [dx,dy]=rim[Math.floor(a/TAU*rim.length)];
+    const x=h.x+dx*r, y=h.y+dy*r;
+    if(destinations.some(([u,v])=>(x-u)**2+(y-v)**2<122)) continue;
+    if(![[4,0],[-4,0],[0,4],[0,-4]].every(([u,v])=>
+      ctx.isPointInPath(country,x+u,y+v,"evenodd"))) continue;
+    destinations.push([x,y]);
+    dots.push([x,y,r,rng()]);
+  }
+  return {rim,dots};
+});
+// Sample each neighboring rim at the bearing of the current segment to
+// omit internal borders when two service areas merge.
+function covered(x,y,i,reach) {
+  return hubs.some((h,j)=>{
+    if(i===j || !reach[j]) return false;
+    const dx=x-h.x, dy=(y-h.y)/.92, radius=Math.hypot(dx,dy)/reach[j];
+    if(radius>1.27) return false;
+    const {rim}=markets[j];
+    const v=((Math.atan2(dy,dx)/TAU+1)%1)*rim.length, k=Math.floor(v);
+    return radius < lerp(rim[k][2],rim[(k+1)%rim.length][2],v-k);
+  });
+}
+function calendar(i,local) {
+  const h=hubs[i], next=hubs[Math.min(i+1,5)], last=hubs[Math.max(i-1,0)];
+  const u=smoothstep(1.35,5.12,local);
+  const advance=smoothstep(-2.65,1.12,local);
+  return {
+    year:local<1.12?lerp(last.year,h.year,advance):lerp(h.year,next.year,u),
+    share:local<1.12?lerp(last.share,h.share,advance):lerp(h.share,next.share,u),
+  };
+}
+function territory(view,year,t) {
+  ctx.save(); view.ground();
+  ctx.drawImage(atlas,left,top,atlas.width/atlasScale,atlas.height/atlasScale);
+  ctx.clip(country,"evenodd");
+  const reach=hubs.map((h,i)=>{
+    const age=t-i*4-(i?1.12:-1.65);
+    return age<0?0:40*Easing.easeOutCubic(age/1.2)+Math.min(135,Math.max(0,year-h.year)*14+age*3);
+  });
+  const areas=new Path2D(), frontier=new Path2D();
+  hubs.forEach((h,i)=>{
+    if(!reach[i]) return;
+    const rim=markets[i].rim.map(([x,y])=>[h.x+x*reach[i],h.y+y*reach[i]]);
+    outline(areas,rim);
+    let [x0,y0]=rim.at(-1);
+    frontier.moveTo(x0,y0);
+    for(const [x,y] of rim) {
+      if(covered((x+x0)/2,(y+y0)/2,i,reach)) frontier.moveTo(x,y);
+      else frontier.lineTo(x,y);
+      x0=x; y0=y;
+    }
+  });
+  ctx.fillStyle="#ff760066"; ctx.fill(areas);
+  // Preserve relief shadows under the tint. Only the outer frontier catches
+  // the light once neighboring service areas meet.
+  ctx.globalCompositeOperation="multiply";
+  ctx.fillStyle="#ff901034"; ctx.fill(areas);
+  ctx.globalCompositeOperation="source-over";
+  ctx.lineJoin="round"; ctx.lineCap="round";
+  ctx.strokeStyle="#a3521691"; ctx.lineWidth=5/view.scale; ctx.stroke(frontier);
+  ctx.strokeStyle="#ffe593"; ctx.lineWidth=2.7/view.scale; ctx.stroke(frontier);
+  ctx.restore();
+  // Use screen-space circles. The map's pitch should not squash a marker.
+  const unit=clamp(view.scale/3,.74,1);
+  hubs.forEach((h,i)=>{
+    for(const [x,y,r,phase] of markets[i].dots) {
+      const born=reach[i]-r;
+      if(born<=0) continue;
+      const [px,py]=view.project(x,y);
+      if(px<-12||py<-12||px>st.W+12||py>st.H+12) continue;
+      const size=Easing.easeOutBack(born/7)*unit;
+      const radius=size*(5.1+phase*2.75);
+      if(radius<.35) continue;
+      circle(ctx,px,py+size*1.8,radius,"#3b1e0780");
+      circle(ctx,px,py,radius,born<5?"#fff6aa":yellow,ink,1+unit);
+    }
+  });
+}
+
+// The inset is a miniature rail yard, drawn back-to-front. Use the same
+// orthographic lens for the track bed, sun projections and solid geometry.
+function yardTexture() {
+  const g=surface(1800,1000), random=createRng("ballast");
+  g.translate(900,500);
+  g.fillStyle="#938d80"; g.fillRect(-900,-500,1800,1000);
+  for(let i=-900;i<900;i+=88) {
+    g.fillStyle="#675f54"; g.fillRect(i,-500,2,1000);
+  }
+  for(const y of [-265,265]) {
+    g.fillStyle="#e7c474"; g.fillRect(-900,y,1800,5);
+    for(let x=-900;x<900;x+=93) g.fillRect(x,y+Math.sign(y)*70,52,4);
+  }
+  for(const y of [-152,0,152]) {
+    g.fillStyle="#534e47"; g.fillRect(-900,y-63,1800,126);
+    for(let i=-900;i<900;i+=17) {
+      g.fillStyle=random()>.5?"#372e29":"#302c29"; g.fillRect(i,y-47,9,94);
+    }
+    for(const side of [-1,1]) {
+      const v=y+side*29;
+      g.fillStyle="#201f20"; g.fillRect(-900,v-2,1800,9);
+      g.fillStyle="#c5c3b4"; g.fillRect(-900,v-2,1800,4);
+      g.fillStyle="#fff7db"; g.fillRect(-900,v-2,1800,1);
+      for(let x=-897;x<900;x+=17) {
+        g.fillStyle="#191616"; g.fillRect(x,v+2,3,4);
+        g.fillStyle="#a19378"; g.fillRect(x,v+2,3,1);
+      }
+    }
+  }
+  for(let n=0;n<125000;n++) {
+    g.fillStyle=random()>.5?"#ffffff31":"#16121039";
+    g.fillRect(random()*1800-900,random()*1000-500,random()*4+1,random()*3+1);
+  }
+  return g.canvas;
+}
+const track=yardTexture();
+const paint=["#bb4226","#177581","#e4cc9f","#22537a","#ae4325","#e2e0d5","#40605c"];
+const sun=new V3(-.62,-.39,1).normalize();
+const tones=new Map();
+function lit(color,nx,ny,nz) {
+  const k=color+nx+ny+nz;
+  if(!tones.has(k)) {
+    const light=.39+.94*Math.max(0,sun.dot(new V3(nx,ny,nz)));
+    tones.set(k,new THREE.Color(color).multiplyScalar(light).getStyle());
+  }
+  return tones.get(k);
+}
+function trainYard(cx,cy,r,t) {
+  const transfer=t>=12&&t<16, u=t-(transfer?12:t>=20?20:0);
+  const travel=smoothstep(1.24,2.67,u);
+  const cam=transfer
+    ? rig(0,42+62*travel,r/(321-10*u),-.47-.08*u,.94-.07*travel,cx,cy+r*.23)
+    : rig(21-11*u,0,r/(t>=20?310-9*u:262-10*u),-.82+.085*u,.66+.082*u,cx,cy+r*.117);
+  const at=cam.project;
+  ctx.save(); cam.ground(); ctx.drawImage(track,-900,-500); ctx.restore();
+  function shadow(x,y,w,d,z) {
+    const dx=-z*sun.x/sun.z,dy=-z*sun.y/sun.z;
+    polygon(ctx,[[x,y],[x+w,y],[x+w+dx,y+dy],[x+w+dx,y+d+dy],[x+dx,y+d+dy],[x,y+d]].map(p=>at(...p)),"#15130f85");
+  }
+  function box(x,y,z,w,d,h,color) {
+    const a=at(x,y,z+h), b=at(x+w,y,z+h), c=at(x+w,y+d,z+h), e=at(x,y+d,z+h);
+    polygon(ctx,[a,e,at(x,y+d,z),at(x,y,z)],lit(color,-1,0,0));
+    polygon(ctx,[e,c,at(x+w,y+d,z),at(x,y+d,z)],lit(color,0,1,0));
+    polygon(ctx,[a,b,c,e],lit(color,0,0,1));
+    if(w>10 && d>10) {
+      line(ctx,[b,a,e],"#fff3bdab",1.45);
+      line(ctx,[e,c],"#fff1b85e",1.05);
+      line(ctx,[at(x,y+d,z),at(x+w,y+d,z)],"#090f1961",1.6);
+    }
+  }
+  function container(x,y,z,w,d,color) {
+    const [px,py]=at(x+w/2,y+d/2,z+28);
+    if(Math.hypot(px-cx,py-cy)>r+cam.scale*(w/2+50)) return;
+    box(x,y,z,w,d,56,color);
+    for(let j=8;j<w-4;j+=8) {
+      const seam=(u)=>[at(u,y+3,z+56),at(u,y+d-3,z+56),at(u,y+d,z+53),at(u,y+d,z+3)];
+      line(ctx,seam(x+j),"#190e0970",2);
+      line(ctx,seam(x+j-1.8),"#fff0cb49",1.1);
+    }
+    line(ctx,[at(x,y+d,z+4),at(x+w,y+d,z+4)],"#0a0f1a7d",2);
+    line(ctx,[at(x,y+d,z+50),at(x+w,y+d,z+50)],"#fff1cc3d",1.7);
+    for(const j of [3,w-4]) for(const k of [3,d-5])
+      box(x+j-2,y+k-1,z+56,5,4,1,"#47433d");
+    for(const j of [5,d/2-3,d/2+3,d-5])
+      line(ctx,[at(x,y+j,z+2),at(x,y+j,z+53)],"#eee4ce9e",1.7);
+    box(x+w-33,y+d,z+32,22,1,13,"#eee7d5");
+    for(const h of [36,40]) line(ctx,[at(x+w-29,y+d+1,z+h),at(x+w-16,y+d+1,z+h)],"#312c246e",1.5);
+    for(const j of [5,w-14]) box(x+j,y+d,z+3,9,1,3,"#ffbe3e");
+  }
+  function chassis(x,y,w) {
+    for(const i of [12,w-58]) {
+      box(x+i,y-32,1,46,64,15,"#16181d");
+      for(const j of [9,37]) {
+        const axle=at(x+i+j,y+32,9);
+        circle(ctx,...axle,8*cam.scale,"#181715","#675e54",1.4);
+        circle(ctx,...axle,3*cam.scale,"#aca289");
+      }
+    }
+    box(x,y-38,15,w,76,10,"#3a3b39");
+    box(x,y+38,19,w,2,3,"#dda642");
+  }
+  for(let j=3;j>=-3;j--) {
+    shadow(j*212,-398,201,74,60);
+    container(j*212,-398,0,201,74,paint[j+3]);
+  }
+  for(let j=3;j>=-4;j--) {
+    const x=j*222+u*69;
+    shadow(x,-188,216,76,83);
+    chassis(x,-152,216);
+    container(x+3,-187,25,209,70,paint[(j+4)%7]);
+  }
+  if(transfer) {
+    // A travelling bridge picks up a box from the flatcar and sets it down
+    // on the adjacent chassis. The hoist stops before the trolley moves.
+    const lift=92*(smoothstep(.18,1.24,u)-smoothstep(2.67,3.77,u));
+    const y=152*travel, z=25+lift;
+    const shade=(x,y,z)=>at(x-z*sun.x/sun.z,y-z*sun.y/sun.z);
+    for(const v of [-24,24]) line(ctx,[shade(-169,y+v,227),shade(169,y+v,227)],"#11131b8c",11);
+    for(const i of [-160,160]) {
+      line(ctx,[at(i,-65),shade(i,-65,215),shade(i,224,215),at(i,224)],"#11131b85",16);
+      box(i-8,-73,0,16,16,218,"#fcad12");
+    }
+    for(const row of [0,152]) {
+      chassis(-128,row,256);
+      for(const x of [-386,132]) {
+        chassis(x,row,254);
+        container(x+10,row-35,25,232,70,paint[row?0:3]);
+      }
+    }
+    shadow(-115-lift*sun.x/sun.z,y-35-lift*sun.y/sun.z,230,70,81);
+    container(-115,y-35,z,230,70,"#eb4b13");
+    for(const v of [-24,24]) box(-106,y+v-5,z+56,212,10,9,"#ffbc15");
+    for(const x of [-99,0,99]) box(x-6,y-29,z+56,12,58,10,"#ffb115");
+    for(const x of [-98,98]) for(const v of [-24,24]) {
+      line(ctx,[at(x,y+v,z+65),at(x*.55,y+v,227)],"#181714",2.2);
+      line(ctx,[at(x,y+v,z+65),at(x,y+v,227)],"#151617",1.6);
+    }
+    for(const x of [160,-160]) {
+      box(x-11,208,0,22,42,13,"#252731");
+      box(x-8,215,12,16,16,205,"#f5ab0d");
+      for(let h=15;h<57;h+=12)
+        line(ctx,[at(x-8,231,h),at(x+8,231,h+7)],"#171912",6);
+      line(ctx,[at(x-9,223,156),at(x-9,167,210)],"#ffc431",7);
+      box(x-11,-84,206,22,326,18,"#fcba24");
+      line(ctx,[at(x,-80,225),at(x,238,225)],"#4c4032",4.5);
+      line(ctx,[at(x,-80,227),at(x,238,227)],"#fff8dd",1.4);
+      for(let j=-80;j<=236;j+=35)
+        line(ctx,[at(x+9,j,224),at(x+9,j,237)],"#efeab7",1.4);
+      line(ctx,[at(x+9,-80,237),at(x+9,235,237)],"#fff3be",1.8);
+    }
+    for(const v of [-24,24]) box(-169,y+v-5,225,338,10,11,"#29343d");
+    box(-61,y-20,226,122,40,16,"#ebb016");
+    box(-43,y-16,242,47,32,20,"#343b43");
+    for(let j=-40;j<4;j+=6) box(j,y-14,262,3,28,2,"#707674");
+    box(12,y-12,242,37,28,21,"#ffc133");
+    box(14,y+16,247,33,1,12,"#20415a");
+    box(11,y-10,247,1,24,12,"#28465a");
+    return;
+  }
+  const lead=-70-36*u;
+  for(let j=6;j>=0;j--) {
+    const x=lead+296+j*244;
+    shadow(x,-37,239,74,86);
+    chassis(x,0,239);
+    container(x+5,-35,25,229,70,paint[(j+1)%7]);
+  }
+  // Diesel cab, windshields, grilles, rooftop cooling fans and pilot.
+  const x=lead;
+  const beam=ctx.createLinearGradient(...at(x,0),...at(x-156,0));
+  beam.addColorStop(0,"#fffbd983"); beam.addColorStop(1,"#fff4ab00");
+  polygon(ctx,[at(x,-24,13),at(x-156,-68),at(x-156,68),at(x,24,13)],beam);
+  shadow(x,-39,284,78,95);
+  chassis(x,0,283);
+  box(x+75,34,5,127,4,12,"#242628");
+  box(x+80,-28,25,192,56,55,"#ef6e12");
+  box(x+80,-28,72,193,57,14,"#273037");
+  box(x+82,28,36,189,1,5,"#fff1ce");
+  for(let j=94;j<266;j+=6) box(x+j,29,44,3,2,27,"#72301a");
+  for(let j=128;j<265;j+=49) {
+    box(x+j-20,-23,86,43,46,2,"#424441");
+    const fan=(a,b)=>at(x+j+b*Math.cos(a),b*Math.sin(a),89);
+    const ring=Array.from({length:33},(_,k)=>fan(TAU*k/32,18));
+    polygon(ctx,ring,"#141719");
+    for(let k=0;k<8;k++) {
+      const a=k*TAU/8+u*3;
+      polygon(ctx,[fan(a,3),fan(a+.18,17),fan(a+.66,16),fan(a+.2,5)],"#696f6b");
+    }
+    line(ctx,ring,"#939995",1.7);
+    circle(ctx,...fan(0,0),3,"#161821");
+    for(let k=-12;k<=12;k+=6) line(ctx,[at(x+j-14,k,90),at(x+j+14,k,90)],"#10151a99",1.3);
+  }
+  box(x+28,-36,25,64,72,68,"#f98c08");
+  box(x+27,-33,68,2,66,21,"#122331");
+  box(x+26,-2,66,3,4,24,"#f6ce8d");
+  box(x+38,36,68,37,1,20,"#1b3540");
+  box(x+55,37,68,2,1,20,"#e4973d");
+  polygon(ctx,[at(x+39,37,87),at(x+54,37,87),at(x+43,37,69),at(x+39,37,69)],"#b7e2f175");
+  line(ctx,[at(x+27,-32,86),at(x+27,33,86)],"#b6ddeb",2);
+  box(x+23,-39,92,74,78,6,"#343a3e");
+  box(x+51,-14,98,26,28,6,"#6f797e");
+  for(let j=55;j<76;j+=4) box(x+j,-11,104,2,22,1,"#373b3c");
+  box(x+6,-25,25,27,50,37,"#ffb019");
+  box(x+5,-24,37,1,48,8,"#fff4cc");
+  box(x-2,-34,7,6,68,14,"#bb3116");
+  for(let j=-30;j<26;j+=13) line(ctx,[at(x-2,j,9),at(x-2,j+7,19)],"#ffd75a",4);
+  box(x-12,-6,8,16,12,9,"#29292a");
+  for(const j of [-29,29]) {
+    const lamp=at(x,j,26);
+    const glow=ctx.createRadialGradient(...lamp,2,...lamp,26);
+    glow.addColorStop(0,"#fff7aaf2"); glow.addColorStop(1,"#ff971000");
+    circle(ctx,...lamp,26,glow);
+    circle(ctx,...lamp,4.6,"#ffffeb");
+  }
+  for(let j=0;j<3;j++) line(ctx,[at(x+8,39,24+j*11),at(x+280,39,24+j*11)],"#f4d48f",1.7);
+  for(let j=12;j<283;j+=32) line(ctx,[at(x+j,39,24),at(x+j,39,47)],"#f4d48f",1.4);
+  for(let j=2;j>=-3;j--) {
+    const xx=j*202-68;
+    container(xx,335,0,193,74,paint[j+4]);
+  }
+}
+
+function magnifier(point,t) {
+  const tall=st.isPortrait, [x,y]=point;
+  const transfer=t>=12&&t<16;
+  const lock=Easing.easeOutCubic((t-(transfer?12:t>=20?20:0))/.78);
+  const cx=tall?(transfer?678:606):1548, cy=tall?(transfer?1453:t>=20?1445:1383):(transfer?577:718);
+  const r=(tall?(transfer?269:301):(transfer?310:281))*(.91+.09*lock);
+  const a=Math.atan2(y-cy,x-cx), b=Math.acos(clamp(r/Math.hypot(y-cy,x-cx)));
+  const cone=ctx.createLinearGradient(x,y,cx,cy);
+  cone.addColorStop(0,"#ffffff17"); cone.addColorStop(.75,"#fffef3cd");
+  polygon(ctx,[[x,y],...[a-b,a+b].map(v=>[cx+r*Math.cos(v),cy+r*Math.sin(v)])],cone);
+  ctx.save();
+  ctx.shadowColor="#160e08aa"; ctx.shadowBlur=34; ctx.shadowOffsetY=12;
+  circle(ctx,cx,cy,r,"#fff"); ctx.restore();
+  ctx.save(); circle(ctx,cx,cy,r); ctx.clip();
+  trainYard(cx,cy,r,t);
+  const lens=ctx.createRadialGradient(cx,cy,r*.67,cx,cy,r);
+  lens.addColorStop(0,"#00000000"); lens.addColorStop(.91,"#10040036"); lens.addColorStop(1,"#0b101972");
+  circle(ctx,cx,cy,r,lens);
+  const skylight=ctx.createLinearGradient(cx-r*.5,cy-r*.8,cx,cy+r*.26);
+  skylight.addColorStop(0,"#ffefc43b"); skylight.addColorStop(1,"#fffffe00");
+  circle(ctx,cx,cy,r,skylight);
+  ctx.restore();
+  circle(ctx,cx,cy,r,null,"#fff",14);
+}
+
+function routes(view,t,index) {
+  ctx.save(); ctx.lineCap="round"; ctx.lineJoin="round";
+  const paths=[];
+  for(const [a,b] of links) {
+    const start=4*b+(a===b-1 && b>2 ? .2 : 0);
+    if(t<start) continue;
+    const src=hubs[a], dst=hubs[b];
+    const progress=Easing.easeOutQuad((t-start)/(4*b+1.24-start));
+    const rise=Math.min(102,Math.hypot(src.x-dst.x,src.y-dst.y)*.34);
+    const point=(u,shadow=false)=>{
+      const z=4*u*(1-u)*rise;
+      return view.project(lerp(src.x,dst.x,u)+(shadow ? .22*z : 0),lerp(src.y,dst.y,u)+(shadow ? .17*z : 0),shadow?0:z);
+    };
+    const arc=Array.from({length:61},(_,j)=>point(progress*j/60));
+    const active=b===index;
+    paths.push({active,point,arc,start,progress});
+    // Draw every ground shadow before any of the elevated routes.
+    line(ctx,arc.map((_,j)=>point(progress*j/60,true)),"#2c190b42",active?8:5);
+  }
+  for(const {active,point,arc,start,progress} of paths) {
+    const weight=(active?10:5)*(index===5&&st.isPortrait?.8:1);
+    line(ctx,arc,active?"#160e02":"#311705de",weight+(active?5:4));
+    line(ctx,arc,active?yellow:"#fff6db",weight);
+    if(active) line(ctx,arc.map(([x,y])=>[x,y-3]),"#fffbc5b0",2);
+    // Space cars along the projected path and tuck them under each hub
+    // at departure and arrival instead of popping on and off mid-flight.
+    const count=index===5?2:3;
+    for(let k=0;k<count;k++) {
+      const u=((t-start)*.29+k/count)%1;
+      if(u>progress) continue;
+      const [x,y]=point(u), [x1,y1]=point(u-.01);
+      const du=.01*clamp(view.scale*5.5,10,26)/Math.max(1,Math.hypot(x-x1,y-y1));
+      const car=[point(Math.max(0,u-du)),[x,y]];
+      const w=weight+(active?1:3);
+      line(ctx,car,ink,w+5);
+      line(ctx,car,active?"#fff":yellow,w);
+    }
+    if(progress<1) circle(ctx,...arc.at(-1),12,"#fff",ink,4);
+  }
+  ctx.restore();
+}
+function beacon(view,i,t,active) {
+  const {x,y}=hubs[i], pt=view.project(x,y);
+  const age=t-4*i-(i?1.20:-1);
+  if(age<0) {
+    circle(ctx,...pt,15,"#100d09","#fff",5);
+    return;
+  }
+  const small=st.isPortrait&&t>=20;
+  const r=lerp(14,active?(small?26:30):(small?16:19),Easing.easeOutBack(age/.42));
+  const u=(age*.68)%1;
+  if(active) {
+    const aura=ctx.createRadialGradient(...pt,r,...pt,r+65);
+    aura.addColorStop(0,"#ffed83be"); aura.addColorStop(1,"#ffbd0000");
+    circle(ctx,...pt,r+65,aura);
+    circle(ctx,...pt,r+7+u*54,null,'rgba(255,255,255,'+(1-u)+')',4);
+  }
+  circle(ctx,pt[0]+1,pt[1]+4,r+5,"#34170673");
+  circle(ctx,...pt,r+2,ink,"#fff",active?8:5);
+  const face=ctx.createLinearGradient(pt[0],pt[1]-r*.72,pt[0],pt[1]+r*.72);
+  face.addColorStop(0,"#fff9a1"); face.addColorStop(.25,yellow); face.addColorStop(1,"#ffcd00");
+  circle(ctx,...pt,r*.70,face);
+}
+
+// Center the ink, not the em square. Avenir's middle baseline leaves the
+// all-cap numerals conspicuously high in a tight band.
+function measure(text,size) {
+  ctx.save();
+  ctx.font="700 "+size.toFixed(1)+"px "+family;
+  ctx.textBaseline="alphabetic";
+  const m=ctx.measureText(text);
+  ctx.restore();
+  return m;
+}
+function type(text,x,y,size,width,color="#fff",align="left",role="headline") {
+  const m=measure(text,size);
+  const fit=Math.min(1,width/m.width);
+  const center=(m.actualBoundingBoxAscent-m.actualBoundingBoxDescent)*fit/2;
+  st.drawText(text,x,y+center,{family,size,maxWidth:width,weight:700,align,
+    baseline:"alphabetic",color,role});
+}
+function block(x,y,w,h,color) {
+  ctx.fillStyle=color; ctx.fillRect(x,y,w,h);
+}
+function headline(closing) {
+  const {safe:s,W,isPortrait:tall}=st;
+  const h=tall?277:236, stamp=tall?147:h;
+  const y=s.top+(tall?64:70);
+  block(0,0,W,h,ink);
+  // A parcel silhouette cut out of a sunset square.
+  ctx.save(); ctx.translate(0,h-stamp); ctx.scale(stamp/100,stamp/100);
+  const grad=ctx.createLinearGradient(40,0,60,100);
+  grad.addColorStop(0,"#bb0089"); grad.addColorStop(.52,"#f05037"); grad.addColorStop(1,orange);
+  ctx.fillStyle=grad; ctx.fillRect(0,0,100,100);
+  ctx.translate(0,-5);
+  polygon(ctx,[[12,33],[49,14],[87,33],[50,52]],ink);
+  polygon(ctx,[[12,39],[47,57],[47,96],[12,76]],ink);
+  polygon(ctx,[[53,57],[88,39],[88,76],[53,96]],ink);
+  line(ctx,[[30,24],[68,44],[68,64]],"#f45e30",6);
+  ctx.restore();
+  const tx=stamp+(tall?26:69);
+  type(closing?"6 Depots by 2026":"How 1 Depot Could Win",tx,y,tall?93:130,s.right-tx-6);
+  const w=tall?W:1312, band=tall?134:153;
+  block(W-w,h,w,band,orange);
+  type("74% of U.S. Parcels",W-w/2,h+band/2,tall?95:124,Math.min(s.w,w-2*(s.left+2)),ink,"center");
+}
+function timeBanner(year,share) {
+  const {safe:s,isPortrait:tall}=st;
+  const y=s.top+(tall?66:53), l=tall?303:340, h=tall?127:116;
+  block(0,y-h/2,l,h,ink);
+  type(String(Math.floor(year+.0001)),s.left+3,y,85,l-s.left-34);
+  const w=tall?st.W-l:694;
+  block(l,y-h/2,w,h,orange);
+  const room=Math.min(w-62,s.right-l-36);
+  const size=Math.min(74,74*room/measure("88% of U.S. Parcels",74).width);
+  type(Math.round(share)+"% of U.S. Parcels",l+31,y,size,room,ink);
+}
+function locator(view,i,dx,dy,primary=true) {
+  const {safe:s,isPortrait:tall}=st;
+  const h=hubs[i], [x,y]=view.project(h.x,h.y);
+  if(!primary && (x<28||x>st.W-28||y<215||y>st.H-20)) return;
+  const size=primary?(tall?57:54):(tall?43:41);
+  const title=i===0&&primary?"Portland, 2012":h.name;
+  const w=Math.ceil(measure(title,size).width)+size*.91, height=size*1.49;
+  const cx=clamp(x+dx,s.left+w/2,s.right-w/2);
+  const cy=clamp(y+dy,s.top+(i===0&&primary?326:200),s.bottom-height/2-8);
+  // Use a side pointer for low-lying stations near the bottom safe area.
+  if(Math.abs(y-cy)<height*.86) {
+    const ex=cx+Math.sign(x-cx)*(w/2-1);
+    const ey=clamp(y,cy-height/2+12,cy+height/2-12);
+    polygon(ctx,[[ex,ey-11],[ex,ey+11],[x,y]],ink);
+  } else {
+    const edge=clamp(x,cx-w/2+12,cx+w/2-12);
+    const ey=cy+Math.sign(y-cy)*(height/2-1);
+    polygon(ctx,[[edge-11,ey],[edge+11,ey],[x,y]],ink);
+  }
+  block(cx-w/2,cy-height/2,w,height,ink);
+  type(title,cx,cy,size,w-32,"#fff","center","location");
+}
+
+st.start(t=>{
+  const {index:i,progress,localT}=resolveScene(t,shots);
+  const view=mapView(i,progress);
+  const {year,share}=calendar(i,localT);
+  const tall=st.isPortrait, end=i===5;
+  const focus=view.project(hubs[i].x,hubs[i].y);
+  ctx.save();
+  territory(view,year,t);
+  const vignette=ctx.createRadialGradient(st.W*.5,st.H*.49,320,st.W*.5,st.H*.49,1130);
+  vignette.addColorStop(0,"#160b0000"); vignette.addColorStop(1,"#04101566");
+  ctx.fillStyle=vignette; ctx.fillRect(0,0,st.W,st.H);
+  if(i===0 || i===3 || (end&&tall)) magnifier(focus,t);
+  routes(view,t,i);
+  if(i===0) {
+    locator(view,0,tall?-198:-337,tall?-208:-193);
+  } else if(end) {
+    locator(view,0,tall?65:-83,tall?-135:111,false);
+    locator(view,5,tall?-105:147,tall?-141:141);
+  } else {
+    const source=[0,0,1,2,2][i];
+    if(!tall && (i===3 || i===4)) locator(view,source,-208,36,false);
+    else locator(view,source,tall&&i===3?-185:99,126,false);
+    locator(view,i,tall?-94:i===3?4:171,tall&&i!==3?180:-164);
+  }
+  for(let j=0;j<=i;j++) beacon(view,j,t,j===i);
+  if(i===0 || end) headline(end);
+  else timeBanner(year,share);
+  ctx.restore();
+});
+</script>
+</body>
+</html>

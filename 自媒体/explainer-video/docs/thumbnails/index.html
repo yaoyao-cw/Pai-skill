@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>缩略图 · Explainer Video</title>
+<script src="cases.js?v=6"></script>
+<script>
+  // Bookmarks from the former editor must never start it or restore its autosaves.
+  const query = new URLSearchParams(location.search);
+  const key = query.get('case') || query.get('cover');
+  const item = key && (window.ThumbCases || []).find(c => c.slug === key || c.no === key || c.id === Number(key));
+  const target = new URL('../index.html', location.href);
+  target.searchParams.set('lang', query.get('lang') || 'zh-CN');
+  target.hash = 'thumbnails';
+  if (item) {
+    target.searchParams.set('cover', item.no);
+    const view = query.get('view');
+    if (view === 'original') target.searchParams.set('preview','1');
+    else if (item.art && (view === 'edit' || view === 'materials' || location.hash === '#studio')) {
+      target.searchParams.set('edit','1');
+    }
+  }
+  location.replace(target.href);
+</script>
+</head>
+<body><a href="../index.html?lang=zh-CN#thumbnails">打开缩略图库</a></body>
+</html>

@@ -1,0 +1,571 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Light Around a Black Hole</title>
+  <script type="importmap">{"imports":{"three":"../../vendor/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from "three";
+import { ExplainerStage } from "../../runtime/stage.js";
+import { TAU, createRng, lerp, smoothstep } from "../../runtime/motion.js";
+
+const shots = [
+  { start: 0,  end: 4,  title: "Orbital observatory" },
+  { start: 4,  end: 9,  title: "Stellar outflow" },
+  { start: 9,  end: 14, title: "Accretion disk" },
+  { start: 14, end: 19, title: "The far side" },
+  { start: 19, end: 24, title: "Gravitational lensing" }
+];
+const stage = new ExplainerStage({
+  id: "nasa-cosmos-sim", title: "Light Around a Black Hole", duration: 24, fps: 30,
+  bg: "#060606", chapters: shots,
+  events: [
+    { t: 0.85, sfx: "data_tick", gain: 0.34 },
+    { t: 4, sfx: "sub_drop", gain: 0.52 },
+    { t: 9, sfx: "whoosh", gain: 0.34 },
+    { t: 13.6, sfx: "riser", gain: 0.32 },
+    { t: 19, sfx: "sub_drop", gain: 0.48 }
+  ]
+});
+stage.meta.bgm = "docu_drone";
+stage.wrapper.style.background = "#060606";
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(36, 1, 0.05, 80);
+function resize(w, h) {
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+}
+resize(stage.W, stage.H);
+stage.onResize(resize);
+
+// Parallel incident rays, with distances in Schwarzschild radii. Tabulate
+// u = 1/r versus orbital angle, so a pixel only needs two disk intersections.
+// Quadratic sampling resolves the narrow images near the capture boundary.
+const critical = 1.5 * Math.sqrt(3);
+function orbitTable() {
+  const width = 2048, height = 512;
+  const data = new Uint8Array(width * height * 4);
+  const d = TAU / (height - 1) / 4;
+  const acceleration = u => u * (1.5 * u - 1);
+  for (let x = 0; x < width; x++) {
+    const s = 2 * x / (width - 1) - 1;
+    const impact = critical + s * Math.abs(s) * (s < 0 ? critical : 21);
+    let u = 0, v = 1 / Math.max(0.001, impact), escape = TAU;
+    for (let y = 0; y < height; y++) {
+      const i = (y * width + x) * 4;
+      const packed = Math.round(65535 * Math.min(1, Math.max(0, u)));
+      data[i] = packed >> 8;
+      data[i + 1] = packed & 255;
+      for (let k = 0; k < 4; k++) {
+        if (u < 0 || u >= 1) break;
+        // Velocity Verlet for u'' + u = 3u²/2.
+        v += 0.5 * d * acceleration(u);
+        u += d * v;
+        v += 0.5 * d * acceleration(u);
+        // For captured rays save the angle at the outgoing-view camera
+        // (r = 4/3) instead of the asymptotic scattering angle.
+        if (u >= 0.75 && u - d*v < 0.75) escape = (4*y+k+1)*d - (u-0.75)/v;
+        if (u < 0) escape = (4 * y + k + 1) * d - u / v;
+      }
+    }
+    const angle = Math.round(65535 * escape / TAU);
+    for (let i = 4 * x; i < data.length; i += 4 * width) {
+      data[i + 2] = angle >> 8;
+      data[i + 3] = angle & 255;
+    }
+  }
+  const tex = new THREE.DataTexture(data, width, height);
+  tex.magFilter = tex.minFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+// Independent channels for turbulent gas, dust extinction and star positions.
+function noiseMap() {
+  const rng = createRng("Goddard / sky");
+  const bytes = new Uint8Array(512 * 512 * 4);
+  for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(256 * rng());
+  const tex = new THREE.DataTexture(bytes, 512, 512);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.magFilter = tex.minFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+const uniforms = {
+  rays: { value: orbitTable() }, grain: { value: noiseMap() },
+  viewport: { value: new THREE.Vector2() }, center: { value: new THREE.Vector2() },
+  shot: { value: 0 }, time: { value: 0 }, progress: { value: 0 },
+  scale: { value: 1 }, elevation: { value: 0 }, roll: { value: 0 }
+};
+
+// The plate emits display RGB. Shading and the film shoulder are local to each
+// emitter so a white hot arc never lifts the black level of the rest of the sky.
+const plateFragment = `
+uniform sampler2D rays, grain;
+uniform vec2 viewport, center;
+uniform float shot, time, progress, scale, elevation, roll;
+const float PI = 3.141592654;
+const float CRIT = 2.598076211;
+mat2 turn(float a) {
+  return mat2(cos(a),sin(a),-sin(a),cos(a));
+}
+float sq(float x) { return x*x; }
+vec2 sq(vec2 x) { return x*x; }
+float bell(float x) { return exp(-x*x); }
+float noiseAt(vec2 p) { return texture2D(grain, (p+0.5)/512.0).r - 0.5; }
+float clouds(vec2 p) {
+  float total = 0.0;
+  float weight = 0.82;
+  mat2 m = mat2(1.63,1.23,-1.23,1.63);
+  for (int i = 0; i < 7; ++i) {
+    total += weight * noiseAt(p);
+    p = m*p + 7.62;
+    weight *= 0.61;
+  }
+  return total;
+}
+vec3 stars(vec2 uv, float density) {
+  vec2 cell = floor(uv);
+  vec4 rnd = texture2D(grain,(cell+0.5)/512.0);
+  vec2 d = fract(uv) - 0.12 - 0.76*rnd.xy;
+  float power = pow(rnd.z, 14.0);
+  float r2 = dot(d,d) / (0.00071+0.0028*power);
+  vec3 color = mix(vec3(0.68,0.77,1.0),vec3(1.0,0.87,0.71),rnd.w);
+  return density*color*power*(exp(-r2)+0.085*exp(-0.07*r2));
+}
+vec3 galaxy(vec3 dir) {
+  // Project the band in a frame tilted to the disk. The dark lane breaks
+  // across the core and follows the same deflected direction as the stars.
+  vec3 n = normalize(vec3(0.26,0.88,-0.40));
+  vec3 a = normalize(cross(n,vec3(0.,0.,1.)));
+  vec3 b = cross(n,a);
+  float lat = dot(n,dir);
+  vec2 uv = vec2(atan(dot(dir,a),dot(dir,b)),lat);
+  float bulge = 0.29+0.71*pow(0.5+0.5*cos(uv.x-0.55),4.0);
+  float dust = clouds(uv*vec2(16.,31.)+14.5);
+  float lumps = clouds(uv*vec2(65.,95.)+dust*1.75);
+  float ridge = lat+0.024*dust+0.011*lumps;
+  float lane = bell(ridge*37.0)*clamp(0.72+1.12*dust+0.95*lumps,0.,1.);
+  float arms = (0.35*bell(lat*13.0)+0.65*bell(ridge*30.0))*bulge;
+  vec3 glow = vec3(0.27,0.26,0.26)*bell(lat*6.5)*bulge;
+  glow += vec3(0.83,0.54,0.34)*arms;
+  glow *= max(0.055,1.0+0.55*dust+0.45*lumps+0.18*noiseAt(uv*690.));
+  glow *= vec3(1.0)-vec3(0.87,0.95,0.98)*lane;
+  vec3 field = stars(uv*45.0,0.40)+stars(uv*126.0,0.16+arms);
+  return vec3(0.027,0.027,0.030)+glow+field*(1.0-lane);
+}
+
+vec3 earth(vec2 p) {
+  vec2 q = turn(0.13-0.085*progress)*p;
+  float horizon = viewport.y > viewport.x ? -2.84 : -2.69;
+  vec2 xy = (q-vec2(0.12,horizon))/2.43;
+  float h = length(xy)-1.0;
+  vec3 sky = 0.27*galaxy(normalize(vec3(q*0.73+vec2(0.38,-0.10),-1.0)));
+  float sunrise = bell((q.x-0.34+0.13*progress)*3.2);
+  vec3 limb = mix(vec3(0.32,0.48,0.86),vec3(1.0,0.64,0.40),sunrise);
+  // Long twilight gradient behind the silhouette, narrow sunlit limb below.
+  sky += vec3(0.042,0.046,0.098)+vec3(0.29,0.27,0.38)*exp(-abs(h)*9.0);
+  sky += vec3(0.49,0.34,0.19)*(0.38+sunrise)*exp(-abs(h)*27.0);
+  sky += limb*0.39*exp(-abs(h)*138.0);
+  if (h < 0.002) {
+    vec3 normal = vec3(xy,sqrt(max(0.0,1.0-dot(xy,xy))));
+    vec2 uv = vec2(atan(normal.x,normal.y)+0.09*progress,normal.z);
+    float land = clouds(uv*9.0);
+    vec2 wind = vec2(clouds(uv*5.0),clouds(uv*7.0+26.0));
+    float cloud = clouds(uv*vec2(24.,34.)+wind*3.0)+0.38*clouds(uv*115.0);
+    vec3 terrain = mix(vec3(0.035,0.14,0.31),vec3(0.33,0.31,0.24),smoothstep(0.07,0.13,land));
+    terrain = mix(terrain,vec3(0.96,0.94,0.91),smoothstep(-0.11,0.40,cloud));
+    float light = smoothstep(-0.12,0.56,dot(normal,normalize(vec3(0.81,0.44,-0.75))));
+    vec3 globe = terrain*(0.039+light*0.32)+vec3(0.025,0.05,0.10)*light;
+    globe += limb*(0.11+0.55*light)*exp(h*52.0);
+    sky = mix(globe,sky,smoothstep(-0.001,0.001,h));
+  }
+  return sky + limb*(0.30+sunrise)*bell(h*750.0);
+}
+
+vec3 outflow(vec2 p) {
+  vec3 col = vec3(0.187,0.156,0.227);
+  float r = length(p);
+  float polar = abs(p.y)/max(0.001,r);
+  vec3 tint = mix(vec3(0.48,0.55,0.99),vec3(1.,0.58,0.35),smoothstep(0.45,0.94,polar));
+  // Broad angular lobes in the faint, unresolved wind behind the tracers.
+  float fog = clouds(1.4*p+5.3);
+  float cone = smoothstep(0.38,0.86,polar+0.26*fog);
+  float reach = bell(r*0.245);
+  vec3 haze = mix(vec3(0.28,0.275,0.47),vec3(0.47,0.32,0.34),cone);
+  col += haze*(0.87+fog*0.52)*reach;
+  col += tint*0.13*bell(r*0.65);
+  // Optically thin shells. Integrating across z brings out the overlapping
+  // limb of each lobe and the waist seen through the blue equatorial wind.
+  if (r < 1.33) {
+    vec2 mass = vec2(0.);
+    for(int i=0; i<32; ++i) {
+      vec3 q = vec3(p,(float(i)-15.5)*0.072);
+      q.yz = turn(0.08+0.12*progress)*q.yz;
+      float rho = length(q.xz);
+      float graininess = noiseAt(q.xy*16.0+q.z*5.0+time*0.27);
+      float plume = length(vec2(rho/0.63,(abs(q.y)-0.53)/0.33));
+      float waist = length(vec2((rho-0.70)/0.31,q.y/0.32));
+      mass += exp(-46.0*sq(vec2(plume,waist)-1.0+graininess*0.32))*(1.0+graininess);
+    }
+    col += mass.x*vec3(0.088,0.039,0.029)+mass.y*vec3(0.034,0.056,0.097);
+    col += vec3(0.27,0.32,0.47)*bell(p.x*12.)*bell(p.y*3.5);
+  }
+  // Roll off the densest overlaps, retaining color in the central waist.
+  vec3 excess = max(col-0.54,vec3(0.0));
+  return min(col,vec3(0.54))+0.40*(1.0-exp(-2.4*excess));
+}
+
+vec2 pathAt(float impact, float phi) {
+  float dist = impact-CRIT;
+  float s = sign(dist)*sqrt(abs(dist)/(dist < 0.0 ? CRIT : 21.0));
+  vec2 uv = (vec2(0.5+0.5*s,phi/(2.0*PI))*vec2(2047.,511.)+0.5)/vec2(2048.,512.);
+  vec4 pair = texture2D(rays,uv);
+  vec2 decode = vec2(256.,1.)/257.;
+  return vec2(dot(pair.rg,decode),dot(pair.ba,decode)*2.0*PI);
+}
+
+vec4 disk(float u, float phi, vec2 tangent, float strength) {
+  float r = 1.0/max(0.001,u);
+  if (r > 16.0 || r < 2.84) return vec4(0.0);
+  float c = cos(elevation), s = sin(elevation);
+  vec2 orbit = vec2(c*cos(phi)-s*tangent.y*sin(phi),tangent.x*sin(phi));
+  // Differential rotation and short-lived shear within long radial filaments.
+  float phase = atan(orbit.y,orbit.x)-(time-17.0)*0.43*pow(4.0*u,1.5);
+  vec2 flow = vec2(cos(phase),sin(phase));
+  float l = log(r);
+  float warp = 0.069*noiseAt(flow*5.0+l*6.0)+0.041*noiseAt(flow*12.0+l*10.);
+  float stream = l+warp;
+  float gas = 0.58*noiseAt(vec2(stream*33.0,flow.x*4.0)+flow.y*2.4)
+            + 0.44*noiseAt(vec2(stream*88.0,flow.y*6.0)+flow.x*3.0)
+            + 0.32*noiseAt(vec2(stream*174.,flow.x*8.0)+flow.y*6.0)
+            + 0.16*noiseAt(vec2(stream*359.,flow.y*19.0)+flow.x*7.0);
+  float edge = smoothstep(2.94,3.22,r)*(1.0-smoothstep(8.,14.,r));
+  if (shot > 2.5) edge *= 1.0-smoothstep(5.2,7.65,r);
+  float eddy = clouds(flow*vec2(9.,14.)+l*13.0);
+  float energy = (0.24+0.80*bell((l-1.56)*2.84))*max(0.08,1.0+gas*1.26+eddy*0.46);
+  energy *= edge * (1.0-0.14*orbit.y) * strength;
+  if (shot > 2.5) energy *= 0.93+0.18*bell((l-1.36)*5.);
+  vec3 hot = vec3(1.-exp(-4.5*energy),
+                  smoothstep(0.12,1.12,energy),
+                  0.12*energy+0.88*smoothstep(0.66,1.46,energy));
+  return vec4(hot,edge*0.99);
+}
+
+vec3 lens(vec2 p) {
+  float impact = max(0.00001,length(p));
+  vec2 tangent = p/impact;
+  float s = sin(elevation), c = cos(elevation);
+  // A ray lies in the plane spanned by the observer and the impact vector.
+  // Consecutive crossings of the equatorial plane differ by pi.
+  float phi = atan(s,-tangent.y*c);
+  vec2 hit = pathAt(impact,phi);
+  vec3 col = vec3(0.);
+  if (impact > CRIT) {
+    if (shot < 2.5) {
+      float deflection = impact < 23.59 ? hit.y : PI+2.0/impact+3.0/sq(impact);
+      deflection -= atan(impact/55.0);
+      vec3 dir = vec3(0.,s,c)*cos(deflection)+vec3(tangent.x,tangent.y*c,-tangent.y*s)*sin(deflection);
+      dir.xy = turn(-1.03+0.26*progress)*vec2(-dir.x,dir.y);
+      dir.xz = turn(0.76-0.28*progress)*dir.xz;
+      col = galaxy(dir)*(0.40+0.60*smoothstep(6.0,22.0,impact))*(1.12+0.46*dir.y);
+      col += vec3(0.016)*smoothstep(14.,54.,impact);
+    } else {
+      // Looking over the rim, the distant plane passes behind the crown.
+      vec2 apparent = p*(1.0-1.6/sq(impact));
+      vec3 sky = normalize(vec3(apparent.x,apparent.y-4.12,-6.0));
+      sky.xy = turn(-0.22+0.10*progress)*sky.xy;
+      sky.yz = turn(-0.44+0.045*progress)*sky.yz;
+      col = galaxy(sky)*(0.29+0.71*smoothstep(3.0,6.5,impact))
+           *(1.0-0.78*smoothstep(-0.38,0.52,sky.x));
+    }
+  }
+  if (impact < 18.0) {
+    // The wide shot resolves little of the faint secondary image.
+    bool wide = shot < 2.5;
+    vec4 back = disk(pathAt(impact,phi+PI).x,phi+PI,tangent,wide ? 0.04 : 0.26);
+    vec4 front = disk(hit.x,phi,tangent,wide ? 0.67 : 1.02);
+    float width = max(0.019,0.92/scale);
+    float ring = (impact-CRIT)/width;
+    col = mix(col,back.rgb,back.a);
+    col += vec3(1.,0.68,0.42)*(wide ? 0.19 : 1.0)*(0.87*bell(ring)+0.21*bell(0.19*ring));
+    col = mix(col,front.rgb,front.a);
+    if (wide) {
+      // Finite thickness at grazing incidence and scattered red light.
+      float veil = bell((p.y+0.82)*0.83)*bell(p.x*0.114)*(1.0-smoothstep(12.,17.,impact));
+      col += vec3(0.91,0.24,0.051)*veil;
+    }
+  }
+  return col;
+}
+
+// Reverse angle from inside the disk cavity. Trace from the observer out
+// toward the celestial sphere using the captured branch of the same table.
+vec3 outward(vec2 p) {
+  float impact = max(0.00001,length(p));
+  vec2 tangent = p/impact;
+  float s = sin(elevation), c = cos(elevation);
+  float phi = atan(s,-tangent.y*c);
+  if (impact > 2.24) impact = 2.24+0.34*(1.0-exp(-(impact-2.24)/0.34));
+  float sweep = pathAt(impact,0.0).y;
+  vec3 dir = vec3(0.,s,c)*cos(sweep)+vec3(tangent.x,tangent.y*c,-tangent.y*s)*sin(sweep);
+  dir.yz = turn(elevation-0.075)*dir.yz;
+  dir.xz = turn(0.41+0.27*progress)*dir.xz;
+  // Offset the celestial sphere for the apparent arch in the reverse view.
+  vec3 skyRay = normalize(-dir-0.79*normalize(vec3(0.26,0.88,-0.40)));
+  float core = bell(length(dir-normalize(vec3(-0.76,-0.46,0.46)))*3.5);
+  vec3 col = galaxy(skyRay)*(1.0-0.72*smoothstep(-0.54,0.21,dir.x)+0.71*core)+0.013;
+  // A pair of unresolved stellar associations provide a scale cue.
+  float spot = length(dir-normalize(vec3(-0.257,-0.552,0.793)));
+  float companion = length(dir-normalize(vec3(-0.358,-0.6,0.715)));
+  col += vec3(0.72,0.63,0.91)*(0.4*bell(spot*42.)+0.7*bell(spot*127.)
+                              +0.22*bell(companion*62.)+0.65*bell(companion*184.));
+  if (sweep > phi) {
+    vec4 plasma = disk(pathAt(impact,sweep-phi).x,phi,tangent,0.82);
+    col = mix(col,plasma.rgb,plasma.a);
+  }
+  return col;
+}
+
+void main() {
+  vec2 px = gl_FragCoord.xy - viewport*(0.5+center);
+  vec2 p = turn(roll)*px/scale;
+  vec3 rgb;
+  if (shot < 0.5) rgb = earth(p);
+  else if (shot < 1.5) rgb = outflow(p);
+  else if (shot < 3.5) rgb = lens(p);
+  else rgb = outward(p);
+  float dither = noiseAt(gl_FragCoord.xy)*0.012;
+  gl_FragColor = vec4(rgb+dither,1.0);
+}
+`;
+const plate = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+  uniforms, depthWrite: false, depthTest: false,
+  vertexShader: "void main(){ gl_Position = vec4(position.xy, 0.0, 1.0); }",
+  fragmentShader: plateFragment
+}));
+plate.frustumCulled = false;
+plate.renderOrder = -10;
+scene.add(plate);
+
+// All offsets are measured from the optical axis, positive y upward.
+// The vertical cut keeps more sky above the disk and a wider horizontal FOV.
+function frame(t, portrait) {
+  const id = shots.findIndex(beat => t < beat.end || beat.end === 24);
+  const {start,end} = shots[id];
+  const u = (t-start)/(end-start);
+  const p = 0.54*u+0.46*smoothstep(0,1,u);
+  switch (id) {
+    case 0: return { id, p, scale: portrait ? 1060 : 1160, x: 0, y: 0, roll: 0, angle: 0 };
+    case 1: return { id, p, scale: (portrait ? 286 : 218)*(0.91+0.18*p),
+      x: 0, y: 0, roll: 0.09-0.14*p, angle: 0 };
+    case 2: return { id, p, scale: (portrait ? 13 : 15)*Math.exp(0.45*p+(portrait ? 0.47 : 0.58)*p*p),
+      x: 0, y: (portrait ? -0.10 : -0.16)*(1-p*p), roll: -0.012+0.026*p, angle: 5+6*p };
+    case 3: return { id, p, scale: portrait ? 122+29*p : 158*(1+0.33*p),
+      x: portrait ? 0 : -0.012+0.04*p, y: portrait ? -0.077-0.016*p : -0.47-0.29*p,
+      roll: 0.022-0.058*p, angle: 11+4*p };
+    default: return { id, p, scale: (portrait ? 895 : 735)*(0.97+0.13*p),
+      x: 0, y: portrait ? 0.51-0.10*p : 0.735-0.16*p,
+      roll: -0.095+0.24*p, angle: 58-17*p };
+  }
+}
+
+
+// The observatory's local optical axis is +Z. Build a hollow, baffled tube
+// with a hinged door, foil equipment bays and cell grids on both faces.
+function observatory() {
+  const craft = new THREE.Group();
+  const metal = (color, shininess = 38, specular = 0x88878a) =>
+    new THREE.MeshPhongMaterial({ color, specular, shininess, side: THREE.DoubleSide });
+  const silver = metal(0xbfc1bf), dark = metal(0x242329, 22, 0x383740);
+  const gold = metal(0xbc742a, 42, 0xf8c678), recess = metal(0x05060a, 10, 0x0b0c11);
+  const white = metal(0xe7e6db, 26), glass = metal(0x11172a, 88, 0x9daddb);
+  function part(geometry, material, x, y, z, parent = craft) {
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.set(x, y, z);
+    parent.add(mesh);
+    return mesh;
+  }
+  function box(w, h, d, material, x, y, z, parent) {
+    return part(new THREE.BoxGeometry(w,h,d), material, x,y,z,parent);
+  }
+  function barrel(r, length, material, z, open = false, segments = 96) {
+    const tube = part(new THREE.CylinderGeometry(r,r,length,segments,1,open),material,0,0,z);
+    tube.rotation.x = Math.PI/2;
+    return tube;
+  }
+  function ring(r, thickness, material, z) {
+    return part(new THREE.TorusGeometry(r,thickness,8,96),material,0,0,z);
+  }
+  // The uneven insulation catches sunlight in small, non-repeating patches.
+  const foil = metal(0xb9b7b2, 15);
+  foil.bumpMap = uniforms.grain.value;
+  foil.bumpScale = 0.007;
+  barrel(0.76,1.72,foil,-1.18,false,24);
+  barrel(0.603,2.37,silver,0.83,true);
+  barrel(0.581,1.18,recess,1.41,true);
+  barrel(0.575,0.03,glass,0.84);
+  for (let i = 0; i < 9; i++) ring(0.553,0.028,dark,0.94+i*0.122);
+  for (const z of [-2.04,-1.94,-1.31,-0.4,-0.31]) ring(0.755,0.024,silver,z);
+  for (const z of [-0.24,0.03,1.1,1.88,2.01]) ring(0.603,0.019,white,z);
+  ring(0.588,0.023,gold,2.02);
+  for (let i = 0; i < 16; i++) {
+    const a = TAU*i/16, x = Math.cos(a), y = Math.sin(a);
+    const bay = box(0.08,0.272,0.84,i%4 === 1 ? gold : silver,0.759*x,0.759*y,-1.46);
+    bay.rotation.z = a;
+    const seam = box(0.014,0.018,2.22,white,0.605*x,0.605*y,0.83);
+    seam.rotation.z = a;
+    const latch = box(0.06,0.084,0.16,dark,0.774*x,0.774*y,-0.63);
+    latch.rotation.z = a;
+  }
+  const lid = new THREE.Group();
+  craft.add(lid);
+  lid.position.set(0,0.61,2.03);
+  lid.rotation.x = 0.84;
+  const cover = part(new THREE.CylinderGeometry(0.598,0.598,0.055,72),white,0,0.60,0,lid);
+  cover.rotation.x = Math.PI/2;
+  part(new THREE.CircleGeometry(0.565,72),foil,0,0.60,0.03,lid);
+  box(0.46,0.094,0.12,gold,0,0.62,2);
+  for (const side of [-1,1]) {
+    box(1.24,0.07,0.075,silver,side*0.99,0,-0.83);
+    box(0.27,0.18,0.18,gold,side*1.16,0,-0.83);
+    const wing = new THREE.Group();
+    wing.position.set(2.82*side,0,-0.83);
+    wing.rotation.x = -0.23;
+    craft.add(wing);
+    box(2.82,1.47,0.025,glass,0,0,0,wing);
+    for (let i=0; i<=36; i++) {
+      const rib = i%9 === 0;
+      box(rib ? 0.025 : 0.005,1.5,0.036,rib ? gold : silver,(i/36-0.5)*2.82,0,0,wing);
+    }
+    for (let j=0; j<=16; j++) {
+      const edge = j%8 === 0;
+      box(2.86,edge ? 0.022 : 0.004,0.034,edge ? gold : silver,0,(j/16-0.5)*1.48,0,wing);
+    }
+  }
+  return craft;
+}
+const telescope = observatory();
+const sun = new THREE.DirectionalLight(0xffd4a3, 4.1);
+sun.position.set(4.8,-1.2,-6.0);
+const bounce = new THREE.DirectionalLight(0xa7b7f8, 0.31);
+bounce.position.set(-4,-3,1);
+scene.add(telescope, sun, bounce, new THREE.HemisphereLight(0x8794ce,0xd0ae9d,0.082));
+
+
+// Optically thin tracers. Both endpoints share the same launch phase, so
+// seeking across the wrap cannot stretch a streak back through the star.
+function windGeometry() {
+  const rng = createRng("outflow / trajectories");
+  const count = 48000;
+  const coords = new Float32Array(count*6);
+  const state = new Float32Array(count*8);
+  for (let i=0; i<count; i++) {
+    const y = rng()*2-1, a = TAU*rng(), r = Math.sqrt(1-y*y);
+    const phase = rng(), speed = 0.059+rng()*0.096, flux = 0.20+0.78*rng()**3;
+    for (let j=0; j<2; j++) {
+      const v = i*2+j;
+      coords.set([r*Math.sin(a), y, r*Math.cos(a)], v*3);
+      state.set([phase, speed, flux, j], v*4);
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position",new THREE.BufferAttribute(coords,3));
+  geometry.setAttribute("stream",new THREE.BufferAttribute(state,4));
+  return geometry;
+}
+const wind = new THREE.LineSegments(windGeometry(), new THREE.ShaderMaterial({
+  uniforms, blending: THREE.AdditiveBlending, transparent: true,
+  depthTest: false, depthWrite: false,
+  vertexShader: `
+    uniform vec2 viewport;
+    uniform float time, scale, roll, progress;
+    attribute vec4 stream;
+    varying vec3 flux;
+    mat2 rotateFlow(float a) { return mat2(cos(a),sin(a),-sin(a),cos(a)); }
+    void main() {
+      float phase = fract(stream.x+time*stream.y);
+      float d = 0.75+phase*6.4-stream.w*stream.y*3.65;
+      vec3 q = position*d;
+      q.xz = rotateFlow(0.085*time+0.034*d)*q.xz;
+      q.yz = rotateFlow(-0.08-0.12*progress)*q.yz;
+      q.xy = rotateFlow(-roll)*q.xy;
+      float proj = 10.0/(10.0-q.z);
+      gl_Position = vec4(2.0*scale*proj*q.xy/viewport,0.0,1.0);
+      float pole = smoothstep(0.39,0.83,abs(position.y)+0.25*sin(stream.x*218.0));
+      vec3 color = mix(vec3(0.46,0.58,1.0),vec3(1.0,0.61,0.46),pole);
+      float fade = smoothstep(0.0,0.11,phase)*(1.0-smoothstep(0.72,1.0,phase));
+      flux = color*stream.z*(1.0-stream.w*0.88)*fade*smoothstep(0.61,1.65,length(q.xy));
+    }
+  `,
+  fragmentShader: "varying vec3 flux; void main(){ gl_FragColor = vec4(flux,1.0); }"
+}));
+wind.frustumCulled = false;
+scene.add(wind);
+
+function trackObservatory(t, portrait) {
+  // Circular orbit in a local tangent frame. The camera tracks the satellite
+  // on a slightly slower arc, with a dolly toward the open aperture.
+  const u = t/4;
+  const phase = (u-0.5)*0.15;
+  const x = 30*Math.sin(phase), y = 30*(Math.cos(phase)-1);
+  telescope.position.set(x,y+0.17,0);
+  telescope.rotation.set(-0.42-0.18*u,-0.99+0.46*u,0.20-phase,"YXZ");
+  camera.position.set(x*(portrait ? 0.98 : 0.80)+(portrait ? 0.84 : 0.45)*u,
+    y+0.07+0.51*u,portrait ? lerp(27.73,24.12,u) : lerp(15.2,11.8,u));
+  camera.rotation.set(0,0,portrait ? -0.40 : -0.09);
+}
+
+// Clean science plates by default. Use ?nocap=0 for the explanatory overlay.
+const omitLabels = new URLSearchParams(location.search).get("nocap") !== "0";
+function annotate(st, f, t) {
+  if (omitLabels || f.id > 2) return;
+  const {start,end,title} = shots[f.id];
+  const alpha = smoothstep(start+0.56,start+1.02,t)*(1-smoothstep(end-1.45,end-0.95,t));
+  if (alpha < 0.001) return;
+  const {safe, isPortrait} = st;
+  const x = f.id === 2 ? safe.right-14 : safe.left+14;
+  const y = f.id === 2 ? safe.top+(isPortrait ? 68 : 48) : safe.bottom-(isPortrait ? 98 : 59);
+  const options = {
+    family: '"Helvetica Neue", Helvetica, Arial, sans-serif',
+    weight: 400, color: "#f6f5f1", size: isPortrait ? 43 : 32,
+    align: f.id === 2 ? "right" : "left", maxWidth: safe.w-40, alpha, shadowColor: "#000", shadowBlur: 9
+  };
+  st.drawText(title,x,y,{...options,role:"subject"});
+  const value = ["Circular orbit", "Particle trajectories",
+    "View above disk plane   "+f.angle.toFixed(1)+"°"][f.id];
+  st.drawText(value,x,y+(isPortrait ? 47 : 39),{
+    ...options, weight: 400, size: isPortrait ? 33 : 27, color: "#dedfe6", role:"measurement"
+  });
+}
+
+stage.start((t,st) => {
+  const f = frame(t,st.isPortrait);
+  uniforms.viewport.value.set(st.W,st.H);
+  uniforms.center.value.set(f.x,f.y);
+  uniforms.time.value = t;
+  uniforms.shot.value = f.id;
+  uniforms.progress.value = f.p;
+  uniforms.scale.value = f.scale;
+  uniforms.roll.value = f.roll;
+  uniforms.elevation.value = f.angle*Math.PI/180;
+  telescope.visible = f.id === 0;
+  wind.visible = f.id === 1;
+  if (telescope.visible) trackObservatory(t,st.isPortrait);
+  else {
+    camera.position.set(0,0,10);
+    camera.rotation.set(0,0,0);
+  }
+  renderer.render(scene,camera);
+  st.ctx.drawImage(renderer.domElement,0,0);
+  annotate(st,f,t);
+});
+</script>
+</body>
+</html>

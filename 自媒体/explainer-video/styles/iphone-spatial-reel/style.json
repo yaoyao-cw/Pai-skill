@@ -1,0 +1,42 @@
+{
+  "id": "iphone-spatial-reel",
+  "station": "01-product-launch",
+  "stationTitleEn": "Product & App Showcases",
+  "stationTitleZh": "产品揭幕与独立开发",
+  "order": 3,
+  "titleEn": "Mobile Studio Reel",
+  "titleZh": "3D 移动应用摄影棚",
+  "taglineEn": "Warm cyclorama 3D smartphone showcase with live Dynamic Island waveforms and swipeable cards.",
+  "taglineZh": "暖调摄影棚灯光下的 3D 手机旋转特写，呈现灵动岛声波与卡片交互。",
+  "palette": [
+    "#F5EFE6",
+    "#111827",
+    "#2563EB",
+    "#EC4899",
+    "#10B981"
+  ],
+  "bgm": "bento_warm",
+  "bestForEn": [
+    "iOS & Android flagship app launches",
+    "AI voice assistant & fintech promos",
+    "App Store preview & Reels ads"
+  ],
+  "bestForZh": [
+    "iOS / Android 移动应用首发大片",
+    "AI 语音助手与金融科技宣传片",
+    "App Store 预览与竖屏投放广告"
+  ],
+  "demoTitleEn": "Launch Mobile Apps in Warm 3D Studio Space",
+  "demoTitleZh": "告别平庸录屏：暖棚 3D 灵动岛实机大片",
+  "duration": 20,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js PBR",
+    "Dynamic Island UI",
+    "Warm Cyclorama",
+    "3D Callout Tracking"
+  ]
+}
