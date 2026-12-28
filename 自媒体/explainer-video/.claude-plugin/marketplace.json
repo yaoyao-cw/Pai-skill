@@ -1,0 +1,14 @@
+{
+  "name": "kaomei-explainer-video",
+  "owner": {
+    "name": "Crazy Mei",
+    "url": "https://github.com/kaomei"
+  },
+  "plugins": [
+    {
+      "name": "explainer-video",
+      "source": "./",
+      "description": "Replicate 100+ iconic YouTube 3D & animation styles from Vox, Kurzgesagt, Fern, 3Blue1Brown and more in pure code at $0 AI generation cost. Choose from 132 deterministic templates across 8 categories, including developer 3D launches, CLI demos and Shorts."
+    }
+  ]
+}

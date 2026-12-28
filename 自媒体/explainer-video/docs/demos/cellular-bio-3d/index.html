@@ -1,0 +1,898 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Inside a Cell • The ATP Motor</title>
+<script type="importmap">{"imports":{"three":"../../vendor/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import * as T from 'three';
+import { MarchingCubes } from '../../vendor/jsm/objects/MarchingCubes.js';
+import { ExplainerStage } from '../../runtime/stage.js';
+import { TAU, clamp, lerp, smoothstep, createRng, noise2D } from '../../runtime/motion.js';
+
+const st = new ExplainerStage({
+  id:'cellular-bio-3d', title:'Inside a Cell • The ATP Motor', duration:24, fps:30,
+  bg:'#032B34',
+  chapters:[
+    {start:0,title:'Capillary bed'}, {start:4.5,title:'Cell surface'},
+    {start:10,title:'Mitochondrion'}, {start:14.5,title:'Inner membrane'},
+    {start:19.5,title:'ATP synthase'}
+  ],
+  events:[
+    {t:4.5,sfx:'whoosh',gain:.26}, {t:7.15,sfx:'ping',gain:.18},
+    {t:14.5,sfx:'whoosh',gain:.25}, {t:22.2,sfx:'chime',gain:.32}
+  ]
+});
+const {sin,cos,PI,pow,abs} = Math;
+const v = (x=0,y=0,z=0)=>new T.Vector3(x,y,z);
+const rgb = hex => new T.Color().setHex(hex,T.LinearSRGBColorSpace);
+const renderer = new T.WebGLRenderer({alpha:false, powerPreference:'high-performance',preserveDrawingBuffer:true});
+renderer.domElement.style.cssText='width:100%;height:100%;display:block';
+st.glContainer.appendChild(renderer.domElement);
+const camera = new T.PerspectiveCamera(32,1,.25,60);
+const plate = new T.WebGLRenderTarget(1,1,{depthTexture:new T.DepthTexture(1,1)});
+const composite = new T.WebGLRenderTarget(1,1,{
+  depthTexture:new T.DepthTexture(1,1),generateMipmaps:true,minFilter:T.LinearMipMapLinearFilter
+});
+const screen = new T.OrthographicCamera(-1,1,1,-1,0,1);
+const size = new T.Vector2();
+function resize(){
+  size.set(st.W,st.H);
+  renderer.setSize(st.W,st.H,false);
+  plate.setSize(st.W,st.H);
+  composite.setSize(st.W,st.H);
+  camera.aspect=st.W/st.H;
+  camera.updateProjectionMatrix();
+}
+resize();
+st.onResize(resize);
+
+// A periodic microtexture. Sample on three planes to avoid sphere seams.
+const rnd = createRng('cytosol');
+const bytes = Uint8Array.from({length:256*256},()=>rnd()*256);
+const texture = new T.DataTexture(bytes,256,256,T.RedFormat);
+texture.wrapS=texture.wrapT=T.RepeatWrapping;
+texture.minFilter=T.LinearMipMapLinearFilter;
+texture.magFilter=T.LinearFilter;
+texture.generateMipmaps=true;
+texture.needsUpdate=true;
+const uniform = value=>({value});
+const U = {
+  res:uniform(size), seconds:uniform(0), field:uniform(texture),
+  zenith:uniform(rgb(0)), base:uniform(rgb(0)), light:uniform(rgb(0)),
+  pool:uniform(new T.Vector2()), water:uniform(rgb(0)), haze:uniform(0),
+  lowerPlane:uniform(v(0,-2,0)), upperPlane:uniform(v(0,-2,0)),
+  distanceToSubject:uniform(0), focal:uniform(0), aperture:uniform(0),
+  under:uniform(plate.texture), underZ:uniform(plate.depthTexture)
+};
+const noiseGL = `
+uniform sampler2D field;
+float tex(vec2 p){ return texture2D(field,p/256.).r-.5; }
+float grain3(vec3 p){
+  return tex(p.xy+p.z*.31)+tex(p.yz-p.x*.41)+tex(p.zx+p.y*.57);
+}
+`;
+const quadVS = `
+varying vec2 coord;
+void main(){ coord=uv; gl_Position=vec4(position.xy,0.,1.); }
+`;
+function quad(fragmentShader,uniforms,depthWrite=false){
+  const mesh=new T.Mesh(new T.PlaneGeometry(2,2),new T.ShaderMaterial({
+    uniforms,vertexShader:quadVS,fragmentShader,depthWrite,depthTest:depthWrite,
+    depthFunc:T.AlwaysDepth
+  }));
+  mesh.frustumCulled=false;
+  return mesh;
+}
+const liquid = quad(`
+varying vec2 coord;
+uniform vec3 zenith, base, light;
+uniform vec3 lowerPlane,upperPlane;
+uniform float seconds;
+uniform vec2 pool,res;
+${noiseGL}
+float shadow(vec3 plane){
+  float d=(dot(plane.xy,vec2(coord.x,1.))-coord.y)*res.y/1080.;
+  return plane.z*smoothstep(-.033,.022,d)*(1.-smoothstep(.028,.21,d));
+}
+void main(){
+  vec2 p=(coord-pool)*res/1080.;
+  vec2 s=p*3. + vec2(seconds*.047,0.);
+  float cloud=.42*tex(s)+.24*tex(s*2.)+.12*tex(s*5.)+.04*tex(s*14.);
+  float scatter=exp(-3.25*dot(p,p));
+  vec3 c=mix(base,zenith,smoothstep(-.19,1.18,coord.y));
+  c=mix(c,light,clamp(scatter*(1.+cloud*.64),0.,1.));
+  c*=1.-shadow(upperPlane)-shadow(lowerPlane);
+  gl_FragColor=vec4(c+cloud*.093,1.);
+}`,U);
+liquid.renderOrder=-10;
+
+// Keep the unbroken image behind the refracting surface, including its depth.
+const transfer = quad(`
+varying vec2 coord;
+uniform sampler2D under, underZ;
+void main(){
+  gl_FragColor=texture2D(under,coord);
+  gl_FragDepth=texture2D(underZ,coord).r;
+}`,U,true);
+transfer.layers.set(1);
+transfer.renderOrder=-10;
+const surfaceVS = `
+varying vec3 eye, N, local, tint;
+uniform vec3 dye;
+void main(){
+  vec4 p=vec4(position,1.);
+  vec3 n=normal;
+  tint=dye;
+  #ifdef USE_INSTANCING
+    mat3 im=mat3(instanceMatrix);
+    n=im*(n/vec3(dot(im[0],im[0]),dot(im[1],im[1]),dot(im[2],im[2])));
+    p=instanceMatrix*p;
+  #endif
+  #ifdef USE_INSTANCING_COLOR
+    tint*=instanceColor;
+  #endif
+  local=p.xyz;
+  N=normalMatrix*n;
+  eye=-(modelViewMatrix*p).xyz;
+  gl_Position=projectionMatrix*vec4(-eye,1.);
+}`;
+const surfaceFS = `
+varying vec3 eye,N,local,tint;
+uniform float wet, grain, glow, haze, distanceToSubject, seconds;
+uniform vec3 rim,transmission;
+uniform vec3 water;
+uniform vec2 res;
+uniform sampler2D under;
+${noiseGL}
+void main(){
+  vec3 V=normalize(eye);
+  vec3 n=normalize(N);
+  float mottling=grain3(local*6.)*.62+grain3(local*24.)*.29+grain3(local*77.)*.14;
+  vec3 perturb=vec3(tex(local.yz*31.),tex(local.xz*34.),tex(local.xy*29.));
+  n=normalize(n+grain*perturb);
+  vec3 L=normalize(vec3(-.48,.77,.44));
+  vec3 H=normalize(V+L);
+  float lambert=dot(n,L);
+  float incidence=clamp(dot(n,V),0.,1.);
+  float edge=pow(1.-incidence,2.);
+  float back=clamp(dot(n,normalize(vec3(.48,.73,-.65))),0.,1.);
+  float spec=max(0.,dot(H,n));
+  float fog=1.-exp(-haze*max(0.,eye.z-distanceToSubject-.55));
+  vec3 col;
+  #ifdef FILM
+    vec2 uv=gl_FragCoord.xy/res;
+    vec3 R=reflect(-V,n);
+    // The center transmits the plate. The rim reflects two long light sources.
+    float ripples=grain3(local*3.+seconds*.046)*.58+mottling;
+    float band=R.x*.48+R.y*.79+.19*ripples;
+    float glint=smoothstep(.81,.99,cos(9.*band+2.*R.z+1.3*ripples));
+    float shoulder=smoothstep(.26,.88,1.-incidence+.08*ripples);
+    vec2 warp=(n.xy*(.24+2.35*edge+.14*ripples)+perturb.xy*.09)*22./res;
+    vec3 behind=texture2D(under,uv-warp).rgb;
+    vec3 pearl=mix(tint,rim,smoothstep(-.14,.68,-n.y+.38*R.x+.13*ripples));
+    float sky=smoothstep(.46,.98,R.y+.19*ripples);
+    float density=clamp(.024+shoulder*.73+.04*ripples+sky*.072,.012,.89);
+    float stripe=pow(max(0.,1.-abs(band+.12)),28.);
+    col=mix(behind,pearl*(.56+.28*lambert+.18*ripples+.26*glint),density);
+    col+=wet*(vec3(.73,.91,1.)*(.39*pow(spec,148.)+.064*sky*glint+
+      edge*(.13+.48*glint)+back*back*.23)+rim*shoulder*(.15+.54*stripe+.17*glint));
+    col+=transmission*(.27+.73*shoulder)*max(0.,n.y*.87-n.x*.56);
+  #else
+    float wrap=smoothstep(-.62,1.,lambert);
+    float shine=pow(spec,24.)*.093+pow(spec,165.)*.72;
+    float fill=.365+.68*wrap+.11*n.y+.145*mottling;
+    col=tint*fill+vec3(.018,.009,.023);
+    col+=transmission*max(0.,1.-fill);
+    col+=wet*(shine*vec3(1.,.93,.89)+pow(back,3.)*vec3(.51,.73,.81));
+    float grazing=pow(1.-incidence,1.6)*(.56+.44*max(0.,lambert));
+    col+=rim*(grazing+.52*pow(max(0.,dot(n,normalize(vec3(-.48,.92,.06)))),5.));
+    col+=tint*glow*(.94+.26*mottling);
+  #endif
+  gl_FragColor=vec4(mix(col,water,fog),1.);
+}`;
+function material(hex,wet=.65,grain=.16,glow=0,{film=false,rim=0x19202b,transmission=0}={}){
+  return new T.ShaderMaterial({
+    defines:film?{FILM:1}:{},vertexShader:surfaceVS,fragmentShader:surfaceFS,
+    uniforms:{...U,dye:uniform(rgb(hex)),wet:uniform(wet),grain:uniform(grain),
+      glow:uniform(glow),rim:uniform(rgb(rim)),transmission:uniform(rgb(transmission))}
+  });
+}
+
+// A thin-lens blur, small-scale contact shadows and halation from the same exposure.
+const lens = quad(`
+varying vec2 coord;
+uniform sampler2D source,depthMap;
+uniform float focal,aperture;
+uniform vec2 res;
+float zAt(vec2 p){ return 15./(60.-59.75*texture2D(depthMap,p).r); }
+void main(){
+  float z=zAt(coord);
+  float blur=clamp(aperture*abs(1.-focal/z)-.6,0.,19.);
+  float level=max(0.,log2(max(1.,blur*.57)));
+  vec3 c=textureLod(source,coord,level).rgb;
+  float ao=0.;
+  vec2 axis=vec2(1.,0.);
+  for(int i=0;i<10;i++){
+    float f=(float(i)+.5)*.1;
+    vec2 offset=axis/res;
+    float diff=z-zAt(coord+offset*(2.+f*f*31.));
+    ao+=smoothstep(.012,.072,diff)*(1.-smoothstep(.22,1.25,diff));
+    c+=textureLod(source,coord+offset*(sqrt(f)*blur),level).rgb;
+    axis=mat2(-.73737,.67549,-.67549,-.73737)*axis;
+  }
+  c/=11.;
+  c*=1.-.056*ao*(1.-smoothstep(1.,9.,blur));
+  vec3 halo=textureLod(source,coord,4.5).rgb;
+  c+=max(halo-.72,vec3(0.))*.18;
+  vec2 p=coord-.5;
+  c*=1.012-.29*dot(p,p);
+  float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
+  gl_FragColor=vec4(c+(grain-.5)*.021,1.);
+}`,{...U,source:uniform(composite.texture),depthMap:uniform(composite.depthTexture)});
+
+function place(parent,obj,x=0,y=0,z=0,sx=1,sy=sx,sz=sx){
+  obj.position.set(x,y,z);
+  obj.scale.set(sx,sy,sz);
+  parent.add(obj);
+  return obj;
+}
+const group=(parent,...args)=>place(parent,new T.Group(),...args);
+function solid(parent,geometry,mat,...args){
+  const m=place(parent,new T.Mesh(geometry,mat),...args);
+  if(mat.defines.FILM) m.layers.set(1);
+  return m;
+}
+function tube(parent,mat,r,points,steps=48,sides=10){
+  const spline=new T.CatmullRomCurve3(points.map(p=>v(...p)));
+  return solid(parent,new T.TubeGeometry(spline,steps,r,sides),mat);
+}
+function sculpt(detail,fn){
+  const geometry=new T.SphereGeometry(1,detail,detail/2);
+  const a=geometry.attributes.position;
+  for(let i=0;i<a.count;i++) {
+    const p=v().fromBufferAttribute(a,i);
+    fn(p);
+    a.setXYZ(i,p.x,p.y,p.z);
+  }
+  geometry.computeVertexNormals();
+  // SphereGeometry splits the vertices at the poles and UV seam.
+  const normals=geometry.attributes.normal, stride=detail+1;
+  for(let row=0;row<=detail/2;row++){
+    const start=row*stride, step=(row===0||row===detail/2)?1:detail;
+    const sum=v(), temp=v();
+    for(let j=0;j<=detail;j+=step) sum.add(temp.fromBufferAttribute(normals,start+j));
+    sum.normalize();
+    for(let j=0;j<=detail;j+=step) normals.setXYZ(start+j,sum.x,sum.y,sum.z);
+  }
+  return geometry;
+}
+function fold(p,k,phase){
+  const {x,y,z}=p;
+  return (sin(k*(x+.47*y)+phase)*cos(k*(z-.36*y))+
+    sin(k*(y-.68*z)+phase*2)*cos(k*(x+.64*z))+
+    cos(k*(x-.8*y+z)+phase))*.38;
+}
+function lobe(detail,relief,phase){
+  return sculpt(detail,p=>p.multiplyScalar(1+relief*(
+    fold(p,3,phase)+.44*fold(p,7,phase)+.2*fold(p,15,phase)+.09*fold(p,31,phase))));
+}
+const bubble=new T.SphereGeometry(1,16,12);
+const bead=new T.IcosahedronGeometry(1,1);
+const lobule=lobe(32,.12,91);
+const hull=lobe(144,.078,57);
+const film=material(0x759cae,.82,.065,0,{film:true,rim:0xffd4b2});
+const batchMat=material(0xffffff,.59,.19);
+const pinMat=material(0xffffff,.64,.23,.34);
+const matrix=new T.Object3D();
+function batch(parent,geometry,mat=batchMat){
+  const transforms=[],colors=[];
+  return {
+    put(hex,x,y,z,sx,sy=sx,sz=sx,rx=0,ry=0,rz=0,brightness=1){
+      matrix.position.set(x,y,z);
+      matrix.rotation.set(rx,ry,rz);
+      matrix.scale.set(sx,sy,sz);
+      matrix.updateMatrix();
+      transforms.push(matrix.matrix.clone());
+      colors.push(rgb(hex).multiplyScalar(brightness));
+    },
+    build(){
+      const obj=new T.InstancedMesh(geometry,mat,colors.length);
+      transforms.forEach((m,i)=>{obj.setMatrixAt(i,m);obj.setColorAt(i,colors[i]);});
+      parent.add(obj);
+      return obj;
+    }
+  };
+}
+function director(seed,count){
+  const scene=new T.Scene();
+  const root=group(scene);
+  const random=createRng(seed);
+  const xyz=[];
+  for(let i=0;i<count;i++) xyz.push(22*random()-11,16*random()-8,5-14*random());
+  const dust=new T.BufferGeometry();
+  dust.setAttribute('position',new T.Float32BufferAttribute(xyz,3));
+  const mist=new T.Points(dust,new T.ShaderMaterial({
+    transparent:true,depthWrite:false,blending:T.AdditiveBlending,uniforms:U,
+    vertexShader:`
+      uniform float seconds;
+      varying float density;
+      void main(){
+        vec3 a=position;
+        a.xy+=.32*vec2(sin(seconds*.44+a.y),cos(seconds*.39+a.z)) + vec2(.09,.06)*seconds;
+        vec4 p=modelViewMatrix*vec4(a,1.);
+        gl_Position=projectionMatrix*p;
+        density=fract(19.*abs(position.x));
+        gl_PointSize=clamp((21.+125.*density*density)/max(.5,-p.z),1.,65.);
+      }`,
+    fragmentShader:`
+      varying float density;
+      void main(){
+        float f=length(gl_PointCoord-.5);
+        gl_FragColor=vec4(.79,.99,1.,(.16+.33*density)*(1.-smoothstep(.03,.49,f)));
+      }`
+  }));
+  mist.frustumCulled=false;
+  scene.add(mist);
+  return {scene,root,random};
+}
+function water(top,bottom,hot,x,y,fog,density){
+  U.zenith.value=rgb(top);
+  U.base.value=rgb(bottom);
+  U.light.value=rgb(hot);
+  U.pool.value.set(x,y);
+  U.water.value=rgb(fog);
+  U.haze.value=density;
+}
+// Span is measured across the short edge in world units, independent of aspect.
+function track(target,span,yaw,pitch,roll,focus,aperture){
+  const d=span/(2*Math.tan(16*PI/180)*Math.min(1,camera.aspect));
+  const dir=v(sin(yaw)*cos(pitch),sin(pitch),cos(yaw)*cos(pitch));
+  camera.position.copy(target).addScaledVector(dir,d);
+  camera.up.set(0,1,0);
+  camera.lookAt(target);
+  camera.rotateZ(roll);
+  camera.updateMatrixWorld();
+  U.distanceToSubject.value=d;
+  U.focal.value=d-focus;
+  U.aperture.value=aperture*d;
+}
+function nucleus(parent,pale=false){
+  const core=group(parent);
+  const mat=pale?material(0x101b20,.28,.24,0,{rim:0x202f35})
+    :material(0x53627b,.27,.095,0,{rim:0xc3e0fa,transmission:0x4a240f});
+  const n=solid(core,lobe(100,.128,7),mat,-.39,-.17,-.04,.66,.74,.61);
+  n.rotation.z=-.43;
+  const middle=solid(core,lobe(96,.162,11),mat,.37,.16,.15,.56,.92,.55);
+  middle.rotation.z=-.32;
+  solid(core,lobe(72,.17,5),mat,.83,.23,.24,.38,.5,.46).rotation.x=.36;
+  return core;
+}
+function marker(parent,x,y,z,r,seed){
+  const rng=createRng(seed),clump=batch(parent,lobule,pinMat);
+  clump.put(0xe8b850,x,y,z,r);
+  for(let j=0;j<12;j++){
+    const a=j*2.4,h=(j-5.5)/6,s=Math.sqrt(1-h*h);
+    clump.put(j%3?0xf9e5a1:0xfff5cd,x+r*s*cos(a),y+r*h,z+r*s*sin(a),r*(.37+rng()*.31));
+  }
+  return clump.build();
+}
+
+// I. The tracking shot passes under two lobes of tissue and follows the fork.
+function capillary(){
+  const {scene,root,random:r}=director('stroma',115);
+  const bed=x=>.29*x+.31*sin(.93*x);
+  const stroma=batch(root,lobule,material(0xffffff,.34,.07,.085,{rim:0x371521,transmission:0x250009}));
+  const colors=[0xe69c95,0xcc6a81,0xb35173,0xf0afad,0xae5a70];
+  // Overlapping acini get smaller near the vessel. Leave the cleft open above it.
+  for(let j=-10;j<=10;j++) for(let i=-14;i<=14;i++){
+    const x=.69*(i+.5*(j&1))+.49*(r()-.5), y=.56*j+.46*(r()-.5);
+    const bank=abs(y-bed(x)), s=(.41+.22*r())*(bank<1.2?.86:1);
+    const z=bank<.74?-.54-r()*.26:-.24+.33*sin(1.3*x-y)+.4*r();
+    const tone=bank<1.4?2:y>2.5?(i+j)&1:Math.floor(r()*colors.length);
+    stroma.put(colors[tone],x,y,z,s*1.24,s,s*.91,.2,r(),r(),.74+.31*r());
+  }
+  stroma.build();
+  const fat=batch(root,lobe(40,.055,17),material(0xffffff,.08,.044,0,{rim:0x240507,transmission:0xb6787a}));
+  for(const [x,y,z,w,h,a] of [[-5.4,1.32,1.06,3.8,1.36,.09],[-3.35,1.61,1.17,2.8,1.26,-.08],
+    [2.67,-2.55,1.14,3.93,1.55,.16],[6.8,-1.46,1.52,2.72,1.08,.21],
+    [-2.3,-4.43,1.4,3.1,1.44,.14],[-6.9,-4.72,.9,2.69,1.76,.31],[3.88,5.08,1.12,3.19,1.45,-.21],
+    [.43,-5.36,1.95,6.1,2.46,-.04],[-4.28,-6.34,2.1,5.33,2.62,.05],
+    [-1.12,-5.18,2.25,4.24,2.45,.12]]){
+    fat.put(0xfec5c4,x,y,z,w,h,.74,.14,.02,a);
+    for(let j=0;j<7;j++){
+      const b=j*.82+r()*.35;
+      fat.put(0xfec5c4,x+.77*w*cos(b),y+.75*h*sin(b)+a*.75*w*cos(b),z-.37,
+        .74+r()*.54,.51+r()*.37,.56,.22,.04,a);
+    }
+  }
+  fat.build();
+  const vessel=material(0x83082f,1.36,.26,0,{rim:0x50071c});
+  const path=Array.from({length:23},(_,i)=>[i-11,bed(i-11),.15]);
+  const trough=tube(root,vessel,.59,path,144,52);
+  const wall=trough.geometry.attributes.position;
+  for(let i=0;i<wall.count;i++){
+    const z=wall.getZ(i)-.15;
+    if(z>0) wall.setZ(i,.34-.34*pow(z/.59,2));
+  }
+  trough.geometry.computeVertexNormals();
+  for(const side of [-1,1]){
+    tube(root,vessel,side<0?.263:.169,path.map(([x,y])=>{
+      const slope=.29+.2883*cos(.93*x), offset=(side<0?.33:.437)*side/Math.hypot(slope,1);
+      return [x-offset*slope,y+offset,.375];
+    }),132,20);
+  }
+  tube(root,vessel,.43,[[.18,.12,.03],[1,.16,.29],[2.1,-.56,.34],[3.65,-1.34,-.1],[8,-1.8,-.5]],75,28);
+  tube(root,vessel,.34,[[2.31,.95,.28],[1.5,1.63,.62],[.19,2.52,.52],[-3,2.67,.49],[-6,3,-.5]],66,24);
+  const erythrocyte=sculpt(48,p=>{p.z*=.29+1.44*(p.x*p.x+p.y*p.y);});
+  const blood=material(0x9f0934,1.02,.085,0,{rim:0x440714});
+  const stream=Array.from({length:27},()=>solid(root,erythrocyte,blood,0,0,0,.298,.282,.18));
+  const cells=[];
+  for(let i=0;i<5;i++){
+    const g=group(root,0,0,0,[.59,.46,.4,.42,.52][i]);
+    solid(g,hull,film,0,0,0,1);
+    solid(g,lobe(56,.14,5+i),material(i===1?0x0bad9f:0x484e83,.58,.11,0,{rim:0x6384a3}),0,0,0,.79,.74,.71);
+    const grains=batch(g,bead);
+    for(let j=0;j<68;j++){
+      const a=r()*TAU,h=r()*2-1,k=Math.sqrt(1-h*h)*.94;
+      grains.put(j%4?0x9bb4c8:0xeed1ba,k*sin(a),h*.94,k*cos(a),.014+r()*.031);
+    }
+    grains.build();
+    cells.push(g);
+  }
+  return {scene,move(t,u,P){
+    water(0x703347,0x4f0a1e,0x964052,.57,.8,0x632139,.16);
+    root.rotation.z=P?.69:-.064;
+    const travel=.75*u+.25*smoothstep(0,1,u);
+    const x=-1.86+travel*3.63;
+    cells[0].position.set(x,bed(x)+.12,.95);
+    cells[1].position.set(x-.9,bed(x)-.35,.65);
+    cells[2].position.set(1.28+.23*u,1.57+.32*u,1.07);
+    cells[3].position.set(2.24+.17*u,2.1+.38*u,.95);
+    cells[4].position.set(2.13+.4*u,-.76-.3*u,.72);
+    cells.forEach((m,i)=>m.rotation.set(-t*.26+i,t*.42-i,.18));
+    stream.forEach((m,i)=>{
+      const a=x+(i-13)*.585+.095*sin(t+i)+.54*(u-.5);
+      m.position.set(a,bed(a)+.082*cos(i*1.36+t),.27+.063*sin(i+t));
+      m.rotation.set(.87+.34*cos(i)+t*.23,.58*sin(i*4.7+t),i+t*.13);
+    });
+    const target=v(x+.46*cos(u*PI),bed(x)+.05,.39).applyEuler(root.rotation);
+    track(target,lerp(P?5.4:7.56,P?3.8:5.04,travel),-.27+.36*u,.63-.33*u,.035,
+      lerp(.12,.83,smoothstep(.04,.62,u)),3.4);
+  }};
+}
+
+// II. Raking light picks out the film and the gold complexes on its surface.
+function immersion(){
+  const {scene,root,random:r}=director('suspension',475);
+  const cell=group(root);
+  solid(cell,hull,film,0,0,0,2.25,1.61,1.86);
+  const body=nucleus(cell);
+  body.scale.set(1.18,1.08,1.18);
+  body.position.set(.3,.02,.02);
+  const dusk=material(0x20253e,.31,.14,0,{rim:0x48474f});
+  const flecks=batch(cell,bead);
+  for(let i=0;i<196;i++){
+    const h=2*r()-1,k=Math.sqrt(1-h*h),a=TAU*r(),s=1-.19*r();
+    flecks.put(i%4?0x699d9a:0xd9ba98,2.16*k*cos(a)*s,1.54*h*s,1.8*k*sin(a)*s,.005+.014*r());
+  }
+  flecks.build();
+  for(let i=0;i<24;i++){
+    const h=(i-11.5)/12,k=Math.sqrt(1-h*h),a=i*2.39996;
+    marker(cell,2.24*k*cos(a),1.62*h,1.85*k*sin(a),.027+r()*.034,i+57);
+  }
+  const cargo=group(root);
+  marker(cargo,0,0,0,.075,147);
+  const neighbors=[];
+  for(const [x,y,z,s] of [[-2.85,-2.03,-1.3,.8],[3.42,.05,-2.26,.76],[-2.88,1.9,-3,.54],
+    [1.36,3.8,-3,.67],[.72,-4.18,-2.6,.84],[-5.55,1.24,-5,.74],[5,-2.94,-4,.91]]){
+    const g=group(root,x,y,z,s);
+    solid(g,hull,film,0,0,0,1.87,1.53,1.61);
+    const neighbor=nucleus(g);
+    neighbor.rotation.z=x;
+    neighbor.scale.setScalar(1.15);
+    neighbor.children.forEach(m=>m.material=dusk);
+    for(let j=0;j<12;j++){
+      const a=TAU*r(),b=PI*r();
+      solid(g,lobule,pinMat,1.8*sin(a)*sin(b),1.52*cos(b),1.62*cos(a)*sin(b),.062);
+    }
+    neighbors.push(g);
+  }
+  const passing=solid(root,lobule,material(0xb34e54,.43,.09),3,1.8,-1.1,.53,.36,.51);
+  return {scene,move(t,u,P){
+    water(0x01444b,0x59a598,0xb2ded0,.7-.17*u,.92,0x0e4141,.133);
+    cell.rotation.set(.15*cos(t*.6),-.47+.84*u,.07+.135*sin(t*.72));
+    body.rotation.y=.28-.57*u;
+    passing.position.x=3.59-1.18*u;
+    passing.rotation.z=.32*t;
+    cell.scale.set(1+.014*sin(t*2),1-.018*sin(t*2),1);
+    neighbors.forEach((g,i)=>g.rotation.set(.15*t,i+t*.09,i+.11*t));
+    const approach=smoothstep(0,2.65,t);
+    cargo.position.set(.24+1.45*(1-approach),-.27-.27*(1-approach),1.83+1.12*(1-approach));
+    cargo.rotation.set(t,t*.32,0);
+    const span=P?lerp(6.25,5.11,u):lerp(4.59,3.81,u);
+    track(v(P?0:.54-.68*u,.21-.23*u,.08),span,.23-.43*u,.06+.08*u,-.06+.12*u,
+      1.69+.71*(1-approach)-.57*smoothstep(.54,.93,u),2.64);
+  }};
+}
+
+// One pointer at a time. Project the moving specimen, reserve the whole label in safe.
+function identify(object,text,t,start,end,dark=false){
+  const alpha=smoothstep(start,start+.27,t)*(1-smoothstep(end-.26,end,t));
+  if(alpha<=0) return;
+  const point=object.getWorldPosition(v()).project(camera);
+  const {ctx,safe,isPortrait:P,W,H}=st;
+  const x=W*(1+point.x)/2,y=H*(1-point.y)/2;
+  const product=text==='ATP', size=P?38:27;
+  const w=product?size*2.3:size*7.4;
+  const offset=P?(product?-182:42):product?-238:dark?502:41;
+  const left=clamp(x+offset,safe.left+22,safe.right-w-22);
+  const baseline=clamp(y+(P?(dark?518:product?174:335):dark?154:product?-61:205),
+    safe.top+size,safe.bottom-size);
+  const color=dark?'#182c34':'#f0f8ff';
+  const tip=product?left+w+7:left-10;
+  ctx.save();
+  ctx.globalAlpha=alpha;
+  ctx.lineWidth=P?1.7:1.25;
+  ctx.strokeStyle=ctx.fillStyle=color;
+  ctx.shadowBlur=dark?4:5;
+  ctx.shadowColor=dark?'#e2faff':'#051621';
+  ctx.beginPath();
+  ctx.arc(x,y,P?3.6:2.65,0,TAU);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(x,y);
+  ctx.lineTo(tip+(product?32:-32),baseline);
+  ctx.lineTo(tip,baseline);
+  if(dark){
+    ctx.save();
+    ctx.lineWidth+=2;
+    ctx.strokeStyle='rgba(232,251,255,.72)';
+    ctx.stroke();
+    ctx.restore();
+  }
+  ctx.stroke();
+  st.drawText(text,left,baseline,{size,weight:400,family:'Georgia, "Times New Roman", serif',
+    color,baseline:'middle',maxWidth:w,role:'specimen'});
+  ctx.restore();
+}
+
+// III. Bright-field cutaway. The cristae follow the bend of each mitochondrion.
+function section(){
+  const {scene,root,random:r}=director('bright-field',420);
+  const cell=group(root);
+  const shell=material(0x84a6b1,.36,.058,0,{film:true,rim:0x78919a,transmission:0x54838c});
+  solid(cell,lobe(136,.072,24),shell,0,0,0,2.18,1.93,1.88);
+  const core=nucleus(cell,true);
+  core.position.set(-.18,-.09,.02);
+  core.rotation.set(-.22,.35,-.24);
+  const vesicles=batch(cell,bead);
+  for(let i=0;i<3250;i++){
+    const a=r()*TAU,h=2*r()-1,s=Math.sqrt(1-h*h),k=.48+.44*r();
+    const rad=.006+.036*pow(r(),4);
+    const x=2.13*s*k*cos(a), y=1.89*h*k, z=1.8*s*k*sin(a);
+    if(z>.32 && x*x+y*y<.62) continue;
+    vesicles.put([0x65848a,0xb0d3d3,0x263c41,0x92aab2][i%4],
+      x,y,z,rad*1.32,rad,rad,0,.27,a);
+  }
+  vesicles.build();
+  const lace=material(0x577378,.48,.17);
+  for(let i=0;i<79;i++){
+    const pts=[],a=r()*TAU,rad=.81+r()*.94;
+    for(let j=0;j<21;j++){
+      const b=a+j*.055,h=rad+.15*noise2D(j*.35,i,7);
+      pts.push([1.04*h*cos(b),.89*h*sin(b),.33+.36*sin(i+.22*j)]);
+    }
+    tube(cell,lace,.006+.009*r(),pts,40,5);
+  }
+  // Folded sheets, thickest on the far side, with dark granules on the outer turns.
+  const rough=batch(cell,bead,material(0xffffff,.36,.13));
+  for(const [cx,cy,cz,turn] of [[.77,.97,.47,-.71],[-1.14,-.47,.44,1.19]]){
+    for(let row=-5;row<=5;row++){
+      const pts=[];
+      for(let j=-18;j<=18;j++){
+        const q=j/18;
+        const x=q*(.63-.006*row*row),y=.054*row+.1*q*q+.033*sin(12*q+.33*row);
+        const a=cx+x*cos(turn)-y*sin(turn),b=cy+x*sin(turn)+y*cos(turn);
+        const c=cz+.06*sin(5*q+row*.5);
+        pts.push([a,b,c]);
+        rough.put(r()>.4?0x314951:0x8aafb1,a+.034*r(),b+.032*r(),c+.026,.012+r()*.023);
+      }
+      tube(cell,lace,.016,pts,40,5);
+    }
+  }
+  rough.build();
+  const folds=material(0xb2dade,.53,.12,.04), matrixMat=material(0x36565c,.71,.18);
+  const mito=sculpt(64,p=>{p.y+=.63*p.x*p.x;});
+  const organelles=[];
+  for(const [x,y,z,s,a] of [[.04,.035,1.16,.79,.05],[-1.32,.64,.4,.46,-.84],
+    [1.42,.25,.32,.47,-.64],[-.41,-1.17,.32,.64,-.32],[-.37,1.36,.13,.42,-.17],
+    [-1.65,-.04,.37,.36,-1.09],[1.1,-.74,.43,.59,.33]]){
+    const g=group(cell,x,y,z,s);
+    g.rotation.z=a;
+    solid(g,mito,matrixMat,0,0,0,.47,.18,.17);
+    solid(g,mito,shell,0,0,0,.51,.22,.205);
+    const ridge=[];
+    for(let j=0;j<=56;j++){
+      const q=(j-28)/33, b=.68*sin(j*TAU/8);
+      ridge.push([q*.46,.113*q*q+.16*b,.167*Math.sqrt(Math.max(.04,1-q*q-b*b))]);
+    }
+    tube(g,folds,.015,ridge,100,6);
+    organelles.push(g);
+  }
+  const hero=organelles[0];
+  return {scene,move(t,u,P){
+    water(0x82acb6,0x9bc2cf,0xd5f6fc,.43+.08*u,.55,0xa9cdd6,.19);
+    cell.rotation.set(-.08+.2*u,-.35+.58*u,.1-.16*u);
+    organelles.forEach((m,i)=>m.rotation.x=.13*sin(t+i*3));
+    const push=.21*u+.79*smoothstep(.52,1,u);
+    track(v((P?0:.13)+.26*push,-.18*push,.54*push),
+      (P?5.96:6.17)-push*(P?2.42:2.84),.12-.23*u,.09-.16*u,.04,
+      1.49+.24*smoothstep(.06,.54,u)-.43*push,1.98);
+  },label:t=>identify(hero,'Mitochondrion',t,.28,3.84,true)};
+}
+
+// IV–V. Keep the cut edge uneven and let the far rows fall into shadow.
+const membraneY=(x,z)=>.058*sin(.74*x+.51*z)+.038*cos(1.7*z-.47*x);
+const tailGeometry=new T.CylinderGeometry(.012,.009,.185,4,1,true);
+const headsMat=material(0xffffff,.85,.21,0,{rim:0x294950});
+const tailMat=material(0xffffff,.35,.24,0,{rim:0x0d171c});
+const headGeometry=new T.IcosahedronGeometry(1,0);
+function bilayer(parent,wide,r,upper=false){
+  const heads=batch(parent,headGeometry,headsMat);
+  const tails=batch(parent,tailGeometry,tailMat);
+  const range=wide?182:108;
+  for(let i=-range;i<=range;i++){
+    for(let j=0;j<(upper?8:13);j++){
+      const x=.085*(i+.5*(j%2))+.029*(r()-.5);
+      const z=.38-.078*j+.062*(r()-.5);
+      const mid=membraneY(x,z);
+      const shade=(.58+.61*r())*(1-.034*j);
+      for(const sign of [-1,1]){
+        const h=.19+.051*(r()-.5);
+        const b=x+.022*(r()-.5);
+        const rad=.042+.017*r();
+        heads.put(sign>0?0xc4d6cd:0x93b1b4,b,mid+sign*h,z,rad,rad,rad,r(),r(),r(),shade);
+        if(j<3){
+          const neck=rad*(.41+.38*r());
+          heads.put(0x789297,b+.029*sin(i+j),mid+sign*(h-.062),z,neck,neck,neck,r(),r(),r(),shade);
+        }
+        for(const side of [-1,1]){
+          const dx=side*.018;
+          const angle=.37*sin(x*12+z*13)+side*.13+.56*(r()-.5);
+          tails.put(0x81918d,b+dx,mid+sign*.091,z+dx,1.12,1,1.15,.2*side,.03,angle,shade);
+        }
+      }
+    }
+  }
+  heads.build();
+  tails.build();
+}
+
+// Build continuous molecular surfaces once. Each spine bends through the volume,
+// with side chains fusing into ridges around recessed binding pockets.
+function foldedDomains(){
+  const volume=new MarchingCubes(44,batchMat,false,false,24000);
+  volume.isolation=1;
+  const domains=[];
+  for(let i=0;i<5;i++){
+    volume.reset();
+    const r=createRng('fold-'+i);
+    const knot=(x,y,z,radius)=>volume.addBall(.5+x*.5,.5+y*.5,.5+z*.5,.4*radius*radius,.6);
+    for(let j=0;j<8;j++){
+      const a=j*.93+i*2.4, y=(j-3.5)*.152;
+      const x=.14*cos(a)+y*.18*sin(i),z=.085*sin(a);
+      knot(x,y,z,.158+.04*r());
+      for(let k=0;k<4;k++){
+        const b=a+k*PI/2+.38*r();
+        const d=.162+.13*r(), h=y+.087*(r()-.5);
+        knot(x+d*cos(b),h,z+d*sin(b),.095+.072*r());
+        knot(x+d*1.4*cos(b+.22),h+.052,z+d*1.4*sin(b+.22),.079+.048*r());
+      }
+    }
+    volume.update();
+    const geo=new T.BufferGeometry();
+    for(const key of ['position','normal']){
+      const attr=volume.geometry.getAttribute(key);
+      geo.setAttribute(key,new T.BufferAttribute(attr.array.slice(0,volume.count*3),3));
+    }
+    geo.center();
+    const bounds=geo.boundingBox.getSize(v());
+    geo.scale(2/bounds.x,2/bounds.y,2/bounds.z);
+    domains.push(geo);
+  }
+  volume.geometry.dispose();
+  return domains;
+}
+const domains=foldedDomains();
+const navy=material(0x0a293b,.64,.17,0,{rim:0x327895});
+const bright=material(0x0d465e,.71,.16,0,{rim:0x52b8cc});
+const cyan=material(0x076063,.63,.15,0,{rim:0x41a8b8});
+const stalk=material(0x5b91a2,.78,.17);
+function synthase(parent,x,z,scale){
+  const motor=group(parent,x,membraneY(x,z),z,scale);
+  const rotor=group(motor);
+  const shaft=batch(rotor,lobule);
+  for(let i=0;i<12;i++){
+    const a=i*TAU/12,s=sin(a),c=cos(a);
+    shaft.put(0x154665,.203*c,.013,.203*s,.082,.306,.084,.21*c,a,-.21*s);
+    shaft.put(0x90deef,.209*c,-.235,.209*s,.065,.04,.066,0,a,0,1.36);
+  }
+  for(let i=0;i<3;i++){
+    const a=i*TAU/3;
+    shaft.put(0x6aabbe,.058*cos(a),-.46,.058*sin(a),.056,.38,.056,.1*sin(a),0,.1*cos(a));
+  }
+  shaft.build();
+  tube(motor,stalk,.04,[[.24,.14,0],[.35,-.24,0],[.47,-.74,.02],[.39,-1.14,.03],[.12,-1.35,0]],32,9);
+  solid(motor,domains[4],navy,.27,-.024,.07,.21,.286,.235).rotation.z=.26;
+  const lobes=[];
+  for(let i=0;i<6;i++){
+    const a=TAU*i/6;
+    const g=group(motor,.292*cos(a),-.926,.292*sin(a));
+    g.rotation.y=-a;
+    solid(g,domains[i%5],i%2?bright:navy,0,0,0,.282,.483,.316).rotation.set(.32,a,.23);
+    solid(g,domains[(i+2)%5],navy,.034,.251,.06,.227,.195,.194).rotation.z=-.57;
+    solid(g,domains[(i+1)%5],i%2?navy:bright,-.06,-.322,.032,.208,.236,.194).rotation.z=.49;
+    lobes.push(g);
+  }
+  solid(motor,domains[1],navy,0,-1.32,0,.277,.19,.29);
+  return {motor,rotor,lobes};
+}
+function complex(parent,x,z,s,index){
+  const base=group(parent,x,membraneY(x,z),z,s);
+  // The tall transporter, squat dimer and angled carrier have different profiles.
+  const profiles=[
+    [[-.12,.21,.33,.47,.36,.42],[.21,.25,.34,.45,.35,-.24],
+     [.04,-.14,.46,.49,.32,.76],[-.18,-.55,.31,.49,.35,-.76],[.24,-.67,.32,.46,.36,-1.09]],
+    [[-.46,.04,.37,.35,.32,.7],[.12,-.14,.39,.56,.43,-1.24],
+     [.49,.06,.31,.51,.34,.97],[-.21,-.07,.27,.38,.39,-.58]],
+    [[-.16,.16,.29,.51,.39,.55],[.13,-.15,.37,.54,.41,.31],
+     [.32,-.46,.29,.42,.27,-.47]]
+  ];
+  profiles[index%3].forEach(([dx,dy,w,h,d,angle],i)=>{
+    const mat=index%3===0?(i%2?cyan:bright):i%2?bright:navy;
+    const m=solid(base,domains[(index+i)%5],mat,dx,dy,.091*sin(i*4),w*1.06,h,d);
+    m.rotation.set(.32*cos(i),i*1.26,angle);
+  });
+  return base;
+}
+function product(parent){
+  const g=group(parent);
+  const atoms=batch(g,bubble,material(0xffffff,.57,.12,.12,{rim:0x3d0804}));
+  const red=0xe91e0c;
+  for(let i=0;i<3;i++){
+    const x=.101*i,y=.052*(i%2);
+    atoms.put(0xff6624,x,y,0,.048);
+    atoms.put(red,x+.051,y*.5,0,.04);
+    atoms.put(red,x,y+.045*cos(i*3),.049,.041);
+    atoms.put(red,x,y+.045*cos(i*3),-.048,.042);
+  }
+  // Distinguish the sugar and fused rings from the three phosphate groups.
+  for(const [n,x,y] of [[5,-.086,-.006],[5,-.159,.077],[6,-.188,.159]]){
+    for(let j=0;j<n;j++){
+      const a=j*TAU/n;
+      atoms.put(j%2?0xf0461a:0xc81709,x+.051*cos(a),y+.051*sin(a),.024*sin(a*2),.039);
+    }
+  }
+  atoms.build();
+  return g;
+}
+// Project each fold onto the fluid so its soft shadow travels with the camera.
+function shadeBelow(target,fold,strength){
+  const project=x=>v(x,0,0).applyEuler(fold.rotation).add(fold.position).project(camera);
+  const a=project(-4),b=project(4);
+  const slope=(b.y-a.y)/(b.x-a.x);
+  target.set(slope,(1+a.y-slope*(1+a.x))*.5,strength);
+}
+function respiration(wide){
+  const {scene,root,random:r}=director(wide?'crista':'motor',wide?165:304);
+  bilayer(root,wide,r);
+  const roof=wide?group(root,0,2.75,-.52):null;
+  if(roof){
+    roof.rotation.z=.047;
+    bilayer(roof,true,r,true);
+  }
+  const machines=[synthase(root,0,.31,1)];
+  const complexes=[];
+  for(const [x,s,i] of [[-10.04,.87,1],[-7.18,.82,2],[-5.26,1,0],[-2.64,.95,1],[2.67,.85,2],[5.69,.92,0]]){
+    if(wide||abs(x)<6) complexes.push(complex(root,x,.32,s,i));
+  }
+  if(wide) machines.push(synthase(root,4.26,.19,.92));
+  const shadow=group(root,0,-.012,-2.54);
+  for(let j=-4;j<=2;j++) complex(shadow,2.8*j+1.1,0,.85,j+5);
+  // Mobile green clusters provide a second, smaller scale along the leaflet.
+  const carriers=[];
+  for(let i=0;i<2;i++){
+    const carrier=group(root);
+    const specks=batch(carrier,bead,material(0xffffff,.44,.18,.06));
+    for(let j=0;j<56;j++){
+      const y=r()*2-1,a=j*2.39996,d=.132*Math.sqrt(1-y*y);
+      specks.put(j%3?0x257d49:0x58a85d,d*cos(a),.13*y,d*sin(a),.042+.027*r());
+    }
+    specks.build();
+    carriers.push(carrier);
+  }
+  const ions=batch(root,bubble,material(0xffffff,.82,.12,1.1));
+  for(let i=0;i<(wide?12:105);i++){
+    const s=.021+.027*r();
+    ions.put(0xdbfaff,(wide?16:11)*(r()-.5)-2,.42+r()*3.94,1.7-4.85*r(),s);
+  }
+  const drift=ions.build();
+  const ionMat=material(0xe7ffff,1,.01,1.14);
+  const flux=Array.from({length:6},()=>solid(root,bubble,ionMat,0,0,0,.038));
+  const output=Array.from({length:3},()=>product(root));
+  const labelPoint=machines[0].lobes[1];
+  return {scene,move(t,u,P){
+    water(wide?0x203b46:0x3a535f,wide?0x84b4c8:0x6a8f9d,wide?0x84b4c8:0x638893,
+      .32+.29*u,.08,0x486674,wide?.272:.36);
+    drift.position.set(.28*sin(.73*t),-.17*u,.3*cos(.45*t));
+    carriers.forEach((g,i)=>{
+      const x=(i?-4.14:-6.22)+u*(i?1.03:.58);
+      g.position.set(x,membraneY(x,.5)+.33+.046*cos(3*t+i),.52);
+      g.rotation.set(.55*t,t+i,.56);
+    });
+    complexes.forEach((g,i)=>g.rotation.y=.1*sin(t+i));
+    machines.forEach(({rotor,lobes},i)=>{
+      const turns=t*.8+.28+.26*i;
+      const angle=(Math.floor(turns)+smoothstep(.06,.64,turns%1))*TAU/3;
+      rotor.rotation.y=angle;
+      lobes.forEach((g,j)=>g.rotation.z=.103*sin(angle+j*TAU/6));
+    });
+    flux.forEach((m,i)=>{
+      const q=(t*.33+i/6)%1;
+      m.position.set(-.116-.64*pow(1-q,3),1.94-2.37*q,.52+.6*pow(1-q,2));
+      m.scale.setScalar(.036*smoothstep(0,.15,q)*(1-smoothstep(.8,.99,q)));
+    });
+    output.forEach((g,i)=>{
+      const dt=t-[2.67,.17,1.42][i], q=clamp(dt/3.4);
+      const dir=i===2?1:-1;
+      g.scale.setScalar((wide?.51:.81)*smoothstep(0,.28,dt)*(1-smoothstep(.73,1,q)));
+      g.position.set(dir*(.23+1.39*q+.27*sin(PI*q)),-1.07-(i===0?1.27:1.52)*q,.73+.37*q);
+      g.rotation.set(.2+q*2.8,i*.37+q*.78,dir*(.12-q*2.33));
+    });
+    if(wide){
+      const travel=.42*u+.58*smoothstep(-.12,1.15,u);
+      const dx=P?lerp(-5.16,-.42,travel):lerp(-4.94,-2.06,travel);
+      track(v(dx,P?-.04:.21-.24*u,0),P?6.21-1.72*u:8.06-1.76*u,
+        .31-.24*u,-.137-.032*u,P?-.27:-.048+.028*u,.32+.22*u,2.25);
+      shadeBelow(U.upperPlane.value,roof,.39);
+    }else{
+      const pull=smoothstep(.35,.92,u);
+      track(v(P?-.36:-2.59+1.2*u,-.42-.29*pull,.22),P?4.03-.96*u:5.07-.98*u,
+        .146-.27*u,-.119-.047*u,P?-.105:-.019+.02*u,.34+.29*pull,3.21);
+    }
+    shadeBelow(U.lowerPlane.value,root,wide?.38:.2);
+  },label:t=>{
+    if(wide) return;
+    identify(labelPoint,'ATP synthase',t,.21,2.62);
+    identify(output[0],'ATP',t,2.9,4.49);
+  }};
+}
+
+const shots=[capillary(),immersion(),section(),respiration(true),respiration(false)];
+st.start(t=>{
+  const i=st.meta.chapters.findLastIndex(ch=>ch.start<=t);
+  const shot=shots[i], start=st.meta.chapters[i].start;
+  const elapsed=t-start, length=(st.meta.chapters[i+1]?.start??24)-start;
+  U.seconds.value=t;
+  U.lowerPlane.value.set(0,-2,0);
+  U.upperPlane.value.set(0,-2,0);
+  shot.move(elapsed,elapsed/length,st.isPortrait);
+  const scene=shot.scene;
+  if(liquid.parent!==scene) scene.add(liquid,transfer);
+  camera.layers.set(0);
+  renderer.setRenderTarget(plate);
+  renderer.render(scene,camera);
+  camera.layers.set(1);
+  renderer.setRenderTarget(composite);
+  renderer.render(scene,camera);
+  renderer.setRenderTarget(null);
+  renderer.render(lens,screen);
+  shot.label?.(elapsed);
+});
+</script>
+</body>
+</html>

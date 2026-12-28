@@ -1,0 +1,53 @@
+{
+  "id": "civic-infra-exploded",
+  "station": "06-science-3d",
+  "stationTitleEn": "How Things Work & 3D Cutaways",
+  "stationTitleZh": "万物原理与三维视觉奇观",
+  "order": 106,
+  "titleEn": "Civic Infrastructure Exploded",
+  "titleZh": "市政基础设施爆炸分解动画",
+  "taglineEn": "Lift a city street, peel back a submarine cable and follow a flash of light across the Atlantic.",
+  "taglineZh": "抬起街区、逐层拆开海缆，跟随一道光穿越大西洋。",
+  "palette": [
+    "#041626",
+    "#126479",
+    "#73DDE8",
+    "#FF9845",
+    "#FFE0A1",
+    "#F6FAFF"
+  ],
+  "bgm": "editorial_pulse",
+  "demoTitleEn": "How the Internet Crosses an Ocean",
+  "demoTitleZh": "互联网如何跨越大洋",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js orthographic diorama",
+    "Axial cable teardown",
+    "Procedural relief globe",
+    "Arc-length signal tracking",
+    "Canvas light bloom"
+  ],
+  "bestForEn": [
+    "Submarine fiber and urban broadband",
+    "District heating and water mains",
+    "Power distribution and underground utilities"
+  ],
+  "bestForZh": [
+    "跨洋光缆与城市宽带",
+    "集中供热与市政供水",
+    "配电网络与地下管线"
+  ],
+  "benchmarkChannel": {
+    "name": "Exploded Works",
+    "handle": "@explodedworks",
+    "url": "https://www.youtube.com/@explodedworks",
+    "subscribers": 34200,
+    "subscribersDisplay": "34K",
+    "referenceVideo": "https://www.youtube.com/watch?v=rMnwg7vwxKA",
+    "referenceTitle": "How the Internet Actually Works (3D Animation)"
+  }
+}

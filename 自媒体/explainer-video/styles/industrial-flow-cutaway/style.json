@@ -1,0 +1,52 @@
+{
+  "id": "industrial-flow-cutaway",
+  "station": "06-science-3d",
+  "stationTitleEn": "How Things Work & 3D Cutaways",
+  "stationTitleZh": "万物原理与三维视觉奇观",
+  "order": 108,
+  "titleEn": "Industrial Flow Cutaway",
+  "titleZh": "工业流程剖视动画",
+  "taglineEn": "Follow a stream through a cutaway plant, from the feed pipe to a glass of separated product.",
+  "taglineZh": "剖开银色塔身，沿管线和塔盘追踪原料如何变成一杯琥珀色馏分。",
+  "palette": [
+    "#030608",
+    "#94DFE9",
+    "#D7DFE6",
+    "#FF941B",
+    "#FFF126"
+  ],
+  "bgm": "editorial_pulse",
+  "demoTitleEn": "How a Refinery Tower Separates Crude Oil",
+  "demoTitleZh": "炼油厂的分馏塔如何分离原油？",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js sectional CAD",
+    "Procedural studio reflections",
+    "Instanced vapor and liquid flow",
+    "Animated liquid surfaces",
+    "Projected Canvas callouts"
+  ],
+  "bestForEn": [
+    "Refinery and chemical plant walkthroughs",
+    "Industrial process training",
+    "Fluid systems and separation equipment"
+  ],
+  "bestForZh": [
+    "炼油与化工厂流程解说",
+    "工业生产工艺培训",
+    "流体系统与分离设备原理"
+  ],
+  "benchmarkChannel": {
+    "name": "JAES Company",
+    "handle": "@Jaescompany",
+    "url": "https://www.youtube.com/@Jaescompany",
+    "subscribers": 263000,
+    "subscribersDisplay": "263K",
+    "referenceVideo": "https://www.youtube.com/watch?v=8v4hvfY58cs",
+    "referenceTitle": "How a refinery works – what happens in a refining tower?"
+  }
+}

@@ -1,0 +1,499 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>How Big Is Our Moon? · Dark Studio 3D Scale Arena</title>
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from "three";
+import { ExplainerStage } from "/core/runtime/stage.js";
+import { clamp, lerp, smoothstep, createRng, TAU } from "/core/runtime/motion.js";
+
+// One world unit = 1,000 km. Each cut brings the last subject back at the
+// next scale. Marks are [x, depth, label offset in radii], measured on set
+// in multiples of the fourth body's diameter. The radii never change.
+const shots = [
+  { start: 0, title: "Hyperion to Ceres", first: 0,
+    horizon:.267, base:.835, fill:[.611,.678], exit:.528,
+    marks:[[0,.21,0],[.68,.03,-.67],[1.32,.50,-1.06],[1.75,-.16,1.45]] },
+  { start: 4.8, title: "Ceres to Rhea", first: 3,
+    horizon:.304, base:.86, fill:[.63,.665], exit:.625,
+    marks:[[0,-.16,0],[.74,.145,.1],[1.53,.02,.14],[2.48,.09,-.74],[3.65,-.31,0]] },
+  { start: 9.6, title: "Rhea to Pluto", first: 6,
+    horizon:.293, base:.849, fill:[.655,.63], exit:.677,
+    marks:[[0,-.21,-.1],[.754,-.19,-.76],[1.734,.18,-1.27],[2.884,.16,-.57]] },
+  { start: 14.4, title: "Pluto to Io", first: 9,
+    horizon:.364, base:.872, fill:[.592,.616], exit:.716,
+    marks:[[0,-.27,-.23],[.843,.14,-.67],[1.85,.07,-.91],[3.104,.137,-1.22]] },
+  { start: 19.2, title: "Io to Ganymede", first: 12,
+    horizon:.315, base:.856, fill:[.61,.66], exit:.72,
+    marks:[[0,-.06,-.3],[.89,.093,-.46],[1.913,-.046,-.48],[3.045,.11,-.68]] }
+];
+const stage = new ExplainerStage({
+  id: "globaldata-3d-scale", title: "How Big Is Our Moon? 16 Worlds to Scale",
+  duration: 24, fps: 30, bg: "#000000", chapters: shots,
+  events: shots.slice(1).map(({start}) => ({t: start, sfx: "whoosh", gain: .22}))
+});
+
+const saturn = "Moon of Saturn", jupiter = "Moon of Jupiter", dwarf = "Dwarf Planet";
+// Name, classification, approximate diameter (km), lowland / upland / fresh ejecta, relief.
+const bodies = [
+  ["Hyperion",  saturn, 270,  "57463b a78c76 ddc8af", 1.5],
+  ["Mimas",     saturn, 396,  "6b6a69 bdbcb6 f0ece6", 1.1],
+  ["Enceladus", saturn, 504,  "808289 bab7b2 edeae4", .28],
+  ["Ceres",     dwarf,  939,  "7b756f ccc6bf fbf6f1", .94],
+  ["Tethys",    saturn, 1062, "68696a b9b8b7 e7e6e2", .74],
+  ["Dione",     saturn, 1123, "585657 a49e96 dedbd3", .81],
+  ["Rhea",      saturn, 1527, "56595d a7a8a9 e0dfdf", 1.03],
+  ["Titania",   "Moon of Uranus", 1578, "544842 998b84 c8bdb1", .94],
+  ["Eris",      dwarf,  2326, "657180 b9c1cc e8ebef", .51],
+  ["Pluto",     dwarf,  2377, "4c281f b88f72 efdbc3", .56],
+  ["Europa",    jupiter,3122, "835949 bdb5a7 eee7db", .22],
+  ["The Moon",  "Moon of Earth", 3475, "444446 bebfc0 ebeae9", .90],
+  ["Io",        jupiter,3643, "542c22 be9d7c dedce0", .43],
+  ["Callisto",  jupiter,4821, "353335 797473 dcdad6", .89],
+  ["Titan",     saturn, 5150, "91603d c3925e ecd3a7", 0],
+  ["Ganymede",  jupiter,5262, "504942 998779 e3ded4", .66]
+].map(([name, kind, km, palette, relief]) => ({
+  name, kind, km, r: km / 2000, relief,
+  colors: palette.split(" ").map(hex => hex.match(/../g).map(c => parseInt(c,16)))
+}));
+
+// A stationary, seamless volume of mineral grain sampled on the sphere.
+const rng = createRng("basalt");
+const rock = Float32Array.from({length: 64 ** 3}, () => rng() * 2 - 1);
+function noise(x,y,z) {
+  const i = Math.floor(x), j = Math.floor(y), k = Math.floor(z);
+  x -= i; y -= j; z -= k;
+  x *= x*(3-2*x); y *= y*(3-2*y); z *= z*(3-2*z);
+  const a = i & 63, b = (i+1) & 63, c = (j & 63)*64, d = ((j+1) & 63)*64;
+  const e = (k & 63)*4096, f = ((k+1) & 63)*4096;
+  return lerp(
+    lerp(lerp(rock[e+c+a],rock[e+c+b],x),lerp(rock[e+d+a],rock[e+d+b],x),y),
+    lerp(lerp(rock[f+c+a],rock[f+c+b],x),lerp(rock[f+d+a],rock[f+d+b],x),y),z);
+}
+
+// Stamp bowls and raised rims in spherical distance. Limit work to the cap's
+// latitude bands, wrapping longitude at the texture seam.
+function impacts(body, w, h, height, tone, random) {
+  const {name, relief} = body;
+  if (!relief || name === "Europa") return;
+  function crater(lon, lat, radius, strength, rays = false) {
+    const spread = rays ? 6 : 1.48;
+    const half = Math.ceil(spread*radius*h/Math.PI);
+    const cy = (lat/Math.PI+.5)*h;
+    const cx = Math.round((lon/TAU+.5)*w);
+    const sy = Math.sin(lat), cr = Math.cos(lat), phase = random()*TAU;
+    for (let v = Math.max(0,Math.floor(cy-half)); v < Math.min(h,cy+half+1); ++v) {
+      const angle = ((v+.5)/h-.5)*Math.PI;
+      const cosine = Math.cos(angle);
+      const width = Math.min(w/2,Math.ceil(half/Math.max(.001, Math.min(cr,cosine))));
+      const dy = (angle-lat)/radius;
+      for (let u = cx-width; u < cx+width; ++u) {
+        const dx = ((u+.5)/w-.5)*TAU-lon;
+        const dist = Math.sqrt(Math.max(0, 2-2*(sy*Math.sin(angle)+cr*cosine*Math.cos(dx))))/radius;
+        if (dist > spread) continue;
+        const p = v*w+((u+w)%w);
+        const theta = Math.atan2(dy,dx*cosine);
+        const d = dist*(1+.039*Math.sin(7*theta+phase)+.19*(height[p]-.5));
+        const lip = Math.exp(-75*(d-.97)**2);
+        const basin = 1-smoothstep(.46,1,d);
+        const peak = radius > .044 ? Math.max(0,1-d*4) : 0;
+        const halo = Math.max(0, 1-Math.abs(d-1.1)*2.8);
+        height[p] += strength*(.19*lip-.39*basin+.19*peak);
+        // Grazing sunlight on the inner wall and the opposite outer slope.
+        const sun = Math.cos(theta)*.57-Math.sin(theta)*.82;
+        const wall = Math.exp(-47*(d-.77)**2)-.54*Math.exp(-58*(d-1.08)**2);
+        // Older basins have lost their bright rims. Leave broken arcs
+        // instead of assigning the same white annulus to every impact.
+        const fresh = .5+.5*Math.sin(phase+2*theta+height[p]*5);
+        tone[p] += strength*(.115*lip*fresh-.066*basin+.49*sun*wall+.1*peak);
+        if (name === "Io") tone[p] += .17*halo - .68*basin;
+        if (name === "Callisto") tone[p] += (.29*halo+.24*lip+.23*basin)*fresh;
+        if (rays && d>1) {
+          const ray = Math.abs(Math.sin(11*theta+Math.sin(23*theta+phase)+.11*d));
+          tone[p] += .26 * (1-smoothstep(1,6,d)) * Math.pow(ray,12);
+        }
+      }
+    }
+  }
+  const worn = name==="Eris" || name==="Enceladus" || name==="The Moon";
+  const count = name === "Io" ? 510 : Math.round(9200*relief);
+  for (let i=0; i<count; ++i) {
+    const r = .004 + (name==="Io" ? .04 : worn ? .053 : .103)*Math.pow(random(),10)/(1+.003*i);
+    crater((random()-.5)*TAU,Math.asin(2*random()-1),r,(worn ? .6 : 1)*(.23+.76*Math.min(1,r*22)));
+  }
+  // The camera faces +Z, at longitude -π/2 in SphereGeometry's UVs.
+  if (name === "Mimas") crater(-1.91,.33,.36,1.18);
+  if (name === "Tethys") crater(-1.23,.43,.37,.83);
+  if (name === "The Moon") crater(-1.70,-.59,.034,.62,true);
+  if (name === "Ganymede") crater(-1.22,.12,.061,.74,true);
+  if (name === "Ceres") crater(-1.14,-.24,.053,.95);
+}
+
+// Broad geology and individual landmarks sit beneath the impact field.
+function terrain(body) {
+  const {name, km, colors, relief} = body;
+  const random = createRng(name);
+  const w = km < 500 ? 768 : 1536, h = w/2;
+  const height = new Float32Array(w*h), tone = new Float32Array(w*h);
+  const seed = random()*50;
+  const ridge = d => Math.exp(-Math.abs(d)*96);
+  for (let v=0; v<h; ++v) {
+    const lat = ((v+.5)/h-.5)*Math.PI, y = Math.sin(lat), c = Math.cos(lat);
+    for (let u=0; u<w; ++u) {
+      const p = v*w+u, lon = ((u+.5)/w-.5)*TAU;
+      const x = c*Math.cos(lon), z = -c*Math.sin(lon);
+      const broad = noise(x*3+seed, y*3, z*3);
+      const warp = noise(x*6, y*6+seed, z*6);
+      let f = 10, layers = 0, grit = 0;
+      for (let j=0; j<6; ++j) {
+        const n = noise(x*f+seed, y*f, z*f);
+        layers += n/(2+j);
+        grit += n;
+        f *= 2.09;
+      }
+      let value = .54 + .14*broad + .11*warp + .245*layers + .027*grit;
+      let bump = .5+.058*grit+.056*layers;
+      const fuzz = layers*.072+warp*.05;
+      if (name === "Eris" || name === "Ceres" || name === "Titania") {
+        // Folded, diagonal escarpments crossing the finer regolith.
+        const seam = y+.72*x+.126*warp+.065*layers;
+        const folds = noise(7*x+seed,27*seam,8*z);
+        const scarp = Math.max(0,folds-.24)*(.6+.6*broad);
+        value += .09*folds-.49*scarp;
+        if (name==="Eris") {
+          const belt = 1-smoothstep(.035,.21,Math.abs(seam+.12));
+          value += .062+.055*layers-.24*Math.max(0,folds-.37);
+          value -= belt*(.15+.19*folds+.15*layers);
+        }
+        bump += .16*folds-.18*scarp;
+      } else if (name === "Pluto") {
+        const heart = Math.hypot((Math.abs(x-.19)-.19)*.88, y+.14-.54*Math.abs(x-.19));
+        const basin = (1-smoothstep(.29,.35,heart+fuzz))*smoothstep(.45,.72,z);
+        value += .21*y - .34*(1-smoothstep(.12,.34,Math.abs(y+.18+fuzz)));
+        value = lerp(value,.9+.09*layers+.01*grit,basin);
+      } else if (name === "The Moon") {
+        // Linked maria on the near side.
+        const sea = Math.min(
+          Math.hypot(x+.33,y-.45)-.31, Math.hypot(x+.63,y-.11)-.35,
+          Math.hypot(x-.23,y-.42)-.19, Math.hypot(x-.39,y-.19)-.23,
+          Math.hypot(x-.72,y-.31)-.11, Math.hypot(x+.21,y+.16)-.17);
+        const mask = (1-smoothstep(-.04,.045,sea+fuzz))*smoothstep(0,.25,z);
+        const plains = smoothstep(.45,.67,warp+.5*broad+.52*layers)*smoothstep(.2,.8,-z);
+        value = .68+.07*broad+.135*layers+.02*grit-(.38+.074*warp)*mask-.27*plains;
+        bump = lerp(bump,.45+.014*grit,mask);
+      } else if (name === "Io") {
+        const frost = smoothstep(-.24,.32,warp+.66*layers+.23*broad);
+        value = .61+.32*frost+.074*layers+.04*grit-.32*y*y-.115*broad-.06*warp;
+        bump = .5+.038*grit;
+      } else if (name === "Titan") {
+        value = .55+.105*y+.076*noise(x*2,y*24+.11*warp,z*2)+.025*warp;
+        value -= .19*smoothstep(.72,.94,y+.018*warp);
+      } else if (name === "Callisto") {
+        value = .35+.13*broad+.18*layers+.018*grit;
+      } else if (name === "Ganymede") {
+        const boundary = Math.tanh(6*(broad+fuzz));
+        const grooves = Math.sin(128*(.7*x-.4*y+z*.3+.045*warp)+layers);
+        value += .16*boundary+.26*y*y+.023*grooves*(1+boundary);
+      } else if (name === "Enceladus") {
+        const ice = x-.23*y+.073*warp+.021*layers;
+        const sulci = Math.sin(47*ice)*.064;
+        const fissures = (ridge(sulci)-.62*ridge(sulci+.047))
+                       * smoothstep(.05,.45,z-y)*(1-smoothstep(.1,.25,Math.abs(ice+.18)));
+        value = .525+.047*broad+.094*layers+.012*grit-.44*fissures;
+        bump += .36*fissures;
+      } else if (name === "Europa" || name === "Dione") {
+        // Great arcs of discoloured ice, with narrow subsidiary fractures.
+        const a = .74*x-y+.32*z+.09*warp+.017*layers;
+        const b = .87*y+.38*x+.39*z+.05*broad+.012*layers;
+        const bands = ridge(.17*Math.sin(18*a)) + .75*ridge(.22*Math.sin(27*b));
+        const lines = bands+.65*ridge(noise(4*x,3*y,3*z)+.14*warp+.07*layers);
+        value += (name==="Europa" ? -.48 : .31)*lines*(.75+.42*warp);
+        bump -= .18*lines;
+      }
+      tone[p] = value;
+      height[p] = bump;
+    }
+  }
+  impacts(body,w,h,height,tone,random);
+  const pixels = new Uint8Array(w*h*4), bumps = new Uint8Array(w*h);
+  for (let p=0; p<w*h; ++p) {
+    const t = clamp(tone[p])*2, i = t<1 ? 0 : 1;
+    for (let k=0; k<3; ++k) pixels[p*4+k] = lerp(colors[i][k],colors[i+1][k],t-i);
+    pixels[p*4+3] = 255;
+    bumps[p] = 255*clamp(height[p]);
+  }
+  function texture(bytes,format) {
+    const map = new THREE.DataTexture(bytes,w,h,format);
+    map.wrapS = THREE.RepeatWrapping;
+    map.magFilter = THREE.LinearFilter;
+    map.minFilter = THREE.LinearMipmapLinearFilter;
+    map.generateMipmaps = true;
+    map.needsUpdate = true;
+    return map;
+  }
+  const map = texture(pixels,THREE.RGBAFormat);
+  map.colorSpace = THREE.SRGBColorSpace;
+  return { map, bumpMap: texture(bumps,THREE.RedFormat) };
+}
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(26,16/9,.02,500);
+const renderer = new THREE.WebGLRenderer({antialias:true, alpha:true});
+renderer.setClearColor(0x000000,0);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+const mirror = new THREE.WebGLRenderTarget(1,1,{
+  generateMipmaps:true, minFilter:THREE.LinearMipmapLinearFilter
+});
+const reflected = new THREE.PerspectiveCamera();
+function resize(w,h,portrait) {
+  renderer.setSize(w,h,false);
+  mirror.setSize(w/2,h/2);
+  camera.aspect = w/h;
+  camera.fov = portrait ? 35 : 32;
+  camera.updateProjectionMatrix();
+}
+stage.onResize(resize);
+resize(stage.W,stage.H,stage.isPortrait);
+
+scene.add(new THREE.HemisphereLight(0xfffeff,0xaaa9a7,1.00));
+function softbox(color,intensity,x,y,z) {
+  const light = new THREE.DirectionalLight(color,intensity);
+  light.position.set(x,y,z);
+  scene.add(light);
+}
+softbox(0xfff9f4,1.91,-6,6.5,4);
+softbox(0xeff4ff,.88,5,1,4);
+softbox(0xf1f4ff,1.17,1,3,-4);
+
+function sculpt(body) {
+  const {name,r,relief} = body;
+  const maps = terrain(body);
+  const {width,height,data} = maps.bumpMap.image;
+  const geometry = new THREE.SphereGeometry(r,192,128);
+  const pos = geometry.attributes.position;
+  const uv = geometry.attributes.uv;
+  const point = new THREE.Vector3();
+  const axis = new THREE.Vector3(0,0,1);
+  const stretch = new THREE.Vector3(1.31,.806,.95);
+  let bottom = 0;
+  for (let i=0;i<pos.count;++i) {
+    point.fromBufferAttribute(pos,i).divideScalar(r);
+    const {x,y,z} = point;
+    // Carry the larger crater depressions into the mesh silhouette. The
+    // same spherical height field drives the fine-scale lighting.
+    const row = Math.round(uv.getY(i)*(height-1));
+    // The duplicated pole vertices have half-step UV offsets across the seam.
+    const col = row===0 || row===height-1 ? 0 : Math.round(uv.getX(i)*width)%width;
+    const terrainHeight = data[row*width+col]/255-.5;
+    const outcrop = noise(x*3,y*3,z*3)+.45*noise(x*9,y*9,z*9);
+    if (name === "Hyperion") {
+      point.multiplyScalar(r*(1+.101*outcrop+.099*terrainHeight));
+      point.multiply(stretch).applyAxisAngle(axis,.39);
+    } else {
+      point.multiplyScalar(r*(1+relief*(.003*outcrop+.009*terrainHeight)));
+      if (name==="Ceres") point.set(point.x*1.019,point.y*.963,point.z*1.019);
+    }
+    bottom = Math.min(bottom,point.y);
+    pos.setXYZ(i,point.x,point.y,point.z);
+  }
+  if (name==="Hyperion" || name==="Ceres") geometry.computeVertexNormals();
+  const material = new THREE.MeshStandardMaterial({
+    ...maps, roughness:.97, metalness:0, bumpScale:2.25*relief
+  });
+  body.mesh = new THREE.Mesh(geometry,material);
+  body.mesh.position.y = -bottom;
+  if (name==="The Moon") body.mesh.rotation.y = 1.31;
+  scene.add(body.mesh);
+}
+for (const b of bodies) sculpt(b);
+
+// A low-resolution mirrored camera supplies soft, colored reflections. The
+// floor integrates broad penumbrae and a tighter contact shadow per sphere.
+const shadows = Array.from({length:bodies.length},() => new THREE.Vector3());
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(1600,1600),new THREE.ShaderMaterial({
+  uniforms:{
+    reflection:{value:mirror.texture}, size:{value:new THREE.Vector2()},
+    objects:{value:shadows}, count:{value:0}, span:{value:1}
+  },
+  vertexShader:`
+    varying vec3 world;
+    void main() {
+      world = (modelMatrix*vec4(position,1.)).xyz;
+      gl_Position = projectionMatrix*viewMatrix*vec4(world,1.);
+    }`,
+  fragmentShader:`
+    varying vec3 world;
+    uniform sampler2D reflection;
+    uniform vec2 size;
+    uniform vec3 objects[16];
+    uniform int count;
+    uniform float span;
+    void main() {
+      vec2 uv = gl_FragCoord.xy / size;
+      float z = world.z / span;
+      float depth = span/max(cameraPosition.z-world.z,.5*span);
+      float edge = uv.x*2.-1.;
+      float gray = .33-.218*min(depth,.54)-.012*edge*edge;
+      float shade = 1.;
+      for (int i=0; i<16; ++i) {
+        if (i>=count) break;
+        vec2 p = (world.xz-objects[i].xy)/objects[i].z;
+        vec2 light = (p-vec2(.91,-.38))*vec2(.80,1.27);
+        float penumbra = 1.-smoothstep(.35,1.32,length(light));
+        float ao = exp(-2.65*dot(p,p));
+        float contact = exp(-18.*dot(p,p));
+        shade *= (1.-.57*penumbra)*(1.-.68*ao)*(1.-.89*contact);
+      }
+      float grit = fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005838))));
+      vec4 bounce = textureLod(reflection,vec2(uv.x,1.-uv.y),2.5+2.3*smoothstep(0.,1.1,z));
+      vec3 surface = vec3(gray*shade) + (grit-.5)*.014;
+      float polish = .13*shade*(1.-smoothstep(.0,1.5,z));
+      surface += polish*(sqrt(max(bounce.rgb,vec3(0.)))*sqrt(bounce.a)-bounce.a*surface);
+      gl_FragColor = vec4(surface,1.);
+    }`
+}));
+floor.rotation.x = -Math.PI/2;
+scene.add(floor);
+
+// The lens travels past staggered foreground marks. At a cut the smaller
+// comparisons recede to a second row, visible through the foreground gaps.
+function track(t,st) {
+  const shot = shots.findLast(s => t >= s.start) ?? shots[0];
+  const {start, first, fill, marks, horizon, base, exit} = shot;
+  const phase = clamp((t-start)/4.8);
+  const p = lerp(phase,smoothstep(0,1,phase),.25);
+  const tall = st.isPortrait;
+  const span = bodies[first+3].r*2;
+  const focal = .5 / Math.tan(camera.fov*Math.PI/360);
+  const [begin,end] = tall ? [.402,.413] : fill;
+  const tilt = Math.atan((.5-(tall ? .37 : horizon))/focal);
+  const elevation = tilt + Math.atan(((tall ? .765 : base)-.5)/focal);
+  const distance = focal/lerp(begin,end,p);
+  const from = (tall ? .091 : first===0 ? .273 : .334)*camera.aspect/begin;
+  const to = marks[3][0]-(tall ? .031 : exit-.5)*camera.aspect/end;
+  camera.position.set(lerp(from,to,p)*span,distance*span*Math.tan(elevation),distance*span);
+  camera.rotation.x = -tilt;
+  camera.updateMatrixWorld();
+
+  const uniforms = floor.material.uniforms;
+  uniforms.size.value.set(st.W,st.H);
+  uniforms.span.value = span;
+  const subjects = [];
+  let back = marks[3][0]-.31, count = 0;
+  for (let i=0;i<bodies.length;++i) {
+    const b = bodies[i], mark = marks[i-first];
+    b.mesh.visible = false;
+    // Only the small, previously introduced bodies fit in the rear row.
+    if (!mark && (i>=first || b.r*2>span*.51)) continue;
+    if (mark) {
+      b.mesh.position.x = mark[0]*span;
+      b.mesh.position.z = mark[1]*span;
+      b.offset = tall ? 0 : mark[2];
+      subjects.push(b);
+    } else {
+      back -= b.r/span;
+      b.mesh.position.x = back*span;
+      b.mesh.position.z = -(.86+.113*i)*span;
+      back -= b.r/span+.044;
+    }
+    const {x,z} = b.mesh.position;
+    if (Math.abs(x-camera.position.x) > (camera.position.z-z)*camera.aspect*.55/focal + 2.65*b.r) continue;
+    b.mesh.visible = true;
+    shadows[count++].set(x,z,b.r);
+  }
+  uniforms.count.value = count;
+  return subjects;
+}
+
+function photograph(st) {
+  reflected.copy(camera);
+  reflected.position.y *= -1;
+  reflected.rotation.x *= -1;
+  floor.visible = false;
+  renderer.setRenderTarget(mirror);
+  renderer.render(scene,reflected);
+  renderer.setRenderTarget(null);
+  floor.visible = true;
+  renderer.render(scene,camera);
+  st.ctx.fillStyle = "#000000";
+  st.ctx.fillRect(0,0,st.W,st.H);
+  st.ctx.drawImage(renderer.domElement,0,0);
+}
+
+// Tangents to the projected limb. A shoulder label can nest just outside
+// a large world while a smaller neighbour sits closer to the camera.
+function outline(b,st) {
+  const v = b.mesh.position.clone().applyMatrix4(camera.matrixWorldInverse);
+  const f = st.H*.5*camera.projectionMatrix.elements[5];
+  const d = -v.z, r = b.r, det = d*d-r*r;
+  const x = st.W*.5+f*v.x*d/det;
+  const y = st.H*.5-f*v.y*d/det;
+  const rx = f*r*Math.sqrt(det+v.x*v.x)/det;
+  const ry = f*r*Math.sqrt(det+v.y*v.y)/det;
+  return {b,x,y,rx,ry,anchor:x+b.offset*rx};
+}
+
+function plates(st, subjects) {
+  const {safe,W,isPortrait:tall} = st;
+  const shapes = subjects.map(b => outline(b,st));
+  const rear = bodies.filter(b => b.mesh.visible && !subjects.includes(b));
+  const silhouettes = shapes.concat(rear.map(b => outline(b,st)));
+  for (const [i,s] of shapes.entries()) {
+    const {b,x:cx,y,rx,ry,anchor} = s;
+    const prev = shapes[i-1]?.anchor ?? -W, next = shapes[i+1]?.anchor ?? 2*W;
+    const width = Math.min(tall ? 392 : clamp(130+.87*ry,264,342),anchor-prev,next-anchor)-22;
+    if (width<108) continue;
+    const inset = width/2+6;
+    const x = clamp(anchor,safe.left+inset,safe.right-inset);
+    const room = anchor < W*.5 ? next-anchor : anchor-prev;
+    const reach = Math.min(tall ? 287 : .89*rx,Math.max(0,room-inset-175));
+    const alpha = smoothstep(0,tall ? 77 : 68,Math.min(cx,W-cx)+(tall ? 41 : -17))
+                * (1-smoothstep(reach,reach+48,Math.abs(anchor-x)));
+    if (alpha<=0) continue;
+
+    // Keep the whole text block clear of every silhouette, including an
+    // approaching foreground body at a different depth.
+    let lower = y-ry-19+Math.min(1,Math.abs(b.offset))*70;
+    for (const other of silhouettes) {
+      const u = Math.max(0,Math.abs(x-other.x)-inset)/(other.rx+9);
+      // Extend the arc along its tangent before the limb turns vertical.
+      // The narrower portrait pass needs a shallower approach.
+      const a = tall ? .6 : .8, h = tall ? .8 : .6;
+      const arc = u<a ? Math.sqrt(1-u*u) : h-(u-a)*a/h;
+      lower = Math.min(lower,other.y-(other.ry+8)*arc-11);
+    }
+    const top = safe.top+6;
+    const size = Math.min(tall ? 74 : clamp(34+.096*ry,47,71),width/4.36,(lower-top)/2.72);
+    if (size<25) continue;
+    const start = lower-2.72*size;
+    // Side labels share a flush edge facing the subject. Keep the same
+    // measured slot so their clearance holds as the camera moves.
+    const side = Math.abs(b.offset) > .8 ? Math.sign(b.offset) : 0;
+    const tx = x-side*width/2;
+    const align = side < 0 ? "right" : side > 0 ? "left" : "center";
+    const common = {
+      family:'"Helvetica Neue", Arial, sans-serif',weight:700,align,
+      baseline:"top",maxWidth:width,alpha,shadowColor:"rgba(0,0,0,.82)",shadowBlur:4
+    };
+    st.drawText(b.name,tx,start,{...common,size,color:"#E9E9E9",role:"name"});
+    st.drawText(b.kind,tx,start+size*1.16,{
+      ...common,size:size*.56,color:"#D8D8D8",role:"classification"
+    });
+    st.drawText(b.km.toLocaleString("en-US")+" km",tx,start+size*1.86,{
+      ...common,size:size*.86,color:"#E5E5E5",role:"diameter"
+    });
+  }
+}
+
+stage.start((t,st) => {
+  const visible = track(t,st);
+  photograph(st);
+  plates(st,visible);
+});
+</script>
+</body>
+</html>

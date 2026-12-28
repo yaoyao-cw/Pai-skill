@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The Pull of Pro</title>
+  <script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import { ExplainerStage } from "/core/runtime/stage.js";
+import { THREE, createPhysicalWorld, PhysicalMaterials, drawMonumentType, drawPhysicalCaption } from "/core/runtime/physical-world.js";
+import { lerp, smoothstep } from "/core/runtime/motion.js";
+import { RoundedBoxGeometry } from "/node_modules/three/examples/jsm/geometries/RoundedBoxGeometry.js";
+
+const acts = [
+  ["Three offers", "The architecture of a choice", "Starter, Pro and Decoy share the same table."],
+  ["The decoy", "A point of comparison", "The largest offer makes Pro look economical."],
+  ["Center of pull", "The Pro tier", "Watch the silver stream bend toward the gold rim."],
+  ["Pro wins", "Where the choices collect", "The votes gather on the middle pedestal."],
+];
+const captions = acts.map(([, , text], i) => ({ start: i * 5, end: (i + 1) * 5, text }));
+const st = new ExplainerStage({
+  id: "pricing-tier-magnet", title: document.title, duration: 20, fps: 30, bg: "#FBF9F5", captions,
+  chapters: acts.map(([title], i) => ({ title, start: i * 5, end: (i + 1) * 5 })),
+  events: [{ t: 0.15, sfx: "pop" }, { t: 5.15, sfx: "whoosh" }, { t: 10.15, sfx: "riser" }, { t: 15.15, sfx: "chime" }],
+});
+st.meta.narration = captions.map(cue => cue.text).join(" ");
+st.meta.bgm = "bento_warm";
+st.minimalHud = new URLSearchParams(location.search).get("hud") !== "1";
+Object.defineProperties(st, { width: { get: () => st.W }, height: { get: () => st.H } });
+
+const world = createPhysicalWorld("gallery-daylight", { shadowSpan: 10, fogDensity: 0.006 });
+const { scene, camera } = world;
+world.sun.position.set(-6, 12, 6);
+const hero = new THREE.Group();
+scene.add(hero);
+const white = PhysicalMaterials.stone("#eee9df");
+const basalt = PhysicalMaterials.stone("#a9a69f");
+const cobalt = PhysicalMaterials.matteCeramic("#244ba4");
+const gold = PhysicalMaterials.brushedMetal("#D4AF37", 0.9, 0.21);
+const silver = PhysicalMaterials.brushedMetal("#cbd1d6", 0.92, 0.17);
+// Two studio reflection cards give the silver a readable dark horizon and a
+// narrow white highlight even where the stream crosses the pale limestone.
+const reflection = document.createElement("canvas");
+reflection.width = 512;
+reflection.height = 256;
+const rc = reflection.getContext("2d");
+const horizon = rc.createLinearGradient(0, 0, 0, 256);
+for (const [stop, tint] of [[0,"#a8b5c2"], [0.34,"#f0f4fb"], [0.45,"#343c49"],
+  [0.53,"#232833"], [0.57,"#fff9ed"], [0.84,"#b6b1a6"], [1,"#747273"]]) {
+  horizon.addColorStop(stop, tint);
+}
+rc.fillStyle = horizon;
+rc.fillRect(0, 0, 512, 256);
+rc.fillStyle = "#ffffff";
+rc.fillRect(78, 40, 50, 102);
+silver.envMap = new THREE.CanvasTexture(reflection);
+silver.envMap.colorSpace = THREE.SRGBColorSpace;
+silver.envMap.mapping = THREE.EquirectangularReflectionMapping;
+function mesh(parent, geometry, material, x = 0, y = 0, z = 0) {
+  const object = new THREE.Mesh(geometry, material);
+  object.position.set(x, y, z);
+  object.castShadow = true;
+  object.receiveShadow = true;
+  parent.add(object);
+  return object;
+}
+
+function cylinder(parent, x, y, r, height, material, sides = 80) {
+  return mesh(parent, new THREE.CylinderGeometry(r, r, height, sides), material, x, y);
+}
+
+// Each inscription is printed directly onto its stone fascia, with no backing.
+function lettering(parent, label, width, y, z, ink) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 640;
+  canvas.height = 158;
+  const ctx = canvas.getContext("2d");
+  ctx.font = "bold 100px Georgia, serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = ink;
+  ctx.fillText(label, 320, 82);
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  const inscription = new THREE.Mesh(new THREE.PlaneGeometry(width, width * 158 / 640),
+    new THREE.MeshBasicMaterial({ map, transparent: true, depthWrite: false, toneMapped: false }));
+  inscription.position.set(0, y, z);
+  parent.add(inscription);
+}
+
+function plinth(x, breadth, height, label, stone, central = false) {
+  const p = new THREE.Group();
+  p.position.x = x;
+  hero.add(p);
+  const r = breadth / 2;
+  const corniceHeight = 0.53;
+  const bodyHeight = height - corniceHeight - 0.22;
+  cylinder(p, 0, 0.12, r, 0.24, stone);
+  cylinder(p, 0, 0.25, r * 0.89, 0.14, central ? gold : stone);
+  // Scallop the actual shaft silhouette. The flute crests pick up raking sun.
+  const shaft = new THREE.CylinderGeometry(r * 0.79, r * 0.86, bodyHeight, 192, 1, true);
+  const positions = shaft.attributes.position;
+  for (let i = 0; i < positions.count; i++) {
+    const sx = positions.getX(i), sz = positions.getZ(i);
+    const flute = 0.94 + 0.06 * Math.cos(24 * Math.atan2(sx, sz));
+    positions.setXYZ(i, sx * flute, positions.getY(i), sz * flute);
+  }
+  shaft.computeVertexNormals();
+  mesh(p, shaft, stone, 0, 0.22 + bodyHeight / 2);
+  mesh(p, new RoundedBoxGeometry(breadth, corniceHeight, breadth * 0.86, 2, 0.07),
+    central ? cobalt : stone, 0, height - corniceHeight / 2);
+  lettering(p, label, breadth * 0.98, height - corniceHeight / 2, breadth * 0.43 + 0.006,
+    central ? "#ffffff" : "#14161C");
+  return p;
+}
+plinth(-3.0, 2.05, 1.30, "Starter", white);
+const pro = plinth(0, 2.55, 2.84, "Pro ★", white, true);
+plinth(3.07, 2.94, 2.25, "Decoy", basalt);
+
+// Turned gold collecting dish, open at the top so the arriving beads remain visible.
+const section = [[0.01,0], [1.00,0], [1.17,0.16], [1.16,0.22], [1.09,0.22], [0.90,0.075], [0.01,0.075]];
+mesh(pro, new THREE.LatheGeometry(section.map(([r,y]) => new THREE.Vector2(r,y)), 80), gold, 0, 2.84);
+const beadShape = new THREE.SphereGeometry(0.122, 24, 16);
+const beads = Array.from({ length: 36 }, (_, i) => {
+  const ring = i < 1 ? 0 : i < 8 ? 1 : i < 20 ? 2 : 3;
+  const offset = [0, 1, 8, 20][ring];
+  const theta = (i - offset) * 2 * Math.PI / [1,7,12,16][ring] + ring * 0.4;
+  const rest = new THREE.Vector3(0.28 * ring * Math.cos(theta), 3.045, 0.28 * ring * Math.sin(theta));
+  return { orb: mesh(hero, beadShape, silver), rest };
+});
+const path = new THREE.CatmullRomCurve3([
+  new THREE.Vector3(-4.5,0.125,1.8), new THREE.Vector3(-3.0,0.17,2.58),
+  new THREE.Vector3(-1.35,0.76,2.48), new THREE.Vector3(-0.70,2.22,1.96),
+  new THREE.Vector3(-0.98,3.39,0.97), new THREE.Vector3(-0.49,3.70,0.23),
+  new THREE.Vector3(0.02,3.34,0.04),
+]);
+
+function stageSculpture(t) {
+  beads.forEach(({ orb, rest }, i) => {
+    const age = t - (2.1 + i * 0.35);
+    orb.visible = age >= 0;
+    path.getPointAt(THREE.MathUtils.clamp(age / 4.2, 0, 1), orb.position);
+    orb.position.lerp(rest, smoothstep(4.2, 4.8, age));
+    orb.scale.setScalar(smoothstep(0, 0.22, age));
+  });
+  const portrait = st.isPortrait;
+  const distance = portrait ? 30.4 : 13.7;
+  const angle = (portrait ? 0.13 : 0.20) - smoothstep(0, 19, t) * 0.13;
+  camera.fov = portrait ? 38 : 32;
+  camera.position.set(distance * Math.sin(angle), 1.7 + distance * 0.42, distance * Math.cos(angle));
+  camera.lookAt(-0.12, portrait ? 2 : 2.05, 0.18);
+  camera.updateProjectionMatrix();
+}
+
+
+st.start(t => {
+  stageSculpture(t);
+  world.renderToStage(st);
+  const [text, subtext, captionText] = acts[Math.min(3, Math.floor(t / 5))];
+  drawMonumentType(st, {
+    text, subtext, x: st.safe.left, y: st.safe.top, size: st.isPortrait ? 92 : 86,
+    subSize: st.isPortrait ? 34 : 30, maxWidth: st.safe.w, color: "#14161C",
+    subColor: "#343943", alpha: 1,
+  });
+  drawPhysicalCaption(st, captionText, world.preset);
+});
+</script>
+</body>
+</html>

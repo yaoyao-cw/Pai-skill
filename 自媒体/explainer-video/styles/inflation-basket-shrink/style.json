@@ -1,0 +1,67 @@
+{
+  "id": "inflation-basket-shrink",
+  "station": "05-finance-maps",
+  "stationTitleEn": "Business, Money & Global Maps",
+  "stationTitleZh": "商业拆解、财富逻辑与全球地图",
+  "order": 59,
+  "titleEn": "Purchasing Power & Shrinkflation",
+  "titleZh": "通胀缩水与百元购买力变迁",
+  "taglineEn": "Follow $100 through a grocery aisle, weigh a lighter pack and compare cash with a hypothetical CPI hedge.",
+  "taglineZh": "跟着一百美元逛超市，给缩水包装称重，再比较现金与假设完全跟踪物价的资产。",
+  "palette": [
+    "#FFCF36",
+    "#101116",
+    "#FFF6DE",
+    "#C42021",
+    "#AB732B"
+  ],
+  "bgm": "docu_drone",
+  "bestForEn": [
+    "CPI comparisons",
+    "Package downsizing",
+    "Real-return explainers"
+  ],
+  "bestForZh": [
+    "物价指数比较",
+    "商品减量",
+    "实际回报科普"
+  ],
+  "demoTitleEn": "The hundred-dollar grocery test",
+  "demoTitleZh": "一百美元还能买多少？",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Torn newsprint headlines",
+    "Reeded gold dollar relief",
+    "PBR wire basket and groceries",
+    "Mechanical weigh-in",
+    "Annual CPI-U purchasing power plot"
+  ],
+  "fps": 30,
+  "benchmarkChannel": {
+    "name": "Economics Explained",
+    "handle": "@EconomicsExplained",
+    "url": "https://www.youtube.com/@EconomicsExplained",
+    "subscribers": 2900000,
+    "subscribersDisplay": "2.9M",
+    "referenceVideo": "https://www.youtube.com/watch?v=Qk6AuhfjvTk",
+    "referenceTitle": "The Psychology of Inflation"
+  },
+  "darkHorses": [
+    {
+      "name": "Explains 101",
+      "handle": "@Explains101",
+      "subscribers": 354000,
+      "subscriberSource": "yt-dlp channel_follower_count",
+      "recentHitTitle": "Why Prices Won't Stop Rising? Inflation Explained",
+      "recentHitUrl": "https://www.youtube.com/watch?v=np_M42Yi8jY",
+      "views": 713496,
+      "whyCodeCanReplicate": "Short faceless inflation motion graphics; basket/shrink props can replace generic icons in the style template.",
+      "faceless": true,
+      "checkedAt": "2026-12-12T13:20:00+08:00"
+    }
+  ]
+}
