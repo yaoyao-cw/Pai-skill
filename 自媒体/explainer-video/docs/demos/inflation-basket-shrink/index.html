@@ -1,0 +1,1117 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Why $100 buys less</title>
+  <script type="importmap">{"imports":{"three":"../../vendor/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from "three";
+import { ExplainerStage } from "../../runtime/stage.js";
+import { TAU, clamp, lerp, smoothstep, spring, noise2D, createRng } from "../../runtime/motion.js";
+import { createPhysicalWorld, PhysicalMaterials } from "../../runtime/physical-world.js";
+
+// U.S. all items, unadjusted, each January from 1995 through 2026 (CUUR0000SA0).
+const CPI = [
+  150.3, 154.4, 159.1, 161.6, 164.3, 168.8, 175.1, 177.1,
+  181.7, 185.2, 190.7, 198.3, 202.416, 211.080, 211.143, 216.687,
+  220.223, 226.665, 230.280, 233.916, 233.707, 236.916, 242.839, 247.867,
+  251.712, 257.971, 261.582, 281.148, 299.170, 308.417, 317.671, 325.252
+];
+const real = CPI.map(index => 100 * CPI[0] / index);
+const value = real.at(-1);
+const shots = [
+  [0, "Why $100 buys less"], [3.4, "Two checkouts"], [7.4, "Buying power"],
+  [10.8, "Shrinkflation"], [15.4, "The unit price"], [18.8, "Cash vs. a CPI hedge"]
+];
+const captions = [
+  [0.15, 3.25, "How much can a hundred dollars buy?"],
+  [3.48, 5.35, "Start in January 1995."],
+  [5.45, 7.32, "Fast-forward 31 years."],
+  [7.48, 10.68, "That same cash buys less than half as much."],
+  [10.88, 12.83, "Now take a five-dollar bag of oats."],
+  [12.92, 15.28, "Same price, fifty grams less."],
+  [15.48, 18.68, "Each gram now costs 11.1% more."],
+  [18.88, 21.28, "Cash lost buying power."],
+  [21.38, 23.97, "Matching inflation would have preserved it."]
+].map(([start, end, text]) => ({ start, end, text }));
+const st = new ExplainerStage({
+  id: "inflation-basket-shrink", title: shots[0][1], duration: 24, fps: 30, bg: "#101116",
+  chapters: shots.map(([start, title], i) => ({ start, title, end: shots[i + 1]?.[0] ?? 24 })),
+  captions, events: [
+    [0.12,"stamp"], [3.4,"shutter"], [5.4,"whoosh"], [6.38,"chime"],
+    [7.4,"sub_drop"], [10.8,"paper_flip"], [11.18,"click"], [13.2,"pop"],
+    [15.4,"shutter"], [16.1,"stamp"], [18.8,"paper_flip"], [22.38,"chime"]
+  ].map(([t, sfx]) => ({ t, sfx }))
+});
+st.meta.narration = captions.map(c => c.text).join(" ");
+st.meta.bgm = "docu_drone";
+const { ctx } = st;
+const hideCaptions = new URLSearchParams(location.search).get("nocap") === "1";
+const black = "#101116", yellow = "#ffcf36", cream = "#fff6de", red = "#c42021";
+const display = '"DIN Condensed", Impact, "Arial Narrow", "DejaVu Sans", sans-serif';
+const body = 'Arial, Helvetica, sans-serif';
+const pi = Math.PI;
+
+function surface(w, h, paint) {
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  paint(canvas.getContext("2d"), w, h);
+  return canvas;
+}
+function gradient(c, x, y, X, Y, ...colors) {
+  const g = c.createLinearGradient(x, y, X, Y);
+  colors.forEach((color, i) => g.addColorStop(i / (colors.length - 1), color));
+  return g;
+}
+function disc(c, x, y, radius, color) {
+  c.beginPath();
+  c.arc(x, y, radius, 0, TAU);
+  c.fillStyle = color;
+  c.fill();
+}
+function line(c, points, color, width) {
+  c.beginPath();
+  points.forEach(([x,y], i) => i ? c.lineTo(x,y) : c.moveTo(x,y));
+  c.lineWidth = width;
+  c.strokeStyle = color;
+  c.stroke();
+}
+
+// Out-of-focus shelves. Render once, then truck past them more slowly than the counter.
+const aisle = surface(2160, 1300, (c,w,h) => {
+  const rand = createRng(295);
+  c.fillStyle = gradient(c,0,0,0,h,"#34403d","#a6b8ac","#212527","#45191a");
+  c.fillRect(0,0,w,h);
+  const colors = ["#b42d21","#762319","#d9a025","#ebdfb9","#808c72","#254c48","#293431","#e9642b"];
+  for (let row = 0; row < 5; row++) {
+    const y = row * 237 + 330;
+    c.fillStyle = gradient(c,0,y-223,0,y,"#101310","#4b5045","#8d7564");
+    c.fillRect(0,y-222,w,222);
+    for (let x = -10; x < w;) {
+      const bw = 35 + rand()*42, bh = 95 + rand()*98;
+      const color = colors[Math.floor(rand()*colors.length)];
+      c.fillStyle = color;
+      c.fillRect(x, y-bh, bw, bh);
+      if (rand() > .5) c.fillRect(x+bw*.28,y-bh-25,bw*.44,26);
+      c.fillStyle = rand() < .5 ? "#fceacbba" : "#31241d99";
+      c.fillRect(x+2,y-bh*.77,bw-4,bh*.32);
+      c.fillStyle = gradient(c,x,0,x+bw,0,"#13060699","#ffffff55","#0000","#100000cc");
+      c.fillRect(x,y-bh,bw,bh);
+      x += bw + 3;
+    }
+    c.fillStyle = row%2 ? "#ded8ca" : "#df251b";
+    c.fillRect(0,y,w,26);
+    for (let x=0; x<w; x+=168) {
+      c.fillStyle = "#fff0bb";
+      c.fillRect(x,y,59,21);
+    }
+  }
+  for (let x=120; x<w; x+=650) {
+    c.fillStyle = "#140f10";
+    c.fillRect(x,0,33,h);
+    c.fillStyle = "#fffde4";
+    c.fillRect(x+42,33,536,22);
+    c.fillStyle = "#be1418";
+    c.fillRect(x+60,92,316,95);
+  }
+  c.globalCompositeOperation = "screen";
+  for (let i=0; i<63; i++) {
+    const x=rand()*w, y=rand()*h*.83, r=rand()*28+6;
+    c.shadowBlur = r*2;
+    c.shadowColor = "#ff9d48";
+    disc(c,x,y,r, i%3 ? "#ffdc834f" : "#fffad696");
+  }
+});
+const softAisle = surface(aisle.width,aisle.height,c => {
+  c.filter = "blur(11px)";
+  c.drawImage(aisle,0,0);
+});
+const grain = surface(384,384,(c,w,h) => {
+  const image = c.createImageData(w,h), rand = createRng(65);
+  for (let i=0; i<image.data.length; i+=4) {
+    image.data[i] = image.data[i+1] = image.data[i+2] = rand()*255;
+    image.data[i+3] = 255;
+  }
+  c.putImageData(image,0,0);
+});
+const fibers = ctx.createPattern(grain,"repeat");
+// Pools of light above the cold cases sit nearer the lens than the stock.
+const reflections = surface(2160,1300,canvas=>{
+  const bulbs=surface(2160,1300,(c,w,h)=>{
+    const rand=createRng(155);
+    for(let i=0;i<44;i++) {
+      const x=rand()*w, y=rand()*h, r=6+rand()*27;
+      c.shadowBlur=r*1.6;
+      c.shadowColor=i%3 ? "#e26d27" : "#8edefb";
+      disc(c,x,y,r,i%3 ? "#ffe3a749" : "#cefaff32");
+    }
+    for(let j=0;j<4;j++) {
+      c.shadowBlur=28;
+      c.shadowColor="#ffe4b8";
+      c.fillStyle="#fff5d578";
+      c.fillRect(j*554,156,428,14);
+    }
+  });
+  canvas.filter="blur(5px)";
+  canvas.drawImage(bulbs,0,0);
+});
+
+function backdrop(t, shot, u) {
+  const { W, H, isPortrait:p } = st;
+  const k = (p ? 1.66 : 1.055)*(1+.035*u);
+  const truck = (u-.5)*[-156,194,174,-112,96,124][shot];
+  ctx.save();
+  ctx.translate(W/2+truck,H/2+13*Math.sin(t*.84));
+  ctx.rotate([-.034,.038,-.09,.025,-.055,.02][shot]);
+  ctx.scale(k,k);
+  ctx.drawImage(softAisle,-1080,-650);
+  ctx.globalCompositeOperation="screen";
+  ctx.drawImage(reflections,-1080+truck*.42,-650);
+  ctx.restore();
+  ctx.fillStyle = gradient(ctx,0,0,0,H,"#0313227a","#150e0c21","#0b0908b6","#070506");
+  ctx.fillRect(0,0,W,H);
+  const y = (p ? 1290 : 698) + (shot===1 ? 38*(u-1) : shot===4 ? -85 : 0);
+  ctx.fillStyle = gradient(ctx,0,y,0,H,"#c2a98b","#6d5441","#241712","#09070a");
+  ctx.fillRect(0,y,W,H-y);
+  ctx.fillStyle = "#ffedcf";
+  ctx.fillRect(0,y,W,3);
+  for(let i=0; i<85; i++){
+    ctx.fillStyle = i%4 ? "#21110d23" : "#f5d9a71c";
+    ctx.fillRect(0,y+4+(i*53)%(H-y),W,1.4);
+  }
+  ctx.fillStyle = gradient(ctx,0,0,W,0,"#07071082","#0904082a","#fcd87808","#10060853");
+  ctx.fillRect(0,0,W,H);
+}
+
+const world = createPhysicalWorld("noir-maquette",{ floor:false, fogDensity:0, shadowSpan:5.8, exposure:1.19 });
+const { scene, camera, renderer, sun, rim, hemi } = world;
+sun.position.set(-5.5,8,5.6);
+sun.intensity = 3.8;
+hemi.color.set(0xfff8ef);
+hemi.groundColor.set(0xba8772);
+hemi.intensity = .67;
+rim.position.set(4,3,-4.7);
+rim.color.set(0xc7eaff);
+rim.intensity = 5.1;
+scene.environmentIntensity = .78;
+const kicker = new THREE.DirectionalLight(0xffdf91,2.6);
+scene.add(kicker);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(60,60),
+  new THREE.ShadowMaterial({ color:0x190c07, opacity:.31 }));
+floor.rotation.x = -pi/2;
+floor.receiveShadow = true;
+scene.add(floor);
+
+function put(parent, object, x=0,y=0,z=0) {
+  parent.add(object);
+  object.position.set(x,y,z);
+  return object;
+}
+const group = (parent,...xyz) => put(parent,new THREE.Group(),...xyz);
+function mesh(parent,geo,mat,...xyz) {
+  const obj = put(parent,new THREE.Mesh(geo,mat),...xyz);
+  obj.castShadow = obj.receiveShadow = true;
+  return obj;
+}
+const paint = (color,roughness=.4,metalness=.05) =>
+  new THREE.MeshStandardMaterial({color,roughness,metalness});
+const chrome = PhysicalMaterials.brushedMetal("#e0dacc",.79,.23);
+const gold = PhysicalMaterials.brushedMetal("#efad46",.77,.32);
+const bright = paint("#ffe097",.23,.68);
+const enamel = paint("#d11c10",.29,.24);
+const dark = paint("#171b20",.35,.25);
+const ivory = paint("#fff1ce",.54);
+const green = paint("#43761b",.56);
+const unitSphere = new THREE.SphereGeometry(1,32,22);
+const unitBox = new THREE.BoxGeometry();
+function oval(parent,m,x,y,z,a,b,d) {
+  const obj = mesh(parent,unitSphere,m,x,y,z);
+  obj.scale.set(a,b,d);
+  return obj;
+}
+function box(parent,m,x,y,z,w,h,d) {
+  const obj = mesh(parent,unitBox,m,x,y,z);
+  obj.scale.set(w,h,d);
+  return obj;
+}
+function drum(parent,m,x,y,z,r,h,top=r) {
+  return mesh(parent,new THREE.CylinderGeometry(top,r,h,64),m,x,y,z);
+}
+function ring(parent,m,x,y,z,r,tube) {
+  return mesh(parent,new THREE.TorusGeometry(r,tube,10,96),m,x,y,z);
+}
+function rod(parent,m,a,b,r) {
+  const start = new THREE.Vector3(...a), end = new THREE.Vector3(...b);
+  const mid = start.clone().lerp(end,.5);
+  const obj = drum(parent,m,...mid.toArray(),r,start.distanceTo(end));
+  obj.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),end.sub(start).normalize());
+  return obj;
+}
+function turned(parent,m,profile,...xyz) {
+  return mesh(parent,new THREE.LatheGeometry(profile.map(p=>new THREE.Vector2(...p)),64),m,...xyz);
+}
+function printed(canvas) {
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.anisotropy = 4;
+  return new THREE.MeshStandardMaterial({map,roughness:.61});
+}
+
+// A folded blade. The raised midrib and rolled edges catch different lights.
+function blade(length,width,curl,ripple=0) {
+  const geo=new THREE.PlaneGeometry(1,1,8,20);
+  const {position,uv}=geo.attributes;
+  for(let i=0;i<position.count;i++) {
+    const t=uv.getY(i), f=uv.getX(i)*2-1;
+    const envelope=Math.pow(Math.sin(pi*t),.68);
+    const wave=ripple*Math.sin(27*t+f*1.6);
+    position.setXYZ(i,f*width*envelope*(1+wave),t*length,
+      curl*t*t+width*envelope*(.32*(1-Math.abs(f))+wave*f*f));
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// Die-cut rays and overlapping engine-turned waves are under the raised metal.
+const field = gold.clone();
+field.color.set(0xffffff);
+field.map = new THREE.CanvasTexture(surface(1024,1024,(c,w,h)=>{
+  c.translate(w/2,h/2);
+  c.fillStyle=gradient(c,-300,-480,355,470,"#ffebaa","#d69537","#ffce69","#ad621c");
+  c.fillRect(-512,-512,1024,1024);
+  for(let i=0;i<84;i++) {
+    c.rotate(TAU/84);
+    c.beginPath();
+    c.moveTo(0,-155);
+    c.lineTo(-10,-459);
+    c.lineTo(4,-459);
+    c.fillStyle=i%2 ? "#95551239" : "#fffac545";
+    c.fill();
+  }
+  for(let j=0;j<5;j++) {
+    const pts=[];
+    for(let i=0;i<=1200;i++){
+      const a=i*TAU/1200, r=435+16*Math.sin(46*a+j*TAU/5);
+      pts.push([r*Math.cos(a),r*Math.sin(a)]);
+    }
+    line(c,pts,j%2 ? "#fff6b5c4" : "#854718a6",2.3);
+  }
+  for(const r of [407,461,487]){
+    c.beginPath();
+    c.arc(0,0,r,0,TAU);
+    c.lineWidth=5;
+    c.strokeStyle="#975715";
+    c.stroke();
+  }
+}));
+field.map.colorSpace=THREE.SRGBColorSpace;
+field.map.anisotropy=4;
+const coin = group(scene);
+drum(coin,gold,0,0,0,2.2,.29).rotation.x = pi/2;
+mesh(coin,new THREE.CircleGeometry(2.08,128),field,0,0,.15).castShadow=false;
+for (const [r,tube] of [[2.14,.074],[1.96,.021],[1.86,.012],[1.659,.012]]) ring(coin,bright,0,0,.161,r,tube);
+for (let i=0; i<120; i++) {
+  const a=i*TAU/120, x=Math.cos(a), y=Math.sin(a);
+  box(coin,gold,2.196*x,2.196*y,0,.04,.046,.26).rotation.z = a;
+  if(i%2===0) oval(coin,bright,2.034*x,2.034*y,.163,.036,.036,.024);
+}
+const wheat=blade(.38,.097,.041);
+const relief=bright.clone();
+relief.side=THREE.DoubleSide;
+for(const side of [-1,1]) {
+  const stalk=new THREE.TorusGeometry(1.57,.017,6,64,2.06);
+  mesh(coin,stalk,bright,0,0,.18).rotation.z=(side===1?0:pi)-1.03;
+  for(let i=0; i<14; i++) {
+    const a = -1.055+i*.14;
+    const x = side*1.57*Math.cos(a), y = 1.57*Math.sin(a);
+    mesh(coin,wheat,relief,x,y,.176).rotation.z=side*(a+.72);
+  }
+}
+const star=new THREE.Shape();
+for(let i=0;i<10;i++) {
+  const a=TAU*i/10, r=i%2 ? .055 : .116;
+  star[i?"lineTo":"moveTo"](r*Math.sin(a),r*Math.cos(a));
+}
+star.closePath();
+const stamp=new THREE.ExtrudeGeometry(star,{depth:.025,bevelSize:.009,bevelThickness:.012,bevelSegments:2});
+for(const s of [-1,1]) for(const a of [-.33,0,.33]) {
+  mesh(coin,stamp,bright,1.502*Math.sin(a),s*1.502*Math.cos(a),.164).rotation.z=-s*a;
+}
+const die = new THREE.Shape();
+die.moveTo(.78,.62);
+die.bezierCurveTo(.65,1.22,-.79,1.26,-.79,.45);
+die.bezierCurveTo(-.79,-.31,.39,-.10,.39,-.53);
+die.bezierCurveTo(.39,-.88,-.32,-.87,-.47,-.44);
+die.lineTo(-.87,-.56);
+die.bezierCurveTo(-.67,-1.36,.84,-1.27,.84,-.46);
+die.bezierCurveTo(.84,.34,-.35,.19,-.35,.55);
+die.bezierCurveTo(-.35,.86,.25,.88,.39,.48);
+die.closePath();
+box(coin,bright,0,0,.2,.138,2.74,.095);
+mesh(coin,new THREE.ExtrudeGeometry(die,{depth:.12,bevelThickness:.04,bevelSize:.04,bevelSegments:4}),bright,0,0,.198);
+const lostAngle=TAU*(1-value/100);
+const spent = mesh(coin,new THREE.CircleGeometry(1.94,720,pi/2,lostAngle),
+  new THREE.MeshBasicMaterial({color:0x160c0b,transparent:true,opacity:.73,depthWrite:false}),0,0,.367);
+spent.castShadow = spent.receiveShadow = false;
+const sweep=group(coin,0,0,.381);
+const glint=new THREE.MeshBasicMaterial({color:0xffefb9,toneMapped:false});
+box(sweep,glint,0,.963,0,.014,1.926,.009).castShadow=false;
+oval(sweep,glint,0,1.94,0,.044,.044,.026).castShadow=false;
+
+// An open wire basket, with rolled steel rails, enamel rim and folding grips.
+const basket = group(scene);
+function rail(y, w, d, radius, material) {
+  const pts = [];
+  for(const [x,z,a] of [[1,1,0],[-1,1,.5],[-1,-1,1],[1,-1,1.5]]) {
+    for(let i=0; i<=6; i++){
+      const theta = (a+i/12)*pi;
+      pts.push(new THREE.Vector3(x*(w-.21)+.21*Math.cos(theta),y,z*(d-.21)+.21*Math.sin(theta)));
+    }
+  }
+  const path = new THREE.CurvePath();
+  pts.forEach((v,i) => path.add(new THREE.LineCurve3(v,pts[(i+1)%pts.length])));
+  mesh(basket,new THREE.TubeGeometry(path,180,radius,8,true),material);
+}
+for(const f of [0,.28,.57,.83,1]) rail(.13+1.66*f,2.17+.41*f,1.17+.24*f,f===1 ? .108 : .035,f===1?enamel:chrome);
+rail(1.62,2.54,1.392,.05,enamel);
+box(basket,dark,0,.118,0,4.25,.13,2.23);
+for(const side of [-1,1]) {
+  for(let i=-9; i<=9; i++) rod(basket,chrome,[i*.213,.14,side*1.17],[i*.26,1.78,side*1.41],.024);
+  for(let i=-4; i<=4; i++) rod(basket,chrome,[side*2.17,.14,i*.23],[side*2.58,1.78,i*.29],.024);
+  rod(basket,dark,[side*2,1.69,1.47],[side*.88,.69,1.41],.062);
+  drum(basket,chrome,side*2,1.69,1.5,.126,.081).rotation.x=pi/2;
+  drum(basket,dark,side*2,1.69,1.549,.048,.022).rotation.x=pi/2;
+}
+rod(basket,dark,[-.89,.69,1.41],[.89,.69,1.41],.064);
+rod(basket,enamel,[-.78,.69,1.41],[.78,.69,1.41],.114);
+
+const groceries = [];
+function item(x,y,z,removed=false) {
+  const object=group(basket,x,y,z);
+  groceries.push({object,x,y,z,removed});
+  return object;
+}
+const blue = paint("#126994"), forest = paint("#1e4819",.32);
+const milkBand=printed(surface(1024,320,(c,w,h)=>{
+  c.fillStyle="#105983";
+  c.fillRect(0,0,w,h);
+  disc(c,512,129,94,"#fff3cc");
+  disc(c,512,129,78,"#fdc342");
+  for(const side of [-1,1]) {
+    c.fillStyle=side<0?"#aed9d4":"#f9f6e2";
+    c.beginPath();
+    c.ellipse(512+side*120,269,259,96,side*-.27,0,TAU);
+    c.fill();
+  }
+  c.fillStyle="#123844";
+  c.fillRect(433,137,68,59);
+  c.beginPath();
+  c.moveTo(422,138);
+  c.lineTo(467,103);
+  c.lineTo(511,138);
+  c.fill();
+  c.fillStyle=cream;
+  c.fillRect(458,158,20,38);
+}));
+function bottle(x,z,height,m,label,cap,removed=false) {
+  const g=item(x,.18,z,removed);
+  g.userData.height=height/3.1;
+  turned(g,m,[[0,0],[.38,0],[.44,.08],[.44,2.08],[.43,2.23],[.39,2.32],[.23,2.54],[.21,2.62],[.21,3],[0,3]]);
+  drum(g,cap,0,3,0,.245,.2);
+  drum(g,cap,0,2.84,0,.226,.055);
+  for(const y of [2.917,3.082]) drum(g,cap,0,y,0,.25,.021);
+  drum(g,label,0,1.68,0,.447,1.068);
+  for(const y of [1.225,2.15]) drum(g,ivory,0,y,0,.451,.031);
+  if (label!==milkBand) {
+    oval(g,ivory,0,1.77,.444,.204,.23,.02);
+    oval(g,cap,0,1.79,.46,.086,.142,.017).rotation.z=-.5;
+  }
+}
+bottle(-.575,-.57,3.30,ivory,milkBand,blue);
+bottle(.51,-.59,3.46,forest,ivory,gold,true);
+bottle(1.45,-.6,2.64,paint("#ff920a"),forest,green,true);
+
+// Shape the scoring into a browned crust, including the pale inner cuts.
+const loaf = item(-1.55,2.045,-.34);
+loaf.rotation.z=.29;
+const bread=new THREE.SphereGeometry(1,64,112);
+const crust=PhysicalMaterials.paper("#ffffff");
+crust.vertexColors=true;
+const breadPos=bread.attributes.position, tones=[];
+const baked=new THREE.Color("#b4520f"), edge=new THREE.Color("#ed9a37"), crumb=new THREE.Color("#ffe4a0");
+const tone=new THREE.Color();
+for(let i=0;i<breadPos.count;i++) {
+  const x=breadPos.getX(i), y=breadPos.getY(i), z=breadPos.getZ(i);
+  const bulge=Math.pow(Math.max(.02,1-y*y),-.18);
+  const X=x*bulge;
+  const incision=Math.abs(((y-.175*X+1.535) % .257)-.1285);
+  const cut=(1-smoothstep(.012,.057,incision))*(1-smoothstep(.48,.83,Math.abs(X)))*
+    smoothstep(.21,.46,z)*(1-smoothstep(.78,.92,Math.abs(y)));
+  tone.copy(baked).lerp(edge,.3+.58*Math.abs(X));
+  tone.lerp(crumb,cut).multiplyScalar(.94+noise2D(X*10,y*42,54)*.12);
+  tones.push(tone.r,tone.g,tone.b);
+  breadPos.setXYZ(i,.401*X,1.915*y,.386*z*bulge-.084*cut);
+}
+bread.setAttribute("color",new THREE.Float32BufferAttribute(tones,3));
+bread.computeVertexNormals();
+mesh(loaf,bread,crust);
+
+// The fan opens above the red rim. Its roots stay behind the front row.
+const greens = item(1.74,1.33,.06,true);
+const lettuce=blade(1.97,.316,.293,.156);
+const greensInk=["#1a5f26","#579623","#2d7b21"].map(hex=>{
+  const m=paint(hex,.54);
+  m.side=THREE.DoubleSide;
+  return m;
+});
+const rib=paint("#87af3a",.51);
+for(let i=0;i<9;i++) {
+  const leaf=group(greens);
+  leaf.rotation.set(.18*Math.sin(i*2.5),.56*Math.sin(i*4),-.383+i*.104);
+  leaf.scale.y=[.83,.96,.76,1,.92,.82,.97,.88,.75][i];
+  mesh(leaf,lettuce,greensInk[i%3]);
+  rod(leaf,rib,[0,0,.02],[0,1.47,.262],.018);
+}
+
+const apple=new THREE.LatheGeometry([
+  [0,-.315],[.116,-.361],[.207,-.348],[.318,-.247],[.409,-.052],[.436,.107],
+  [.396,.254],[.315,.346],[.213,.388],[.135,.374],[.064,.321],[0,.284]
+].map(v=>new THREE.Vector2(...v)),48);
+const flesh=apple.attributes.position;
+for(let i=0;i<flesh.count;i++) {
+  const x=flesh.getX(i), y=flesh.getY(i), z=flesh.getZ(i);
+  const lobe=Math.sin(5*Math.atan2(z,x))*y*y;
+  flesh.setXYZ(i,x*(1+.22*lobe),y+.132*lobe,z*(1+.22*lobe));
+}
+apple.computeVertexNormals();
+const twig=paint("#503118");
+const sprig=blade(.35,.103,.053,.025);
+const skin=new THREE.CanvasTexture(grain);
+const fruit=["#cf170e","#90be27","#f4830c"].map((hex,i)=>{
+  const m=paint(hex,i===2 ? .55 : .34);
+  m.bumpMap=skin;
+  m.bumpScale=i===2 ? .009 : .002;
+  return m;
+});
+const citrus=new THREE.SphereGeometry(.391,32,24);
+const stack = [
+  // x, y, depth, variety, scale, stem lean
+  [-1.71,.59,.53,0,1.04,-.19],[-.865,.55,.62,2,.95,.37],[-.064,.56,.56,1,1,-.19],
+  [.754,.574,.56,0,1,.26],[1.621,.574,.64,2,.96,.29],
+  [-1.79,1.32,.68,1,1,-.29],[-.962,1.32,.53,0,1.04,.09],[-.107,1.31,.59,2,1.02,.12],
+  [.714,1.32,.68,1,1,.19],[1.563,1.32,.56,0,1.01,-.33],
+  [-1.58,2.06,.61,2,1.05,.04],[-.748,1.958,.81,1,.917,.41],[.128,2.085,.62,0,1.15,-.2],
+  [1.04,2.004,.753,2,1,.19],[1.865,2.006,.66,1,1.04,-.35]
+];
+for(const [i,[x,y,z,id,size,lean]] of stack.entries()) {
+  const g=item(x,y,z,x>-.3);
+  g.userData.size=size;
+  g.rotation.set(.19*Math.cos(i),Math.sin(i*3.8),lean);
+  mesh(g,id===2?citrus:apple,fruit[id]);
+  if(id===2 || y<1.7) continue;
+  rod(g,twig,[0,.26,0],[.046,.504,0],.026);
+  mesh(g,sprig,greensInk[1],.043,.443,0).rotation.z=i===11?1.19:-1.2;
+}
+
+// Crimp the seams and puff out both foil panels. The centre fold stays on the back.
+function pouchGeometry() {
+  const geo = new THREE.PlaneGeometry(1,1,144,80);
+  const pos=geo.attributes.position, uv=geo.attributes.uv;
+  const rounded = v => Math.sign(v)*Math.pow(Math.abs(v),.54);
+  for(let i=0; i<pos.count; i++){
+    const u=uv.getX(i), v=uv.getY(i), a=(u-.5)*TAU;
+    const x=rounded(Math.sin(a)), z=rounded(Math.cos(a));
+    const puff=smoothstep(.05,.22,v)*(1-smoothstep(.77,.945,v));
+    const crease = Math.sin(x*34+v*9)*.022+Math.sin(x*57-v*7)*.016;
+    const seam = v<.052 || v>.945;
+    const pinch = smoothstep(.53,.97,Math.abs(x))*puff;
+    const pleat = Math.sin(38*x+26*v)*.019+Math.sin(56*x-12*v)*.015;
+    // Keep ink spacing linear across the flat front of the superellipse.
+    if (u>=.25 && u<=.75) uv.setX(i,.5+x*.17);
+    else uv.setX(i,u<.25 ? u*1.32 : 1-(1-u)*1.32);
+    pos.setXYZ(i, x*(1.022-.071*puff)+pinch*.017*Math.sin(18*v+x),
+      v*2.82+(seam ? .014*Math.cos(84*x) : 0),
+      z*(.031+.53*puff+pinch*pleat)+crease*(seam?1:1.1-puff*.84)+.024*Math.sin(x*5+v*8));
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+const wrapper = printed(surface(1536,1024,(c,w,h) => {
+  c.fillStyle=gradient(c,0,0,0,h,"#8e170f","#ec3318","#dc1b0e","#97130d");
+  c.fillRect(0,0,w,h);
+  c.save();
+  c.translate(w/2,396);
+  c.fillStyle="#ffcf3624";
+  for(let j=0;j<56;j++){
+    c.rotate(TAU/56);
+    c.beginPath();
+    c.moveTo(0,0);
+    c.lineTo(-15,-530);
+    c.lineTo(15,-530);
+    c.fill();
+  }
+  c.restore();
+  c.fillStyle="#ffc436";
+  for(const y of [65,904]) c.fillRect(0,y,w,42);
+  for(const y of [119,887]) c.fillRect(0,y,w,6);
+  c.fillStyle=cream;
+  c.fillRect(0,238,w,335);
+  c.fillStyle="#17242c";
+  c.fillRect(0,245,w,321);
+  disc(c,768,390,211,cream);
+  disc(c,768,390,201,"#17242c");
+  c.beginPath();
+  c.arc(768,390,186,0,TAU);
+  c.strokeStyle="#fdc35d";
+  c.lineWidth=4;
+  c.stroke();
+  c.textAlign="center";
+  c.fillStyle=cream;
+  c.font="700 169px "+display;
+  c.fillText("OATS",768,451,332);
+  for(const side of [-1,1]) {
+    c.save();
+    c.translate(768,844);
+    c.rotate(side*.47);
+    line(c,[[0,0],[0,-257]],yellow,6);
+    for(let j=0; j<5; j++) {
+      for (const s of [-1,1]) {
+        c.fillStyle=j%2?cream:yellow;
+        c.beginPath();
+        c.ellipse(s*22,-47-j*43,14,35,s*.7,0,TAU);
+        c.fill();
+      }
+    }
+    c.restore();
+  }
+  for(let j=0;j<w;j+=7) {
+    c.fillStyle="#5e0e0d75";
+    c.fillRect(j,0,3,50);
+    c.fillRect(j,h-48,3,48);
+  }
+}));
+wrapper.side = THREE.DoubleSide;
+wrapper.roughness=.38;
+wrapper.metalness=.09;
+const pouch = pouchGeometry();
+const scale = group(scene);
+turned(scale,enamel,[[0,.04],[1.28,.04],[1.34,.11],[1.34,.21],[1.25,.28],[1.04,1.36],[.98,1.5],[.76,1.59],[0,1.59]]);
+drum(scale,chrome,0,.133,0,1.349,.07);
+ring(scale,bright,0,.232,0,1.313,.025).rotation.x=pi/2;
+ring(scale,dark,0,.059,0,1.291,.032).rotation.x=pi/2;
+drum(scale,dark,0,1.62,0,.63,.148);
+drum(scale,chrome,0,1.855,0,.39,.38);
+const tray = group(scale);
+turned(tray,chrome,[[0,-.23],[.72,-.23],[1.53,-.08],[1.62,0],[1.6,.065],[1.53,.073],[1.4,.01],[0,.01]]);
+ring(tray,bright,0,.02,0,1.607,.028).rotation.x=pi/2;
+const packet=mesh(tray,pouch,wrapper,0,.036,0);
+const dial=group(scale,0,.943,1.19);
+dial.rotation.x=-.178;
+drum(dial,dark,0,0,0,.944,.29).rotation.x=pi/2;
+ring(dial,chrome,0,0,.157,.873,.079);
+ring(dial,bright,0,0,.214,.823,.018);
+const dialFace = printed(surface(768,768,(c,w,h) => {
+  c.translate(w/2,h/2);
+  disc(c,0,0,384,cream);
+  const recess=c.createRadialGradient(0,0,284,0,0,384);
+  recess.addColorStop(0,"#9e6e2500");
+  recess.addColorStop(1,"#6337138a");
+  disc(c,0,0,384,recess);
+  c.beginPath();
+  c.arc(0,0,362,.75*pi,2.25*pi);
+  c.strokeStyle="#6b4319";
+  c.lineWidth=5;
+  c.stroke();
+  // One highlighted interval from the old reading to the new reading.
+  c.beginPath();
+  c.arc(0,0,323,1.875*pi,2*pi);
+  c.strokeStyle=yellow;
+  c.lineWidth=68;
+  c.stroke();
+  for(let i=0; i<=60; i++) {
+    const a=pi*(.75+i/40), x=Math.cos(a), y=Math.sin(a), r=i%5?313:284;
+    line(c,[[x*r,y*r],[x*350,y*350]], i>50?red:black,i%5?4:10);
+    if(i%10===0) {
+      c.fillStyle=black;
+      c.font="bold 56px Arial";
+      c.textAlign="center";
+      c.fillText(String(i*10),x*236,y*236+19);
+    }
+  }
+  for(const x of [-96,96]) {
+    disc(c,x,271,17,"#ad8557");
+    line(c,[[x-9,277],[x+9,265]],"#5e341b",5);
+  }
+  c.fillStyle=red;
+  c.font="italic bold 72px Georgia";
+  c.fillText("g",0,162);
+}));
+mesh(dial,new THREE.CircleGeometry(.819,96),dialFace,0,0,.179);
+const hand=group(dial,0,0,.216);
+const needle=new THREE.Shape();
+needle.moveTo(-.205,-.035);
+needle.lineTo(.122,-.032);
+needle.lineTo(.735,0);
+needle.lineTo(.122,.032);
+needle.lineTo(-.205,.035);
+needle.closePath();
+mesh(hand,new THREE.ExtrudeGeometry(needle,{depth:.012,bevelEnabled:false}),enamel);
+drum(hand,dark,0,0,.019,.105,.036).rotation.x=pi/2;
+drum(hand,bright,0,0,.052,.079,.041).rotation.x=pi/2;
+oval(hand,chrome,0,0,.071,.038,.038,.021);
+const compare=group(scene);
+const pair=[-1,1].map(side=>mesh(compare,pouch,wrapper,side*1.218,.012,0));
+pair[1].scale.y=.9;
+
+function weigh(t) {
+  const fall=1-clamp((t-10.8)/.38)**2;
+  const squeeze=smoothstep(12.91,13.49,t);
+  const load = spring(t-11.18,{stiffness:173,damping:14});
+  const grams = load*500-50*spring(t-13.04,{stiffness:171,damping:17});
+  tray.position.y=2.27-grams*.00034;
+  const dt=Math.max(0,t-11.18);
+  const bounce=Math.sin(25*dt)*Math.exp(-10*dt);
+  packet.scale.y=1-.1*squeeze-.044*bounce;
+  packet.scale.x=1+.027*bounce;
+  packet.position.y=.026+fall*.33;
+  packet.rotation.y=-.165+.22*smoothstep(10.8,15.4,t);
+  hand.rotation.z=pi*(1.25-grams/400);
+}
+
+// A shifted lens puts the optical axis on the prop even when the title changes sides.
+// ppu is the pixel scale at the focus plane, independent of the output aspect.
+function shoot(t, shot, u) {
+  const { W,H,isPortrait:p } = st;
+  if(renderer.domElement.width!==W || renderer.domElement.height!==H) renderer.setSize(W,H,false);
+  basket.visible=shot<2;
+  coin.visible=shot===0 || shot===2 || shot===5;
+  scale.visible=shot===3;
+  compare.visible=shot===4;
+  floor.visible=basket.visible || scale.visible || compare.visible;
+  spent.visible=shot===2;
+  const shrink=smoothstep(7.52,9.3,t);
+  const scan=smoothstep(5.23,6.93,t);
+  const scanWorld=lerp(2.96,-2.96,scan);
+  const travel=.35*u+.65*smoothstep(0,1,u);
+  // Keep a cool silhouette and move a warm strip reflection across the metal.
+  kicker.position.set(lerp(6,-5,travel),2.3,coin.visible?6:-4);
+  kicker.intensity=coin.visible ? 1.28 : 2.2;
+  sweep.visible=spent.visible && shrink>0;
+  let x=p?W/2:1340, y=p?1098:524, aim=1.94, distance=14, yaw=0, pitch=.155, ppu=153;
+  if(shot===0) {
+    const push=1-(1-u)**2;
+    yaw=lerp(-.36,.074,travel);
+    pitch=.213-.088*travel;
+    distance=16-3.36*push;
+    ppu=(p?139:138)+push*14+u*2;
+    coin.position.set(.38,p?2.79:2.478,-2.28);
+    coin.rotation.set(-.06,-.28+.51*travel,-.15+.16*travel);
+    coin.scale.setScalar(p?1.20:1.13);
+  } else if(shot===1) {
+    yaw=.36-.62*travel;
+    pitch=.406-.215*travel;
+    distance=14.6-1.6*travel;
+    if(!p) y-=12;
+    ppu=(p?143:148)+8*travel+5*Math.sin(pi*scan);
+    aim=1.79;
+  } else if(shot===2) {
+    x=p?W/2:536;
+    aim=0;
+    y=p?1098:486;
+    pitch=.098-.136*travel;
+    yaw=lerp(.68,-.116,.74*shrink+.26*u);
+    ppu=(p?171:156)+shrink*11+u*6;
+    coin.position.set(0,0,0);
+    coin.rotation.set(-.065,.05,0);
+    coin.scale.setScalar(1);
+    const sector=Math.round(720*shrink);
+    spent.geometry.setDrawRange(0,3*sector);
+    sweep.rotation.z=lostAngle*sector/720;
+  } else if(shot===3) {
+    const release=smoothstep(12.84,13.7,t);
+    yaw=lerp(-.305,.146,travel);
+    pitch=.113+.064*travel;
+    aim=2.49;
+    y=p?1056:451;
+    const approach=smoothstep(10.8,11.53,t);
+    ppu=(p?159:122+12*approach)+8*travel+6*release;
+    weigh(t);
+  } else if(shot===4) {
+    yaw=.138*(1-smoothstep(0,.49,u));
+    pitch=.115-.091*travel;
+    aim=1.4;
+    y=p?1060:445;
+    ppu=(p?179:184)+travel*12;
+    pair.forEach((pack,i)=>{
+      pack.rotation.y=(i?-.14:.14)+.15*(1-spring(t-15.4-i*.11));
+      pack.position.x=(i?1:-1)*(1.218+.066*(1-spring(t-15.4)));
+    });
+  } else {
+    aim=0;
+    // The rim clears the frame, with only the foot of the coin behind the paper.
+    x=(p?779:1520)-24*travel;
+    y=p?383:188;
+    yaw=.66-.79*travel;
+    pitch=.058;
+    ppu=(p?100:64)+u*8;
+    coin.position.set(0,0,0);
+    coin.rotation.set(-.042,-.045,-.255+.32*u);
+    coin.scale.setScalar(1);
+  }
+  if(basket.visible) {
+    for(const {object,x:home,y:base,z,removed} of groceries) {
+      const out=shot===1 && removed ? smoothstep(-.35,.73,home-z*Math.tan(yaw)-scanWorld) : 0;
+      object.visible=out<1;
+      const {height,size=1}=object.userData;
+      object.scale.setScalar(size*(1-out));
+      if(height) object.scale.y*=height*(shot===0 ? .88 : 1);
+      object.position.y=lerp(base,Math.max(.19,base-.55),out);
+    }
+  }
+  camera.position.setFromSphericalCoords(distance,pi/2-pitch,yaw);
+  camera.position.y+=aim;
+  camera.lookAt(0,aim,0);
+  camera.fov=360/pi*Math.atan(H/(2*ppu*distance));
+  camera.setViewOffset(W,H,W/2-x,H/2-y,W,H);
+  camera.updateProjectionMatrix();
+  if(floor.visible || shot===2) {
+    ctx.save();
+    ctx.translate(x,y+ppu*(shot===2?2.214:aim*.98));
+    ctx.scale(1,shot===2 ? .114 : .21);
+    const r=ppu*(shot===3?2.1:shot===2?1.72:3.25);
+    const shadow=ctx.createRadialGradient(0,0,5,0,0,r);
+    shadow.addColorStop(0,"#0a0401ec");
+    shadow.addColorStop(1,"#0a040100");
+    disc(ctx,0,0,r,shadow);
+    ctx.restore();
+  }
+  renderer.render(scene,camera);
+  ctx.drawImage(renderer.domElement,0,0);
+  if(shot===1 && scan>0 && scan<1) {
+    const center=new THREE.Vector3(scanWorld,aim,0).project(camera);
+    ctx.save();
+    ctx.translate((1+center.x)*W/2,y-24);
+    ctx.globalCompositeOperation="screen";
+    ctx.globalAlpha=Math.sin(pi*scan);
+    const reach=ppu*2.67;
+    ctx.scale(.165,1);
+    const glow=ctx.createRadialGradient(0,0,0,0,0,reach);
+    glow.addColorStop(0,"#ff591abf");
+    glow.addColorStop(1,"#ff0f0000");
+    disc(ctx,0,0,reach,glow);
+    ctx.scale(1/.165,1);
+    ctx.fillStyle=gradient(ctx,0,-reach,0,reach,"#ff320000","#ff7749","#fff7bc","#ff7749","#ff320000");
+    ctx.shadowColor="#ff2100";
+    ctx.shadowBlur=15;
+    ctx.fillRect(-2,-reach,4,2*reach);
+    ctx.restore();
+  }
+}
+
+
+// Fibrous paper edges use two frequencies so a rip reads at both thumbnail and film size.
+function torn(x,y,w,h,fill,seed,rough=1) {
+  ctx.beginPath();
+  for (let side=0; side<4; side++) {
+    const n=Math.ceil((side%2?h:w)/3);
+    for(let i=0; i<n; i++) {
+      const f=i/n, v=i+seed*35+side*79;
+      const d=rough*(noise2D(v*.087,3,seed)*4+noise2D(v*.62,9,seed)*3);
+      const X=[x+w*f,x+w+d,x+w*(1-f),x+d][side];
+      const Y=[y+d,y+h*f,y+h+d,y+h*(1-f)][side];
+      if(!side && !i) ctx.moveTo(X,Y);
+      else ctx.lineTo(X,Y);
+    }
+  }
+  ctx.closePath();
+  ctx.fillStyle=fill;
+  ctx.fill();
+}
+function label(text,x,y,width,size,color,align="center",role="body",family=body) {
+  st.drawText(text,x,y,{family,weight:700,color,align,role,baseline:"middle",size,maxWidth:width});
+}
+
+// Set cap height optically. On systems without Impact, condense the heavy fallback
+// to the same poster proportions. The registered bounds follow the full transform.
+function headline(text,x,y,w,h,color,role="headline") {
+  ctx.save();
+  ctx.font="normal 700 160px "+display;
+  ctx.letterSpacing="2px";
+  const m=ctx.measureText(text);
+  const a=m.actualBoundingBoxAscent || 120, d=m.actualBoundingBoxDescent;
+  ctx.translate(x,y);
+  ctx.scale(Math.min(w/m.width,h/(a+d)*1.27),h/(a+d));
+  st.drawText(text,0,(a-d)*.5,{family:display,weight:700,size:160,letterSpacing:2,align:"center",
+    role,color,strokeColor:color,strokeWidth:1.7});
+  ctx.restore();
+}
+function strip(text,x,y,w,h,light,seed,angle,age) {
+  const arrive=spring(age,{stiffness:285,damping:22});
+  ctx.save();
+  ctx.translate(x+w/2+12*(1-arrive),y+h/2);
+  ctx.rotate(angle);
+  const z=.948+.052*arrive;
+  ctx.scale(z,z);
+  ctx.save();
+  ctx.shadowBlur=19;
+  ctx.shadowColor="#110701ab";
+  ctx.shadowOffsetY=9;
+  torn(-w/2-5,-h/2-7,w+10,h+16,"#fff9eb",seed+24,1.62);
+  ctx.restore();
+  torn(-w/2,-h/2,w,h,light?yellow:black,seed,.93);
+  headline(text,0,0,w-46,h*.729,light?black:yellow);
+  ctx.restore();
+}
+function title(rows,shot,time) {
+  const {safe,isPortrait:p}=st;
+  const height=rows.reduce((v,row)=>v+row[2],0)+9*(rows.length-1);
+  const start=p?safe.top+32:shot===0?154:477-height/2;
+  let y=start;
+  for(const [i,[text,w,h]] of rows.entries()) {
+    const x=p?(st.W-w)/2:shot===2?safe.right-w-18:safe.left+17;
+    strip(text,x,y,w,h,i===0,11*shot+i+1,[-.023,.009,-.016][i],time-i*.085);
+    y+=h+9;
+  }
+}
+function sticker(text,x,y,r,age) {
+  ctx.save();
+  ctx.translate(x,y);
+  const tap=(age-2.4)/.14;
+  const z=.84+.16*spring(age)+.044*Math.exp(-tap*tap);
+  ctx.scale(z,z);
+  ctx.rotate(-.236+.06*Math.sin(age*2));
+  ctx.save();
+  ctx.shadowColor="#000a";
+  ctx.shadowBlur=16;
+  ctx.shadowOffsetY=9;
+  disc(ctx,0,0,r+5,cream);
+  ctx.restore();
+  disc(ctx,0,0,r,yellow);
+  ctx.beginPath();
+  ctx.arc(0,0,r-8,0,TAU);
+  ctx.lineWidth=3;
+  ctx.strokeStyle=black;
+  ctx.stroke();
+  headline(text,0,0,1.45*r,.93*r,black,"price");
+  ctx.restore();
+}
+// Keep the comparison mark in register with the heat-sealed tops as the lens moves.
+function measurePacks(age) {
+  const trace=smoothstep(.42,1.15,age);
+  if(!trace) return;
+  const [[x0,y0],[x1,y1]]=pair.map(pack=>{
+    const v=new THREE.Vector3(0,2.82,0).applyMatrix4(pack.matrixWorld).project(camera);
+    return [(1+v.x)*st.W/2,(1-v.y)*st.H/2-22];
+  });
+  const drop=smoothstep(1.07,1.43,age);
+  const y=lerp(y0,y1,drop);
+  ctx.save();
+  ctx.shadowColor="#130a06";
+  ctx.shadowBlur=7;
+  ctx.lineCap=ctx.lineJoin="round";
+  disc(ctx,x0,y0,7,yellow);
+  ctx.setLineDash([17,14]);
+  line(ctx,[[x0,y0],[lerp(x0,x1,trace),y0]],cream,5);
+  ctx.setLineDash([]);
+  if(drop>0) {
+    line(ctx,[[x1,y0],[x1,y]],yellow,8);
+    line(ctx,[[x1-16*drop,y-15*drop],[x1,y],[x1+16*drop,y-15*drop]],yellow,8);
+  }
+  ctx.restore();
+}
+function titles(t,shot,age) {
+  const {isPortrait:p,safe}=st;
+  if(shot===0) {
+    title(p?[["THE $100",549,116],["INFLATION TEST",867,207]]:
+      [["THE $100",568,133],["INFLATION",741,209],["TEST",456,209]],shot,age);
+  }
+  if(shot===1) {
+    const later=t>=5.4;
+    title([[later?"JANUARY 2026":"JANUARY 1995",p?745:678,115],["$100",p?630:627,p?205:257]],shot,later?t-5.4:age);
+    const cx=p?540:safe.left+355, cy=p?601:755;
+    ctx.save();
+    ctx.shadowColor="#000";
+    ctx.shadowBlur=8;
+    torn(cx-292,cy-39,584,78,"#100e0deb",83,.44);
+    label("U.S. CPI-U   /   "+(later?CPI.at(-1):CPI[0]),cx,cy,541,p?44:40,cream);
+    ctx.restore();
+  }
+  if(shot===2) {
+    title([["IN 1995 DOLLARS",p?745:689,111],["$"+value.toFixed(2),p?804:734,p?214:244]],shot,age);
+    const cx=p?540:safe.right-380, cy=p?598:750;
+    ctx.save();
+    ctx.shadowColor="#000";
+    ctx.shadowBlur=10;
+    torn(cx-310,cy-39,620,78,"#100e0deb",83,.44);
+    label("$100  ×  150.3  ÷  325.252",cx,cy,578,p?45:41,cream);
+    ctx.restore();
+  }
+  if(shot===3) {
+    const lighter=t>=13.2;
+    title([["SAME PRICE",p?665:619,112],[lighter?"450 g":"500 g",p?747:692,p?222:254]],shot,lighter?t-13.2:age);
+    sticker("$5",p?866:1705,p?796:203,p?100:99,age);
+  }
+  if(shot===4) {
+    measurePacks(age);
+    title([["COST PER GRAM",p?747:686,111],["+"+((500/450-1)*100).toFixed(1)+"%",p?813:728,p?207:231]],shot,age);
+    const cx=p?540:safe.left+370, cy=p?613:751;
+    torn(cx-251,cy-39,502,78,"#100e0deb",84,.44);
+    label("1.00¢  →  1.11¢",cx,cy,472,p?49:46,cream);
+    for(const i of [0,1]){
+      const x=(p?540:1340)+(i?1:-1)*(p?231:246), y=p?1432:816;
+      strip(i?"450 g":"500 g",x-149,y-51,298,101,i===1,54+i,i ? .04 : -.035,age-.165*i);
+    }
+  }
+}
+
+const hatch=ctx.createPattern(surface(17,17,c=>{
+  line(c,[[0,17],[17,0]],"#ad531a35",2);
+}),"repeat");
+function chart(age) {
+  const { W,isPortrait:p,safe } = st;
+  const left=safe.left+(p?111:143), right=safe.right-(p?245:335);
+  const top=p?761:412, bottom=p?1314:739;
+  const X=i=>lerp(left,right,i/(real.length-1));
+  const Y=v=>lerp(top,bottom,(100-v)/60);
+  // Only the line interpolates. The date tab and cash figure quote the same January.
+  const lock=3.58;
+  const progress=clamp((age+1e-9)/lock);
+  const last=(real.length-1)*(.68*progress+.32*smoothstep(0,1,progress));
+  const jan=Math.floor(last);
+  const points=real.slice(0,jan+1).map((v,i)=>[X(i),Y(v)]);
+  if(jan<real.length-1) points.push([X(last),Y(lerp(real[jan],real[jan+1],last-jan))]);
+  const [endX,endY]=points.at(-1);
+
+  ctx.save();
+  const lift=1-spring(age,{stiffness:181,damping:20});
+  ctx.translate(0,26*lift);
+  ctx.save();
+  ctx.shadowColor="#070302a6";
+  ctx.shadowBlur=35;
+  torn(-22,top-(p?188:120),W+44,bottom-top+(p?374:239),cream,102,2.2);
+  ctx.restore();
+  const textSize=p?37:34;
+  label("U.S. CPI-U   /   JAN 1995 = 100",safe.left+16,top-(p?108:67),safe.w-32,textSize,black,"left","axis");
+  const axisY=bottom+(p?79:61);
+  for(const tick of [100,80,60,40]) {
+    const y=Y(tick);
+    label(String(tick),left-24,y,80,textSize,black,"right","axis");
+    line(ctx,[[left,y],[right,y]],"#35240c49",2);
+  }
+  for(const i of [0,15,31]) {
+    line(ctx,[[X(i),top],[X(i),bottom]],"#35240c39",2);
+    // The moving date takes the place of each fixed tick as it passes.
+    const gap=Math.abs(X(i)-endX);
+    if(gap<127) continue;
+    ctx.save();
+    ctx.globalAlpha=smoothstep(127,168,gap);
+    label(String(1995+i),X(i),axisY,123,textSize,black,"center","axis");
+    ctx.restore();
+  }
+  ctx.save();
+  ctx.lineJoin=ctx.lineCap="round";
+  ctx.beginPath();
+  ctx.moveTo(left,top);
+  for(const [x,y] of points) ctx.lineTo(x,y);
+  ctx.lineTo(endX,top);
+  ctx.closePath();
+  ctx.fillStyle=gradient(ctx,0,top,0,bottom,"#ffb90027","#d244264d");
+  ctx.fill();
+  ctx.fillStyle=hatch;
+  ctx.fill();
+  ctx.setLineDash([8,9]);
+  line(ctx,[[endX,top],[endX,bottom+13]],"#6a3b2496",3);
+  ctx.setLineDash([]);
+  line(ctx,points,red,11);
+  line(ctx,[[left,top],[endX,top]],black,16);
+  line(ctx,[[left,top],[endX,top]],yellow,8);
+  disc(ctx,endX,top,15,black);
+  disc(ctx,endX,top,9,yellow);
+  const impact=clamp((age-lock)/.53);
+  if(impact>0 && impact<1) {
+    ctx.save();
+    ctx.globalAlpha=.65*(1-impact);
+    ctx.beginPath();
+    ctx.arc(endX,endY,16+impact*36,0,TAU);
+    ctx.strokeStyle=red;
+    ctx.lineWidth=5;
+    ctx.stroke();
+    ctx.restore();
+  }
+  disc(ctx,endX,endY,16,cream);
+  disc(ctx,endX,endY,12,red);
+  ctx.restore();
+
+  const legendX=right+(p?34:82);
+  const width=safe.right-legendX-8;
+  const tab=66;
+  torn(endX-tab,axisY-29,tab*2,58,yellow,97,.42);
+  label(String(1995+jan),endX,axisY,tab*2-20,textSize,black,"center","axis");
+  const cashY=Math.max(top+(p?196:159),endY);
+  for(const [y,name,number,color] of [[top,"CPI HEDGE","100",black],[cashY,"CASH",real[jan].toFixed(2),red]]) {
+    label(name,legendX,y-24,width,p?34:37,color,"left","series");
+    label(number,legendX,y+34,width,p?54:58,color,"left","series");
+  }
+  const mark=smoothstep(lock+.12,lock+.77,age);
+  if(mark>0) {
+    const x=legendX, y=cashY+71;
+    ctx.save();
+    ctx.lineCap="round";
+    line(ctx,[[x,y],[x+mark*83,y-5],[x+mark*159,y-3]],red,6);
+    ctx.restore();
+  }
+  ctx.restore();
+  if(p) {
+    strip("BUYING",safe.left+24,180,538,143,true,73,-.025,age);
+    strip("POWER",safe.left+24,331,509,148,false,74,.012,age-.078);
+  } else {
+    strip("BUYING POWER",safe.left+20,102,1054,139,false,74,-.018,age);
+  }
+}
+
+function vignettePass() {
+  const { W,H }=st;
+  const vignette=ctx.createRadialGradient(W/2,H*.46,H*.25,W/2,H*.48,Math.hypot(W,H)*.53);
+  vignette.addColorStop(0,"#10060000");
+  vignette.addColorStop(1,"#05010494");
+  ctx.fillStyle=vignette;
+  ctx.fillRect(0,0,W,H);
+}
+function finish(t) {
+  const { W,H,safe,isPortrait:p }=st;
+  const cue=captions.find(c=>t>=c.start && t<c.end);
+  if (cue && !hideCaptions) {
+    ctx.save();
+    ctx.globalAlpha=Math.min(smoothstep(cue.start,cue.start+.09,t),1-smoothstep(cue.end-.08,cue.end,t));
+    const size=p?43:42, y=safe.bottom-(p?49:41);
+    ctx.font="700 "+size+"px "+body;
+    const w=Math.min(safe.w-16,ctx.measureText(cue.text).width+66);
+    torn((W-w)/2,y-39,w,78,"#0a0909f5",89,.41);
+    label(cue.text,W/2,y,w-52,size,cream,"center","caption");
+    ctx.restore();
+  }
+  ctx.save();
+  ctx.globalAlpha=.082;
+  ctx.globalCompositeOperation="overlay";
+  ctx.fillStyle=fibers;
+  ctx.fillRect(0,0,W,H);
+  ctx.restore();
+}
+st.start(t=>{
+  const shot=shots.findLastIndex(([start])=>t>=start);
+  const age=t-shots[shot][0];
+  const u=age/((shots[shot+1]?.[0] ?? st.meta.duration)-shots[shot][0]);
+  backdrop(t,shot,u);
+  shoot(t,shot,u);
+  vignettePass();
+  if(shot===5) chart(age);
+  else titles(t,shot,age);
+  finish(t);
+});
+</script>
+</body>
+</html>

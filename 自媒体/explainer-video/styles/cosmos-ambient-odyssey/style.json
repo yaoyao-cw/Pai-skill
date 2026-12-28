@@ -1,0 +1,52 @@
+{
+  "id": "cosmos-ambient-odyssey",
+  "station": "06-science-3d",
+  "stationTitleEn": "How Things Work & 3D Cutaways",
+  "stationTitleZh": "万物原理与三维视觉奇观",
+  "order": 113,
+  "titleEn": "Ambient Cosmos Odyssey",
+  "titleZh": "氛围宇宙漫游片",
+  "taglineEn": "Drift through a spiral galaxy, follow filaments around a void and pull back to the horizon of visible space.",
+  "taglineZh": "穿过旋涡星系，沿着纤维状结构掠过宇宙空洞，再拉远至可观测宇宙的边界。",
+  "palette": [
+    "#02040C",
+    "#235796",
+    "#91DFFF",
+    "#856ACD",
+    "#FE948E",
+    "#FFF6E9"
+  ],
+  "bgm": "editorial_pulse",
+  "demoTitleEn": "Beyond the Observable Universe",
+  "demoTitleZh": "可观测宇宙之外",
+  "duration": 24,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js perspective camera",
+    "Seeded 3D particle fields",
+    "Canvas 2D additive star sprites",
+    "Procedural nebulae"
+  ],
+  "bestForEn": [
+    "Narrated astronomy documentaries",
+    "Cosmic distance comparisons",
+    "Large-scale structure flythroughs"
+  ],
+  "bestForZh": [
+    "天文解说纪录片",
+    "宇宙距离与尺度对比",
+    "宇宙大尺度结构漫游"
+  ],
+  "benchmarkChannel": {
+    "name": "SEA",
+    "handle": "@SEA",
+    "url": "https://www.youtube.com/@SEA",
+    "subscribers": 783000,
+    "subscribersDisplay": "783K",
+    "referenceVideo": "https://www.youtube.com/watch?v=mty0srmLhTk",
+    "referenceTitle": "Beyond the Observable Universe"
+  }
+}

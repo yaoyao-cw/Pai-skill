@@ -1,0 +1,42 @@
+{
+  "id": "quiz-countdown-hook",
+  "station": "02-viral-shorts",
+  "stationTitleEn": "Viral Shorts & Countdowns",
+  "stationTitleZh": "爆款短视频与盘点打榜",
+  "order": 15,
+  "titleEn": "5-Second Brain-Teaser Quiz Reel",
+  "titleZh": "5 秒倒计时互动竞猜短片",
+  "taglineEn": "Three folds, one hole, and five seconds to call the result.",
+  "taglineZh": "三次对折，打一个孔。给你五秒猜展开后的图案。",
+  "palette": [
+    "#FBF9F5",
+    "#EAE5DC",
+    "#2563EB",
+    "#D97706",
+    "#14161C"
+  ],
+  "bgm": "cyber_grid",
+  "bestForEn": [
+    "Spatial puzzles",
+    "Classroom warm-ups",
+    "Pause-and-guess reels"
+  ],
+  "bestForZh": [
+    "空间思维谜题",
+    "课堂热身",
+    "停顿竞猜"
+  ],
+  "demoTitleEn": "One punch through three folds",
+  "demoTitleZh": "三次对折后的一孔之谜",
+  "duration": 20,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js physical world (gallery-daylight)",
+    "Pivoted brass metronome",
+    "Lettered hollow ceramic vessels",
+    "Hinged lid and rising illuminated sphere"
+  ]
+}

@@ -1,0 +1,677 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>How a Cesarean Birth Works</title>
+  <script type="importmap">{"imports":{"three":"../../vendor/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from "three";
+import { RoundedBoxGeometry } from "../../vendor/jsm/geometries/RoundedBoxGeometry.js";
+import { ExplainerStage } from "../../runtime/stage.js";
+import { TAU, lerp, clamp, smoothstep, noise2D, createRng } from "../../runtime/motion.js";
+
+const chapters = [
+  { start: 0, end: 5, title: "The incision" },
+  { start: 5, end: 14, title: "Delivery" },
+  { start: 14, end: 19, title: "The cord" },
+  { start: 19, end: 24, title: "Closure" }
+];
+// Portrait line breaks follow spoken phrases. The narration uses the same words.
+const cues = [
+  [0, 5, "The surgeon opens the abdomen", "and then the uterus."],
+  [5, 8.3, "The baby’s head comes", "through the opening."],
+  [8.3, 14, "The team supports the baby", "as they lift the body out."],
+  [14, 19, "The team clamps the umbilical cord", "before cutting it."],
+  [19, 24, "After the placenta is out,", "the surgeon closes the incisions."]
+];
+const captions = cues.map(([start,end,...words]) => ({start,end,text:words.join(" ")}));
+const stage = new ExplainerStage({
+  id: "clinical-procedure-3d", title: "How a Cesarean Birth Works",
+  duration: 24.0, fps: 30, bg: "#072A34", chapters, captions,
+  events: [
+    { t: 0.2, sfx: "marker" }, { t: 3.2, sfx: "click" }, { t: 5, sfx: "whoosh" },
+    { t: 10.6, sfx: "chime" }, { t: 14, sfx: "whoosh" }, { t: 16.4, sfx: "click" },
+    { t: 19, sfx: "whoosh" }, { t: 22.8, sfx: "chime" }
+  ]
+});
+stage.meta.narration = captions.map(c => c.text).join(" ");
+stage.meta.bgm = "editorial_pulse";
+
+const { sin, cos, exp, PI, abs, sqrt } = Math;
+const V = (x,y,z) => new THREE.Vector3(x,y,z);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(30,1,.1,70);
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setClearColor(0x072a34);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.NeutralToneMapping;
+renderer.toneMappingExposure = 1.06;
+// Offset the operating lamp from the lens. Keep a cool rim on the supported
+// side of the head and a warm bounce on the undersides of the fingers.
+const key = new THREE.DirectionalLight(0xfff3ea, 2.52);
+key.target.position.set(0,-1.8,0);
+key.position.set(-5.7,1.1,9);
+key.castShadow = true;
+key.shadow.mapSize.set(1536,1536);
+Object.assign(key.shadow.camera, { left:-6, right:6, top:6, bottom:-6, near:.5, far:26 });
+key.shadow.camera.updateProjectionMatrix();
+key.shadow.normalBias = .009;
+key.shadow.bias = -.00014;
+key.shadow.radius = 2.5;
+key.shadow.intensity = .76;
+const edge = new THREE.DirectionalLight(0xb8e9ff, 2.65);
+edge.position.set(5,3.5,-1.4);
+const bounce = new THREE.HemisphereLight(0xfff6f1,0xf09b87,1.03);
+bounce.position.set(0,0,1);
+const fill = new THREE.DirectionalLight(0xc6eaff,.64);
+fill.position.set(2,-5,3);
+scene.add(key, key.target, edge, fill, bounce);
+
+// Softbox reflections on the polished instruments.
+const studio = new Uint8Array(128*64*4);
+for (let i=0; i<128*64; i++) {
+  const x=i%128, y=Math.floor(i/128);
+  const v = (y>41 && y<51) || (x%32<5 && y>12) ? 255 : y<28 ? 36 : 12;
+  studio.set([v*.84,v*.94,v,255],4*i);
+}
+const env = new THREE.DataTexture(studio,128,64);
+env.mapping = THREE.EquirectangularReflectionMapping;
+env.needsUpdate = true;
+
+function material(color,roughness=.6,extra={}) {
+  return new THREE.MeshStandardMaterial({ color, roughness, ...extra });
+}
+function grain(seed, weave) {
+  const data = new Uint8Array(256*256*4), rng = createRng(seed);
+  for(let i=0; i<65536; i++){
+    const x=i%256, y=i>>8;
+    const n = weave ? 204 + 14*cos(PI*x) + 9*cos(PI*y) + rng()*28
+                    : 227 + noise2D(x/14,y/14,seed)*14 + rng()*18;
+    data.set([n,n,n,255],4*i);
+  }
+  const tex = new THREE.DataTexture(data,256,256);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(weave?5:2,weave?5:2);
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
+  tex.needsUpdate = true;
+  return tex;
+}
+const pores = grain(11,false), weave = grain(29,true);
+const skin = material(0xe7a07b,.66,{map:pores,vertexColors:true});
+const rose = material(0xe78170,.5,{map:pores});
+const blush = material(0xc16051,.6);
+const lid = material(0x773831,.7);
+const glove = material(0xfffbf4,.52), cuff = material(0xcbdedb,.56);
+const drape = material(0x1a505f,.95,{map:weave});
+const seam = material(0x2b7078,.89);
+const sleeve = material(0x167568,.87,{map:weave});
+const steel = material(0xe0edf6,.19,{metalness:.83,envMap:env,envMapIntensity:1.72});
+const satin = material(0x8da6ba,.33,{metalness:.76,envMap:env});
+const clampBlue = material(0x35c7cd,.29);
+const ivory = material(0xffdfba,.45,{vertexColors:true}), thread = material(0x382f43,.55);
+const unit = new THREE.SphereGeometry(1,40,28);
+
+function add(parent, obj, x=0, y=0, z=0) {
+  obj.position.set(x,y,z);
+  parent.add(obj);
+  return obj;
+}
+const group = (parent,...p) => add(parent, new THREE.Group(), ...p);
+function mesh(parent,geometry,mat,...p) {
+  const object=add(parent,new THREE.Mesh(geometry,mat),...p);
+  object.castShadow=object.receiveShadow=true;
+  return object;
+}
+function oval(parent,mat,x,y,z,a,b,c,rz=0) {
+  const m = mesh(parent,unit,mat,x,y,z);
+  m.scale.set(a,b,c);
+  m.rotation.z=rz;
+  return m;
+}
+function box(parent,mat,x,y,z,w,h,d,r=.022) {
+  return mesh(parent,new RoundedBoxGeometry(w,h,d,2,r),mat,x,y,z);
+}
+function line(parent,mat,r,points,segments=24,sides=9) {
+  const path = new THREE.CatmullRomCurve3(points.map(p=>V(...p)));
+  return mesh(parent,new THREE.TubeGeometry(path,segments,r,sides,false),mat);
+}
+
+// One indexed surface with a closed circumference. Rows can deform in place.
+function surface(parent, mat, cols, rows, point) {
+  const g=new THREE.BufferGeometry(), indices=[];
+  const pos=new THREE.BufferAttribute(new Float32Array((rows+1)*cols*3),3);
+  const uv=new THREE.BufferAttribute(new Float32Array((rows+1)*cols*2),2);
+  for(let j=0; j<=rows; j++) for(let i=0; i<cols; i++) {
+    const a=j*cols+i, b=j*cols+(i+1)%cols;
+    uv.setXY(a,i/cols,j/rows);
+    if(j<rows) indices.push(a,b,a+cols,b,b+cols,a+cols);
+  }
+  g.setIndex(indices);
+  g.setAttribute("position",pos);
+  g.setAttribute("uv",uv);
+  const obj=mesh(parent,g,mat);
+  obj.reshape = f => {
+    for(let j=0; j<=rows; j++) for(let i=0; i<cols; i++)
+      pos.setXYZ(j*cols+i,...f(TAU*i/cols,j/rows,j));
+    pos.needsUpdate=true;
+    g.computeVertexNormals();
+    g.computeBoundingSphere();
+  };
+  if(point) obj.reshape(point);
+  return obj;
+}
+
+// Pigment and contact tint travel with each ring when the surface deforms.
+function tint(obj,fn) {
+  const {position:p,uv}=obj.geometry.attributes;
+  const colors=new THREE.BufferAttribute(new Float32Array(p.count*3),3);
+  for(let i=0;i<p.count;i++){
+    const c=fn(p.getX(i),p.getY(i),p.getZ(i),TAU*uv.getX(i),uv.getY(i));
+    colors.setXYZ(i,c.r,c.g,c.b);
+  }
+  obj.geometry.setAttribute("color",colors);
+}
+
+// Sweep a varying oval profile along a curved bone, preserving the frame at joints.
+function sculpt(parent,mat,controls,flat=1,steps=36) {
+  const curve=new THREE.CatmullRomCurve3(controls.map(([x,y,z])=>V(x,y,z)),false,"catmullrom",.48);
+  const radii=new THREE.CatmullRomCurve3(controls.map((p,i)=>V(i,p[3],0)),false,"catmullrom",.5);
+  const rings=[];
+  let across=V(0,0,1).cross(curve.getTangent(0));
+  if(across.lengthSq()<.001) across=V(1,0,0);
+  for(let i=0;i<=steps;i++) {
+    const u=i/steps, tangent=curve.getTangent(u);
+    across=across.clone().addScaledVector(tangent,-across.dot(tangent)).normalize();
+    rings.push([curve.getPoint(u),across,tangent.clone().cross(across),Math.max(.001,radii.getPoint(u).y)]);
+  }
+  return surface(parent,mat,24,steps,(a,u,i)=>{
+    const [p,b,n,r]=rings[i];
+    return p.clone().addScaledVector(b,cos(a)*r).addScaledVector(n,sin(a)*r*flat).toArray();
+  });
+}
+
+// The field is in XY. The patient's head is towards -Y, the camera above +Z.
+const field=group(scene,0,-2.85,0);
+const bellyZ=(x,y)=>.09-.066*x*x-.044*(y+1)**2-.117*exp(-28*x*x-62*(y+2.23)**2);
+const fold=a=>.138*sin(9*a+.4)+.069*sin(15*a)+.038*sin(28*a);
+function clothPoint(a,u) {
+  const r=1+u*4.8+.012*sin(7*a)+.008*sin(11*a);
+  const x=3.18*r*cos(a), y=2.81*r*sin(a)-.59;
+  const folds=fold(a+.36*u)*(.57+3*u)+.072*sin(43*u+1.3*sin(a*6));
+  return [x,y,Math.max(-2.6,bellyZ(x,y))+.19+Math.max(-.145,folds)+.055*exp(-(((u-.005)/.01)**2))];
+}
+// Sample the cloth more densely near the stitched edge of the window.
+const cloth=surface(field,drape,240,84,(a,v)=>clothPoint(a,(1-v)**2));
+const fabric=cloth.geometry.attributes;
+for(let i=0;i<fabric.uv.count;i++)
+  fabric.uv.setXY(i,fabric.position.getX(i)*.12,fabric.position.getY(i)*.12);
+for(const u of [.001,.012]){
+  const pts=Array.from({length:240},(_,i)=>V(...clothPoint(TAU*i/240,u)));
+  mesh(field,new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts,true),360,u<.005?.044:.011,8,true),seam);
+}
+const abdomen=surface(field,skin,176,68);
+tint(abdomen,(_x,_y,_z,a,v)=>new THREE.Color(0xffffff)
+  .lerp(new THREE.Color(0xc17c75),.61*smoothstep(.917,1,v))
+  .multiplyScalar(lerp(.58,1,smoothstep(.035,.22,v))*(.98+.025*sin(a*7))));
+// Rounded cross-sections meet at the same rim coordinates. Color falls off
+// down the well, as the operating light reaches less of each successive layer.
+const layers = [
+  [0,.063,0xcf7f67,.014],[.063,.205,0xf1b97e,.046],[.205,.244,0xffdbbe,.01],
+  [.244,.434,0xbd5a51,.047],[.434,.67,0x984348,.043],[.67,.98,0x562d38,.021]
+].map(([start,end,color,bulge])=>{
+  const wall=surface(field,material(color,.55,{vertexColors:true}),176,8);
+  tint(wall,(_x,_y,_z,a,v)=>new THREE.Color(0xffffff)
+    .multiplyScalar((.74+.29*sin(PI*v)+.05*sin(a*17))*(1-.8*lerp(start,end,v))));
+  return {start,end,bulge,wall};
+});
+// A recessed, continuous bowl leaves space behind the arms at the reveal.
+const well=surface(field,material(0x421f2c,.94,{vertexColors:true}),176,10);
+tint(well,(_x,_y,_z,a,v)=>new THREE.Color(0xffffff).multiplyScalar(.72-.58*v));
+const retractors=[];
+for(const s of [-1,1]){
+  const tool=group(field);
+  tool.rotation.z=s<0?PI:0;
+  // Roll the blade over the lip into a flared shoulder, then taper the shank.
+  sculpt(tool,steel,[[0,.052,-.34,.29],[0,-.025,-.27,.33],[0,-.031,.066,.346],
+    [0,.019,.146,.349],[0,.112,.184,.345],[0,.263,.2,.297],[0,.47,.212,.154],
+    [0,.68,.218,.14],[0,1.13,.208,.142]],.176,60);
+  box(tool,satin,0,.805,.233,.173,.64,.021);
+  for(const x of [-.088,.088]) line(tool,steel,.009,[[x,.51,.234],[x,.81,.24],[x,1.08,.23]]);
+  oval(tool,steel,0,1.25,.19,.234,.34,.086);
+  for(let i=0;i<7;i++) box(tool,satin,0,1.06+i*.072,.273,.24,.027,.022);
+  const grip=group(tool,0,1.194,.22);
+  grip.name="instrumentGrip";
+  sculpt(grip,glove,[[2.5,1,0,.43],[1.33,.44,0,.4],[.64,.12,0,.48],[.07,.05,0,.41],[-.26,.04,0,.07]],.66);
+  for(let j=0;j<4;j++){
+    const y=.35-j*.215;
+    sculpt(grip,glove,[[.34,y,-.07,.117],[-.16,y,-.09,.116],[-.27,y,.04,.114],[-.16,y,.2,.106],[.06,y,.22,.09],[.12,y,.2,.003]],1,20);
+  }
+  sculpt(grip,glove,[[.8,-.08,.08,.23],[.5,-.32,.2,.188],[.21,-.42,.27,.156],[-.05,-.43,.29,.135],[-.14,-.4,.28,.005]]);
+  sculpt(grip,sleeve,[[1.32,.47,0,.48],[1.44,.52,0,.476],[1.53,.57,0,.55],[1.69,.62,0,.51],[2.36,1,0,.62],[6,2.9,-.35,.91]]);
+  sculpt(grip,cuff,[[1.26,.444,0,.45],[1.31,.46,0,.49],[1.37,.48,0,.47]],1,10);
+  retractors.push({s,tool});
+}
+const stitches=[];
+for(let i=-5;i<=5;i++){
+  const x=i*.315, y=.135*(x/1.88)**2;
+  const knot=group(field,x,y,bellyZ(x,y)+.012);
+  line(knot,thread,.012,[[-.025,-.116,-.034],[-.021,-.094,.012],[0,0,.046],[.029,.104,.025],[.036,.136,-.024]],16);
+  oval(knot,thread,.03,.115,.023,.034,.023,.024);
+  line(knot,thread,.008,[[.03,.115,.024],[.069,.14,.062],[.099,.15,.051]],8);
+  line(knot,thread,.008,[[.025,.115,.024],[-.025,.138,.043],[-.052,.165,.028]],8);
+  stitches.push(knot);
+}
+// Needle holder follows the leading stitch, then clears the closing shot.
+const driver=group(field);
+for(const s of [-1,1]){
+  const jaw=box(driver,steel,s*.07,.86,.383,.058,1.76,.106);
+  jaw.rotation.x=.37;
+  jaw.rotation.z=-s*.058;
+  const loop=mesh(driver,new THREE.TorusGeometry(.22,.043,10,32),steel,s*.245,1.851,.755);
+  loop.scale.y=1.33;
+  loop.rotation.x=.37;
+}
+oval(driver,satin,0,.44,.218,.11,.12,.067);
+oval(driver,steel,0,.44,.283,.052,.052,.013);
+box(driver,satin,0,.44,.296,.07,.011,.004).rotation.z=.75;
+line(driver,steel,.023,[[0,.054,.093],[-.097,.045,.147],[-.162,-.05,.137],[-.167,-.16,.069],[-.107,-.211,0]],18);
+const holding=retractors[0].tool.getObjectByName("instrumentGrip").clone();
+driver.add(holding);
+holding.position.set(.073,1.731,.772);
+function tissue(t) {
+  const opening=smoothstep(-1.05,4.82,t)*(1-smoothstep(19.05,21.5,t));
+  const length=1.88*(.78+.22*smoothstep(0,1.8,t));
+  const width=.008+(1.18-.73*smoothstep(9.2,13,t))*opening;
+  const rim=(a,d,bulge=0)=>{
+    const u=cos(a), v=sin(a), x=(length-.19*d-bulge)*u;
+    const tension=(1-.31*u*u)*(.995+.021*sin(a*6+.4)+.012*cos(9*a));
+    const round=1-.45*d-bulge*(1.4+.36*sin(25*a));
+    const y=width*round*v*tension+.135*(x/length)**2;
+    return [x,y,bellyZ(x,y)-d+.055*opening+.02*opening*sin(8*a)*v*v];
+  };
+  abdomen.reshape((a,v)=>{
+    const [x,y,z]=rim(a,0);
+    const X=lerp(3.56*cos(a),x,v), Y=lerp(3.11*sin(a)-.59,y,v);
+    const roll=(z-bellyZ(x,y))*exp(-155*(1-v)**2)+.036*opening*sin(PI*v)*exp(-62*(1-v)**2);
+    return [X,Y,bellyZ(X,Y)+roll];
+  });
+  for(const {start,end,bulge,wall} of layers)
+    wall.reshape((a,v)=>rim(a,lerp(start,end,v),bulge*sin(PI*v)));
+  well.reshape((a,v)=>{
+    const [x,y,z]=rim(a,.98);
+    return [x*(1-v**4),y*(1-v**4),z-3.36*v];
+  });
+  for(const {s,tool} of retractors){
+    tool.visible=t<5;
+    const approach=1-smoothstep(.02,.98,t), x=-s*(.39+.14*opening);
+    const y=s*(.969*width-.079+.514*approach);
+    tool.position.set(x,y,bellyZ(x,y)+.021+.51*(1-smoothstep(.66,1.49,t)));
+    tool.rotation.z=(s<0?PI:0)+.41+.19*approach-.055*opening;
+    tool.rotation.x=s*(.061+.11*approach);
+  }
+  driver.visible=t>=19 && t<23.88;
+  const run=clamp((t-21.24)/1.9), riseAway=smoothstep(23.22,23.86,t);
+  const approach=1-smoothstep(19.1,21.24,t), dx=3.15*(run-.5);
+  const dy=.135*(dx/1.88)**2, cycle=run*TAU*10;
+  driver.rotation.z=-.51+.064*sin(cycle)-.16*approach;
+  const tip=V(-.107,-.211,0).applyQuaternion(driver.quaternion);
+  driver.position.set(dx-tip.x,dy-tip.y+.93*approach+riseAway*5,
+    bellyZ(dx,dy)+.013+.078*(1-cos(cycle))+.3*approach+.7*riseAway);
+  stitches.forEach((k,i)=>{
+    const p=smoothstep(21.24+i*.19,21.4+i*.19,t);
+    k.visible=p>0;
+    k.scale.set(p,p,1);
+  });
+}
+
+// Infant in local upright coordinates. A single displaced surface carries the
+// brow, eyelids, cheeks, nose and chin so the profile holds up in oblique views.
+const cradle=group(scene);
+const baby=group(cradle);
+const skull=group(baby,0,1.54,0);
+const bell=(x,y,w,h)=>exp(-((x/w)**2+(y/h)**2));
+function relief(x,y) {
+  const q=abs(x);
+  return .119*bell(q-.396,y+.35,.283,.225) + .043*bell(q-.31,y-.012,.24,.095)
+    - .084*bell(q-.325,y+.106,.218,.126) + .093*bell(q-.32,y+.14,.16,.077)
+    + .092*bell(x,y+.175,.107,.185) + .167*bell(x,y+.293,.131,.093)
+    + .075*bell(q-.115,y+.323,.069,.058) + .109*bell(x,y+.486,.227,.114)
+    + .106*bell(x,y+.691,.262,.14) - .023*bell(x,y+.598,.19,.044);
+}
+const rx=y=>.901*(1+.112*y-.19*Math.max(0,-y-.48));
+const front=(x,y)=>.878*sqrt(Math.max(0,1-(y/1.041)**2-(x/rx(y))**2))+relief(x,y);
+const face=surface(skull,material(0xffffff,.49,{vertexColors:true,map:pores}),208,144,(a,v)=>{
+  const b=PI*(v-.5), y=1.041*sin(b), x=rx(y)*sin(a)*cos(b);
+  return [x,y,.878*cos(b)*cos(a)+relief(x,y)*smoothstep(0,.55,cos(a))];
+});
+// Soft scalp shading, fine down, cheek flush and occlusion around the eyes.
+// These live on the mesh so they cannot float or cast striped shadows.
+tint(face,(x,y,z,a)=>{
+  const q=abs(x), frontWeight=smoothstep(.16,.56,z);
+  const c=new THREE.Color(0xf39880);
+  const warmth=.86*bell(q-.465,y+.37,.31,.21)+.53*bell(x,y+.31,.162,.126)
+    +.43*bell(q-.32,y+.11,.242,.142)+.33*bell(x,y-.46,.46,.4);
+  c.lerp(new THREE.Color(0xcf554e),warmth*frontWeight);
+  c.lerp(new THREE.Color(0x923e3b),frontWeight*(.54*bell(q-.32,y+.077,.2,.052)
+    +.36*bell(x,y+.36,.171,.04)+.38*bell(x,y+.504,.215,.081)));
+  const down=noise2D(7*x,8*z,21), fuzz=noise2D(53*x+9*y,51*z,22);
+  const scalp=smoothstep(.5,1,y-.24*z+.46*q*q+.085*down+.025*sin(7*a)*q);
+  c.lerp(new THREE.Color(0x8f4435),(.32+.142*down+.14*fuzz)*scalp);
+  return c.multiplyScalar(.985+.028*noise2D(9*x,10*y,3));
+});
+// Project the skin grain across the nose without a cylindrical UV seam.
+const facial=face.geometry.attributes;
+for(let i=0;i<facial.uv.count;i++)
+  facial.uv.setXY(i,.5+.39*facial.position.getX(i),.5+.39*facial.position.getY(i));
+function detail(mat,r,xy,offset=.002){
+  const ps=[];
+  for(let i=0;i<=20;i++){
+    const u=i/20, [x,y]=xy(u), taper=sin(PI*u)**.56;
+    ps.push([x,y,front(x,y)+offset*taper,r*taper]);
+  }
+  sculpt(skull,mat,ps,.66,28).castShadow=false;
+}
+const brow=material(0xb36453,.74);
+for(const s of [-1,1]){
+  detail(lid,.009,u=>[s*(.148+.366*u),-.148-.039*sin(PI*u)+.024*u]);
+  detail(blush,.005,u=>[s*(.152+.33*u),-.13+.036*sin(PI*u)]);
+  detail(brow,.009,u=>[s*(.138+.389*u),.019+.05*sin(PI*u)-.023*u]);
+  oval(skull,lid,s*.084,-.353,front(.084,-.353),.033,.015,.012,s*.16);
+  oval(skull,rose,s*.858,-.192,-.012,.131,.211,.105,-s*.15);
+  oval(skull,blush,s*.889,-.183,.072,.066,.13,.028,-s*.16);
+  line(skull,rose,.022,[[s*.856,-.234,.099],[s*.907,-.144,.106],[s*.881,-.101,.095],[s*.856,-.13,.092]],14);
+}
+detail(material(0xc45952,.48),.027,u=>[(u-.5)*.344,-.514+.035*sin(PI*u)-.012*sin(3*PI*u)**2],.012);
+detail(material(0xe67869,.42),.041,u=>[(u-.5)*.311,-.512-.032*sin(PI*u)],.009);
+detail(lid,.008,u=>[(u-.5)*.36,-.516+.012*sin(PI*u)-.004*cos(4*PI*u)],.026);
+
+const bodySkin=rose.clone();
+bodySkin.vertexColors=true;
+function softBody(parent,controls,flat=1,steps=48){
+  const part=sculpt(parent,bodySkin,controls,flat,steps);
+  tint(part,(x,y,z,a,v)=>{
+    const edge=1-smoothstep(0,.24,Math.min(v,1-v));
+    return new THREE.Color(0xffffff).lerp(new THREE.Color(0xc87a73),
+      .42*edge+.095*(1-cos(4*PI*v))+.045*noise2D(x*8,y*8,7));
+  });
+  return part;
+}
+softBody(baby,[[0,-1.96,0,.005],[0,-1.8,0,.45],[0,-1.46,0,.637],[0,-.84,.015,.712],
+  [0,-.45,.032,.703],[0,-.21,0,.675],[0,.21,0,.696],[0,.42,0,.545],[0,.52,0,.361],[0,.87,0,.319]],.82,56);
+oval(baby,blush,0,-.86,.57,.101,.08,.04);
+// A folded linen wrap covers the hips. Its top edge sits below the cord.
+const linen=material(0xaaceca,.93,{map:weave});
+sculpt(baby,linen,[[0,-2,0,.03],[0,-1.91,0,.47],[0,-1.6,0,.69],[0,-1.2,0,.72],[0,-1.09,0,.71]],.85);
+for(const y of [-1.16,-1.26]) line(baby,linen,.038,[[-.66,y+.05,.2],[-.4,y,.501],[0,y-.07,.6],[.42,y+.01,.49],[.656,y+.062,.25]]);
+
+const elbows=[],legs=[];
+const nails=material(0xf2a695,.42);
+for(const s of [-1,1]){
+  const arm=group(baby,s*.576,.24,.016);
+  elbows.push({arm,s});
+  softBody(arm,[[-s*.19,.024,-.02,.08],[0,.013,0,.245],[s*.227,-.148,.094,.214],
+    [s*.378,-.426,.261,.2],[s*.381,-.606,.39,.177],[s*.28,-.586,.57,.184],
+    [s*.084,-.371,.718,.162],[-s*.096,-.16,.792,.12],[-s*.131,-.116,.801,.11],
+    [-s*.172,-.063,.813,.123],[-s*.19,.03,.81,.065]]);
+  const hand=group(arm,-s*.19,-.051,.81);
+  hand.rotation.z=s*.57;
+  oval(hand,rose,0,.069,0,.154,.177,.109);
+  for(let j=0;j<4;j++) {
+    const x=(j-1.5)*.07, h=.232-.031*abs(j-1.4);
+    sculpt(hand,rose,[[x,.119,0,.047],[x,h,.047,.045],[x,h-.012,.122,.04],[x,h-.07,.134,.032],[x,h-.09,.125,.002]],1,14);
+    oval(hand,nails,x,h-.046,.164,.021,.028,.005);
+  }
+  oval(hand,rose,-s*.083,.099,.11,.066,.116,.054,-s*.68);
+
+  const leg=group(baby,s*.416,-1.566,.02);
+  legs.push({leg,s});
+  softBody(leg,[[-s*.16,-.02,0,.15],[0,0,.028,.312],[s*.211,.127,.298,.317],
+    [s*.384,.331,.617,.277],[s*.446,.369,.806,.237],[s*.45,.23,.921,.201],
+    [s*.343,-.058,1.003,.217],[s*.178,-.403,.95,.14],[s*.155,-.502,.94,.157],
+    [s*.139,-.595,.952,.157],[s*.14,-.718,.96,.117]]);
+  const foot=group(leg,s*.14,-.539,.93);
+  foot.rotation.z=-s*.47;
+  softBody(foot,[[0,.088,-.018,.117],[0,-.06,.014,.161],[0,-.19,.066,.163],
+    [0,-.306,.104,.192],[0,-.381,.12,.164],[0,-.425,.116,.004]],.84,28);
+  for(let j=0;j<5;j++){
+    const r=.068-.006*j;
+    const x=s*(j-2)*.078, y=-.41+.014*j;
+    oval(foot,rose,x,y,.137,r,r*1.52,r*1.12);
+    oval(foot,nails,x,y-.031,.137+r*1.06,r*.59,r*.64,.008);
+  }
+}
+
+// Opposing support hands, palms behind the head and hips.
+function armSleeve(parent,s,y) {
+  sculpt(parent,sleeve,[[s*2.1,y,-.55,.51],[s*2.45,y,-.55,.609],[s*2.66,y,-.55,.56],
+    [s*3.28,y+.05,-.56,.7],[s*5.7,y+.18,-.82,.865],[s*10,y,-1,1.11]]);
+  for(let i=0;i<3;i++)
+    oval(parent,cuff,s*(2.1+.06*i),y,-.55,.078,.556-i*.012,.54);
+}
+const topHand=group(cradle,.083,.032,.074);
+armSleeve(topHand,1,2.27);
+sculpt(topHand,glove,[[2.22,2.27,-.55,.52],[1.71,2.22,-.55,.459],[1.2,2.04,-.53,.412],
+  [.707,1.94,-.55,.574],[.204,1.901,-.64,.566],[-.19,1.91,-.69,.447],[-.477,1.91,-.63,.103]],.74);
+sculpt(topHand,glove,[[1.26,1.96,-.48,.25],[.992,1.724,-.258,.296],[.956,1.501,.013,.233],
+  [.86,1.31,.269,.184],[.744,1.213,.41,.156],[.662,1.175,.49,.114],[.585,1.16,.519,.004]]);
+for(let i=0;i<4;i++){
+  const a=2.32-i*.128;
+  sculpt(topHand,glove,[[.443,a,-.598,.167],[-.16,a+.086,-.51,.15],[-.52,a+.021,-.34,.141],
+    [-.78,a-.17,-.136,.127],[-.85,a-.31,.06,.114],[-.835,a-.39,.122,.002]]);
+}
+const baseHand=group(cradle);
+armSleeve(baseHand,-1,-1.47);
+sculpt(baseHand,glove,[[-2.23,-1.47,-.55,.52],[-1.71,-1.44,-.55,.451],[-1.3,-1.42,-.52,.44],
+  [-.847,-1.34,-.488,.587],[-.21,-1.38,-.55,.61],[.24,-1.4,-.55,.45],[.47,-1.4,-.52,.112]],.72);
+sculpt(baseHand,glove,[[-1.34,-1.41,-.47,.23],[-1.123,-1.2,-.237,.257],[-.919,-1.007,.026,.226],
+  [-.765,-.879,.254,.19],[-.645,-.769,.372,.141],[-.581,-.723,.414,.006]]);
+for(let i=0;i<4;i++){
+  const y=-.969-i*.265;
+  sculpt(baseHand,glove,[[-.42,y,-.54,.183],[.123,y,-.523,.156],[.5,y,-.408,.148],
+    [.675,y,-.178,.116],[.692,y,.03,.101],[.665,y,.103,.002]]);
+}
+
+// A twisted cord joins two moving attachment points. Sample its centreline
+// once per frame for both the surface and the hinge axis of the cord clamp.
+const cord=surface(scene,ivory,24,128);
+tint(cord,(_x,_y,_z,a,v)=>new THREE.Color(0xfff6e8)
+  .lerp(new THREE.Color(0xc78d92),.24*(1+sin(2*a+v*104)))
+  .multiplyScalar(1-.98*smoothstep(.54,.75,v)));
+const site=V(), gripAt=.295;
+const clip=group(scene), jaw=group(clip);
+const hinge=mesh(clip,new THREE.CylinderGeometry(.115,.115,.154,32),clampBlue);
+hinge.rotation.x=PI/2;
+const latch=material(0x147e8b,.36);
+oval(clip,latch,0,0,.076,.069,.069,.009);
+oval(clip,clampBlue,0,0,.083,.041,.041,.012);
+for(const part of [clip,jaw]){
+  const sign=part===clip?-1:1;
+  box(part,clampBlue,.49,sign*.083,0,.98,.079,.149);
+  box(part,latch,.532,sign*.085,.074,.707,.018,.009);
+  for(let j=0;j<14;j++) box(part,clampBlue,.157+.054*j,sign*.036,0,.021,.036,.123);
+}
+box(clip,clampBlue,.969,.003,0,.09,.25,.168);
+box(jaw,clampBlue,.926,.148,0,.15,.069,.156);
+// A gloved pinch carries the clamp to the cord and releases the latch.
+const pinch=group(scene);
+sculpt(pinch,sleeve,[[1.92,0,.04,.47],[2.25,0,.08,.57],[2.55,0,.11,.53],[5,0,.32,.78]]);
+sculpt(pinch,glove,[[2.04,0,.04,.45],[1.62,0,.035,.403],[1.05,0,.012,.48],[.74,0,0,.396],[.55,0,0,.084]],.82);
+for(let i=0;i<3;i++){
+  const y=-.19+.24*i;
+  sculpt(pinch,glove,[[1,y,-.17,.153],[.7,y,-.245,.14],[.503,y,-.16,.119],[.462,y,.05,.123],[.55,y,.153,.067]]);
+}
+const finger=group(pinch);
+sculpt(finger,glove,[[1.36,.194,-.085,.045],[1.095,.24,-.098,.161],[.948,.267,-.114,.189],
+  [.604,.348,-.119,.156],[.27,.331,-.119,.128],[.046,.292,-.027,.119],[-.095,.275,-.003,.004]]);
+const thumb=group(pinch);
+sculpt(thumb,glove,[[1.36,.051,.047,.066],[1.19,-.11,.125,.192],[1,-.22,.14,.239],
+  [.694,-.315,.216,.205],[.386,-.25,.23,.166],[.084,-.093,.166,.134],[-.03,-.069,.142,.006]]);
+
+function pose(t) {
+  cradle.visible=cord.visible=t>=5 && t<19;
+  clip.visible=t>=14 && t<19;
+  pinch.visible=t>=14 && t<17.85;
+  if(!cradle.visible) return;
+  const lift=smoothstep(4.6,11.78,t), drift=smoothstep(11.78,18.96,t);
+  const rise=smoothstep(4.72,9.65,t), turn=smoothstep(8.85,12.1,t);
+  cradle.position.set(.11*sin(lift*PI),-3.09+1.97*rise+1.17*turn+.22*drift,
+    -1.14+3.03*rise+.32*turn+.15*drift);
+  cradle.rotation.x=1.09-.12*rise-.86*turn;
+  cradle.rotation.z=.07*sin(lift*PI)-.075*drift;
+  baseHand.visible=t>7.85;
+  baseHand.position.x=-4.68*(1-smoothstep(7.85,10.47,t));
+  skull.rotation.x=-.17*(1-turn);
+  skull.rotation.y=-.216+.12*sin(.71*t);
+  skull.rotation.z=.069*sin(t*.69);
+  for(const {arm,s} of elbows){
+    arm.rotation.z=s*.151*sin(t*1.87+s);
+    arm.rotation.x=.078*sin(1.45*t+s*.86);
+  }
+  for(const {leg,s} of legs){
+    leg.rotation.x=.173*cos(t*1.76+s);
+    leg.rotation.z=s*(.09+.11*sin(1.52*t+s));
+  }
+  const local=(x,y,z)=>cradle.localToWorld(V(x,y,z));
+  const slack=smoothstep(6.4,10.7,t), sweep=1-smoothstep(10,11.42,t);
+  const sway=.103*sin(2.47*t)*slack*(1-smoothstep(12,15,t));
+  // The first span follows the raised knee in cradle space. The hanging end
+  // descends in world space and disappears into the well, below the field.
+  // Keep the descending span inside the rim until the knee clears it.
+  const tucked=1-smoothstep(7.4,8.76,t);
+  const knee=local(.9+sway,-1.16,1.35).add(V(.055,.17,.15).multiplyScalar(tucked));
+  const bend=local(1.45+sway,-1.67,1.02).add(V(-.18,.645,.14).multiplyScalar(tucked));
+  const tail=V(1.41+sway-.108*sweep,-3.06+.69*slack-.56*sweep,3.86*slack-2);
+  tail.lerp(V(1.09,-2.89,tail.z),1-smoothstep(7.9,9.22,t));
+  const path=new THREE.CatmullRomCurve3([local(0,-.86,.59),local(.23,-.85,.99),
+    knee,bend,tail,V(.83,-2.85,2.47*slack-2.32),V(.18,-2.85,-4.7)]);
+  const frames=path.computeFrenetFrames(128,false);
+  const centers=frames.normals.map((_,j)=>path.getPointAt(j/128));
+  cord.reshape((a,v,j)=>{
+    const pinched=smoothstep(15.72,16.4,t)*exp(-(((v-gripAt)/.017)**2));
+    const r=(.061+.006*sin(2*a+v*104))*(1-.59*pinched);
+    return centers[j].clone().addScaledVector(frames.normals[j],r*cos(a))
+      .addScaledVector(frames.binormals[j],r*sin(a)).toArray();
+  });
+  site.copy(path.getPointAt(gripAt));
+  if(t<14) return;
+  const dir=path.getTangentAt(gripAt);
+  const axis=V(-dir.y,dir.x,0).normalize();
+  const up=dir.negate(), normal=axis.clone().cross(up);
+  clip.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(axis,up,normal));
+  const approach=1-smoothstep(14,15.49,t), release=smoothstep(16.45,17.83,t);
+  const open=1-smoothstep(15.65,16.4,t);
+  // Enter from the side, above the caption, then ease into the cord frame.
+  clip.position.copy(site).addScaledVector(axis,-.52+1.42*approach)
+    .addScaledVector(normal,.42*(1-smoothstep(15.28,15.74,t))).addScaledVector(up,-.13*open)
+    .add(V(2.6*approach,2.55*approach,.2*approach));
+  jaw.rotation.z=.49*open;
+  pinch.quaternion.copy(clip.quaternion);
+  pinch.position.copy(clip.position).addScaledVector(axis,.923+4.51*release).addScaledVector(normal,.55*release);
+  finger.rotation.z=-.395*open;
+  finger.position.set(-.15*open,.412*open+.19*release,0);
+  thumb.position.y=-.068-.17*release;
+}
+
+// Frame width is measured on the plane through the subject. Dolly toward that
+// plane while orbiting, so the hands move in parallax against the drape.
+function compose(t,portrait) {
+  let focus, width, roll, pitch, yaw, dx=0, dy=0;
+  if(t<5 || t>=19){
+    const end=t>=19, p=end?(t-19)/5:t/5, push=.4*p+.6*smoothstep(0,1,p);
+    const track=end?smoothstep(21.05,23.23,t):0;
+    focus=V(end?-.32+.58*track:0,-2.97,0);
+    width=portrait ? lerp(6.39,end?5.18:5.58,push) : lerp(11.35,end?7.73:10.15,push);
+    roll=end ? -.36+.216*push : .27-.21*push;
+    pitch=end ? -.54+.26*push : -.32-.31*push;
+    yaw=end ? -.23+.34*push : .29-.39*push;
+    dy=portrait ? (end?-.2:-.068) : (end?-.055:-.337);
+  } else if(t<14){
+    const rise=smoothstep(5,9.4,t), q=smoothstep(8.65,14,t);
+    const reveal=1-smoothstep(5.5,10.6,t);
+    focus=cradle.position.clone().add(V(0,1.02*reveal,.45+.42*reveal));
+    width=portrait ? 4.36+.97*rise-.15*q : 7.44+2.09*rise-.63*q;
+    roll=portrait ? .18+.15*rise-.2*q : 1.79+.17*rise+.018*q;
+    pitch=.55-.22*rise-.46*q;
+    yaw=.15-.06*rise-.28*q;
+    dx=portrait ? -.06 : -.52;
+    const clearance=.33*exp(-(((t-7.84)/1.34)**2));
+    dy=portrait ? -.28-.35*rise+.23*q-clearance : -.12-.071*q;
+  } else {
+    const p=(t-14)/5, lock=smoothstep(14,16.48,t), pull=smoothstep(16.48,19,t);
+    focus=site.clone();
+    width=portrait ? 3.76-.54*lock+.42*pull : 6.23-1.28*lock+.76*pull;
+    roll=portrait ? .2-.23*p : .45-.24*lock+.097*pull;
+    pitch=.12+.13*p;
+    yaw=.12-.34*p;
+    dx=portrait ? -.32+.15*lock-.1*pull : -.05;
+    dy=portrait ? -.06+.21*lock+.06*pull : -.072;
+  }
+  const height=width*stage.H/stage.W;
+  const distance=Math.max(width,height)*1.56;
+  camera.aspect=stage.W/stage.H;
+  camera.fov=2*Math.atan(.5*height/distance)*180/PI;
+  camera.rotation.set(pitch,yaw,roll,"YXZ");
+  camera.position.copy(focus).add(V(dx,dy,distance).applyQuaternion(camera.quaternion));
+  camera.updateProjectionMatrix();
+}
+
+function overlay(t,st) {
+  const {ctx,W,H,safe,isPortrait:p}=st;
+  const index=chapters.findIndex(ch=>t<ch.end);
+  const i=index<0?3:index, ch=chapters[i];
+  const cue=captions.find(c=>t<c.end) || captions.at(-1);
+  // Put shade behind the type, leaving the top supporting hand in full light.
+  const shade=ctx.createRadialGradient(0,0,0,0,0,p?975:850);
+  shade.addColorStop(0,"rgba(2,22,32,.95)");
+  shade.addColorStop(.43,"rgba(2,22,32,.74)");
+  shade.addColorStop(1,"rgba(2,22,32,0)");
+  ctx.fillStyle=shade;
+  ctx.fillRect(0,0,W,H);
+  const wash=ctx.createLinearGradient(0,0,0,H);
+  for(const [k,v] of [[0,.31],[p ? .22 : .19,0],[p ? .7 : .716,0],[p ? .794 : .826,.79],[1,.94]])
+    wash.addColorStop(k,`rgba(2,29,39,${v})`);
+  ctx.fillStyle=wash;
+  ctx.fillRect(0,0,W,H);
+  const mint="#91efe0", left=safe.left+4, family='Arial, "Helvetica Neue", sans-serif';
+  const y=safe.top+(p?40:30);
+  ctx.fillStyle=mint;
+  ctx.fillRect(left,y-9,49,4);
+  st.drawText(`CESAREAN BIRTH    /    0${i+1}`,left+68,y,{
+    size:p?29:24,letterSpacing:3.5,color:mint,family,role:"chapter",maxWidth:safe.w-80
+  });
+  st.drawText(ch.title,left,y+(p?103:81)+7*(1-smoothstep(ch.start,ch.start+.34,t)),{
+    size:p?94:72,letterSpacing:-2,family,role:"title",maxWidth:safe.w-16,shadowBlur:14
+  });
+  const lines=p ? cues[captions.indexOf(cue)].slice(2) : [cue.text];
+  const base=safe.bottom-(p?76:55);
+  lines.forEach((text,j)=>st.drawText(text,W/2,base-(lines.length-1-j)*60,{
+    align:"center",size:p?46:38,weight:600,family,maxWidth:safe.w-16,role:"caption",shadowBlur:8
+  }));
+  const gap=12, total=safe.w-8-3*gap;
+  chapters.forEach(({start,end},j)=>{
+    const x=left+gap*j+total*start/24, w=total*(end-start)/24;
+    ctx.fillStyle="rgba(222,246,245,.35)";
+    ctx.fillRect(x,safe.bottom-13,w,6);
+    ctx.fillStyle=mint;
+    ctx.fillRect(x,safe.bottom-13,w*clamp((t-start)/(end-start)),6);
+  });
+}
+stage.start((t,st)=>{
+  if(renderer.domElement.width!==st.W || renderer.domElement.height!==st.H)
+    renderer.setSize(st.W,st.H,false);
+  tissue(t);
+  pose(t);
+  compose(t,st.isPortrait);
+  renderer.render(scene,camera);
+  st.ctx.drawImage(renderer.domElement,0,0,st.W,st.H);
+  overlay(t,st);
+});
+</script>
+</body>
+</html>

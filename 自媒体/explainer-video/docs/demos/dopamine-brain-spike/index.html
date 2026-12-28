@@ -1,0 +1,601 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dopamine Reward Pathway</title>
+  <script type="importmap">{"imports":{"three":"../../vendor/three.module.js"}}</script>
+</head>
+<body>
+<script type="module">
+import * as THREE from "three";
+import { ExplainerStage } from "../../runtime/stage.js";
+import { clamp, lerp, smoothstep, TAU, createRng } from "../../runtime/motion.js";
+
+const shots = [
+  ["Dopamine Reward Pathway", "Dopamine carries signals", "between nerve cells."],
+  ["Release", "A vesicle fuses with the membrane", "and releases dopamine."],
+  ["Binding", "Dopamine binds to receptors", "on the receiving cell."],
+  ["Reuptake", "Transporters take dopamine", "back into the sending cell."],
+  ["Reward spike", "In this model, a reward produces", "a brief spike and a dip."],
+  ["Effort and reward", "The effort curve rises more slowly", "and stays above baseline longer."],
+];
+const chapters = shots.map(([title], i) => ({ title, start: 4*i, end: 4*i+4 }));
+const captions = shots.map(([,a,b], i) => ({ start: chapters[i].start, end: chapters[i].end, text: a+" "+b }));
+const st = new ExplainerStage({
+  id: "dopamine-brain-spike", title: shots[0][0], duration: 24, fps: 30,
+  bg: "#000000", chapters, captions,
+  events: [{ t: 4, sfx: "whoosh" }, { t: 5.58, sfx: "pop" },
+    { t: 9.4, sfx: "chime" }, { t: 12, sfx: "whoosh" }, { t: 16.8, sfx: "riser" }],
+});
+st.meta.narration = captions.map(c => c.text).join(" ");
+st.meta.bgm = "editorial_pulse";
+const noCaptions = new URLSearchParams(location.search).get("nocap") === "1";
+const c = st.ctx;
+const yellow = "#FFF576", peach = "#FFA36D", mint = "#81E6CA";
+const { sin, cos, PI, exp } = Math;
+const rng = createRng(614);
+const vec = (x,y,z) => new THREE.Vector3(x,y,z);
+const camera = new THREE.PerspectiveCamera(30, 1, .1, 80);
+const matrix = new THREE.Matrix4();
+const lens = new THREE.Vector4();
+let focal;
+
+// Three supplies the perspective and depth for the illustrated cutaway.
+// Off-axis framing leaves the optical axis on the active binding site.
+function frame(x, y, z, px, py, scale, yaw, pitch) {
+  const target = vec(x,y,z), distance = 16;
+  camera.position.setFromSphericalCoords(distance, PI/2-pitch, yaw).add(target);
+  camera.lookAt(target);
+  focal = distance * scale;
+  camera.fov = 360 / PI * Math.atan(st.H / (2*focal));
+  camera.setViewOffset(st.W,st.H,st.W/2-px,st.H/2-py,st.W,st.H);
+  camera.updateProjectionMatrix();
+  camera.updateMatrixWorld();
+  matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+}
+function project(x,y,z) {
+  lens.set(x,y,z,1).applyMatrix4(matrix);
+  return { x: (1+lens.x/lens.w)*st.W/2, y: (1-lens.y/lens.w)*st.H/2,
+    s: focal/lens.w, depth: lens.w };
+}
+function cameraCut(i,u) {
+  const p = st.isPortrait, k = smoothstep(0,4,u);
+  switch (i) {
+    case 0: {
+      const push = smoothstep(2.88,4.36,u);
+      return frame(0,0,0,p?540:1176,p?1016:517,(p?121:106)+12*k+9*push,
+        -.22+.38*k,.095-.12*k);
+    }
+    case 1: {
+      const dock = smoothstep(0,1.57,u), follow = smoothstep(1.7,3.94,u);
+      return frame(-.22*(1-dock),.35-.43*dock-.93*follow,.14,p?540:1150-46*follow,p?924:467,
+        (p?232:205)+53*dock-32*follow,.19-.34*k,-.14+.23*follow);
+    }
+    case 2: {
+      const land=smoothstep(.12,1.59,u);
+      return frame(.14,-1.43-.52*land-.14*k,1,p?540:1074-28*k,p?944:445,
+        (p?284:275)+60*land+26*k,-.27+.46*k,.09+.17*k);
+    }
+    case 3: {
+      const lift=smoothstep(.3,3.8,u);
+      return frame(1.7,-.76+.92*lift,.31,p?540:1180-82*k,p?975:517,
+        (p?267:242)+62*k,.31-.52*k,-.27+.2*lift);
+    }
+    default: {
+      // One continuous pullback and orbit across the two graph beats.
+      const v=4*(i-4)+u, settle=smoothstep(0,1.14,v), orbit=smoothstep(0,8,v);
+      return frame(0,0,0,p?540:403,p?649:538,(p?78:92)+13*(1-settle)+5*orbit,
+        -.27+.54*orbit,.03+.087*sin(PI*orbit));
+    }
+  }
+}
+
+function stops(g,colors) {
+  colors.forEach((color,i) => g.addColorStop(i/(colors.length-1),color));
+  return g;
+}
+function linear(x,y,X,Y,...colors) { return stops(c.createLinearGradient(x,y,X,Y),colors); }
+function radial(x,y,r,...colors) { return stops(c.createRadialGradient(x,y,0,x,y,r),colors); }
+function oval(x,y,rx,ry,fill,angle=0) {
+  c.beginPath();
+  c.ellipse(x,y,rx,ry,angle,0,TAU);
+  c.fillStyle = fill;
+  c.fill();
+}
+function glow(x,y,rx,ry,color) {
+  c.save();
+  c.translate(x,y);
+  c.scale(rx,ry);
+  oval(0,0,1,1,radial(0,0,1,color,color.slice(0,7)+"00"));
+  c.restore();
+}
+function stroke(path,color,width,blur=0) {
+  c.save();
+  c.strokeStyle=color;
+  c.lineWidth=width;
+  c.lineJoin=c.lineCap="round";
+  if(blur) { c.shadowColor=color; c.shadowBlur=blur; }
+  c.stroke(path);
+  c.restore();
+}
+function poly(points,close=false) {
+  const path = new Path2D();
+  points.forEach(({x,y},i) => i ? path.lineTo(x,y) : path.moveTo(x,y));
+  if (close) path.closePath();
+  return path;
+}
+function molecule(x,y,r,bright=1) {
+  c.save();
+  c.globalAlpha *= bright;
+  glow(x,y,r*2.1,r*2.1,"#FFDF432E");
+  oval(x,y,r,r,radial(x-r*.3,y-r*.36,r*1.5,"#FFFFF1","#FFFCA0",yellow,"#FFCD32","#C07204"));
+  oval(x-.31*r,y-.46*r,.24*r,.13*r,"#FFFFFFB8",-.53);
+  c.restore();
+}
+
+// A revolved axon terminal. Find the two tangent points on each ring
+// from the eye position, so the silhouette holds through the orbit.
+const profile = new THREE.CatmullRomCurve3([
+  [1,8],[.97,5.1],[1.13,4],[1.61,3.29],[2.57,2.53],[3.24,1.80],
+  [3.43,1.22],[3.26,.78],[2.74,.42],[1.94,.15],[1,.032],[0,0],
+].map(([r,y])=>vec(r,y,0))).getPoints(124);
+function terminalPath() {
+  const {x,z} = camera.position;
+  const angle = Math.atan2(x,z), distance = Math.hypot(x,z);
+  const side = sign => profile.map(({x:r,y}) => {
+    const a = angle + sign*Math.acos(r/distance);
+    return project(r*sin(a),y,r*cos(a));
+  });
+  return poly([...side(-1),...side(1).reverse()],true);
+}
+const strands = Array.from({length:12},(_,j) => {
+  const a = j*2.4, r=1.48+rng()*1.75;
+  return new THREE.CatmullRomCurve3([
+    vec(.68*sin(a),6,.65*cos(a)), vec(.66*sin(a+.54),3.91,.5*cos(a)),
+    vec(1.1*sin(a+.23),2.94,1.1*cos(a)),vec(r*sin(a),1.17+rng()*.5,r*cos(a)),
+    vec(2.22*sin(a+.28),.24,2.22*cos(a+.28)),
+  ]).getPoints(36);
+});
+
+// Each mitochondrion has an outer envelope and an alternating folded inner membrane.
+function mitochondrion(at,angle,length) {
+  c.save();
+  c.translate(at.x,at.y); c.rotate(angle); c.scale(at.s*length,at.s*length);
+  const skin = new Path2D("M-.56 0 C-.54 -.37 -.18 -.23 .08 -.26 C.69 -.33 .7 .26 .24 .235 C-.1 .18 -.52 .36 -.56 0Z");
+  c.fillStyle=linear(0,-.26,0,.26,"#324CDE","#0B1C98","#020536");
+  c.fill(skin);
+  stroke(skin,"#536FFC",.012);
+  c.clip(skin);
+  stroke(skin,"#030D634D",.076);
+  stroke(skin,"#6989FF7D",.032);
+  for(let j=0;j<8;j++) {
+    const x = -.42+j*.114, sign=j%2?1:-1;
+    const fold=new Path2D();
+    fold.moveTo(x,-sign*.27);
+    fold.bezierCurveTo(x+.11,-sign*.18,x-.073,sign*.13,x+.055,sign*(.096+.048*sin(j)));
+    stroke(fold,"#5B77FF96",.05);
+    stroke(fold,"#02063B",.033);
+    stroke(fold,"#1629A4",.01);
+  }
+  glow(-.1,-.18,.55,.13,"#6E99FF50");
+  c.restore();
+}
+const vesicleRim = new Path2D("M-1 0 A1 1 0 1 0 1 0 A1 1 0 1 0 -1 0");
+function vesicle(at,r,load,phase) {
+  const {x,y}=at, size=at.s*r;
+  c.save();
+  c.translate(x,y); c.scale(size,size);
+  oval(0,0,1,1,radial(-.12,-.16,1.23,"#010536D9","#050C64D6","#112ACC9F","#72AEFF"));
+  stroke(vesicleRim,linear(-.4,-1,.4,1,"#B4DEFF","#233CDE","#69AEFF"),.033);
+  glow(.24,.73,.65,.2,"#4674FF7D");
+  for(let j=0;load && j<10;j++) {
+    const a=phase+j*2.4, d=.2*Math.sqrt(j+1);
+    molecule(d*cos(a),d*sin(a),.126,load*(.68+.31*cos(a*.43)**2));
+  }
+  oval(-.46,-.69,.27,.053,"#C7F4FF98",-.56);
+  c.restore();
+}
+
+// Each row gives the location inside the sac and the destination in the cleft.
+// Staggered exits keep the contents countable even in the tight pore shot.
+const cargo = [
+  [-.09,-.24,-1.81,-1.39], [.085,-.21,1.72,-1.29], [-.22,-.09,-.62,-1.68],
+  [.21,-.065,.71,-1.65], [.008,-.076,.1,-1.87], [-.12,.054,-1.24,-1.03],
+  [.11,.095,1.28,-.94], [-.26,.125,-.34,-1.32], [.245,.17,.42,-1.17], [-.04,.226,.03,-.89]
+];
+function release(at,u) {
+  const tip=project(0,0,.14), {x,y,s}=tip;
+  const open=smoothstep(1.28,1.63,u), flatten=smoothstep(2.9,4.25,u);
+  const lip=(.18+.26*flatten)*open;
+  if(open<1) {
+    c.save(); c.globalAlpha=1-open;
+    vesicle(at,.43,0,0);
+    c.restore();
+  }
+  if(open>0) {
+    c.save();
+    c.translate(x,y); c.scale(s,s);
+    c.globalAlpha=open;
+    glow(0,-.14,.92,.69,"#407CFF74");
+    // Join both leaflets to the terminal, then relax the empty sac into the surface.
+    const h=.88-.74*flatten, throat=.1+.25*flatten, cavity=new Path2D();
+    cavity.moveTo(-lip,0);
+    cavity.bezierCurveTo(-throat,-.04*h,-throat,-.10*h,-.29,-.19*h);
+    cavity.bezierCurveTo(-.59,-.47*h,-.42,-h,0,-h);
+    cavity.bezierCurveTo(.42,-h,.59,-.47*h,.29,-.19*h);
+    cavity.bezierCurveTo(throat,-.10*h,throat,-.04*h,lip,0);
+    c.fillStyle=linear(0,-h,0,0,"#0E26A6","#010635","#000317","#000");
+    c.fill(cavity);
+    stroke(cavity,"#284FFF",.055);
+    stroke(cavity,"#9BDBFF",.012);
+    oval(0,0,lip,.046*open,"#000318");
+    const edge=new Path2D();
+    edge.ellipse(0,0,lip,.046*open,0,0,PI);
+    stroke(edge,"#6699FF",.012);
+    c.restore();
+  }
+  cargo.forEach(([a,b,X,Y],j)=>{
+    const age=u-1.55-.126*j, enter=smoothstep(-.38,0,age);
+    const progress=clamp(age/(1.53-.045*j)), drift=smoothstep(.4,1,progress);
+    const distance=1-(1-progress)**1.53;
+    const dx=lerp(at.x+a*at.s,x,enter)+s*(X*distance+.085*sin(u*3+j)*drift);
+    const dy=lerp(at.y-b*at.s,y,enter)+s*(-Y*distance+.08*cos(u*3+j)*drift);
+    molecule(dx,dy,s*(.058+.023*smoothstep(0,.37,age)),.91+.09*enter);
+  });
+  if(u>2.02) return {...tip, x:x-lip*s};
+  return st.isPortrait ? {...at,x:at.x-.29*at.s,y:at.y-.32*at.s}
+    : {...at,x:at.x-.34*at.s,y:at.y+.256*at.s};
+}
+
+const stores = [[-1.76,.94,.2,.28],[1.56,2.01,.65,.31],[.52,2.43,-.8,.27],
+  [-1.06,1.72,1.1,.3],[.72,.77,-.13,.25],[-1.09,.67,-.64,.2],[2.4,1.03,-.28,.25]];
+function terminal(t,i,u,signal) {
+  const path = terminalPath(), center = project(0,1.28,0);
+  const {x,y,s}=center;
+  c.save();
+  c.clip(path);
+  c.fillStyle = radial(x,y,3.64*s,"#000213","#01042B","#040956","#0817A4");
+  c.fill(path);
+  glow(x,y-3*s,1.36*s,4.3*s,"#000010FF");
+  for (const [j,strand] of strands.entries()) {
+    stroke(poly(strand.map(v => project(v.x,v.y,v.z))),j%3?"#3859E34C":"#6583FF61",s*.009);
+  }
+  mitochondrion(project(.27,3.83,0),1.22+.08*sin(t),1.06);
+  mitochondrion(project(-.36,2.68,.81),-1.12+.05*sin(t),1.13);
+  mitochondrion(project(.67,1.69,-.18),-.46+.08*cos(t),1.03);
+  const dock = i===1?smoothstep(.06,1.3,u):0;
+  const active = project(-.26*(1-dock),lerp(1.12,.44,dock),.14);
+  const sacs = stores.map(([a,b,d,r],j) => ({
+    at:project(a+.044*sin(1.5*t+j),b+.058*cos(t+j),d),r,load:.64,phase:j+.22*t
+  }));
+  if(i===0 || i>=4) sacs.push({at:active,r:.39,load:.95,phase:t*.31});
+  for(const sac of sacs.sort((a,b)=>b.at.depth-a.at.depth)) {
+    c.globalAlpha=sac.at===active ? 1 : (i===1 || i===3 ? .58 : .76);
+    vesicle(sac.at,sac.r,sac.load,sac.phase);
+    c.globalAlpha=1;
+  }
+  if(signal>0) {
+    c.globalAlpha=clamp(signal);
+    glow(active.x,active.y,s*1.56,s*1.14,"#457EFF64");
+    c.globalAlpha=1;
+  }
+  // The translucent outer sheath picks up an axial travelling highlight.
+  glow(x-s*.76,y-s*1.88,s*.84,s*3,"#4664FF43");
+  glow(x+s*1.64,y-s*.4,s*1.89,s*.68,"#2D53EA28");
+  const pulse=project(0,5.5*(1-clamp(u/(i===1?1.39:3.54))),0);
+  if(i<2) glow(pulse.x,pulse.y,s*3.7,s*.37,"#4479FF4E");
+  stroke(path,"#1636FF23",s*.48);
+  stroke(path,"#153DFCAD",s*.144,s*.1);
+  stroke(path,"#112AC6",s*.088);
+  c.restore();
+  stroke(path,linear(x-3.5*s,y,x+3.5*s,y,"#183BFC","#89B4FF","#3159FF","#719DFF","#102AD1"),s*.018,6);
+  if(i===1) return release(active,u);
+}
+
+function membrane(i,u) {
+  const line = Array.from({length:101},(_,j) => {
+    const x = (j-50)*.15;
+    return project(x,-2.14-.025*x*x,0);
+  });
+  const a=project(0,-2.14,0), {x,y,s}=a;
+  const surface = poly([...line,{x:line.at(-1).x,y:st.H+10},{x:line[0].x,y:st.H+10}],true);
+  c.fillStyle=linear(x,y,x,y+s*2.17,"#203AE0","#091AB6","#040965","#010228","#00000B");
+  c.fill(surface);
+  c.save(); c.clip(surface);
+  const edge=poly(line);
+  stroke(edge,"#092A92",s*.135);
+  stroke(edge,"#3965FF",s*.09,8);
+  stroke(edge,"#9BC8FF",s*.024);
+  glow(x,y+.23*s,4.4*s,.25*s,"#698AFF9C");
+  glow(x+.35*s,y+.97*s,4.6*s,.43*s,"#0B2CFFB2");
+  if(i===2) {
+    const wave=smoothstep(1.36,3.96,u);
+    c.globalAlpha=sin(PI*wave);
+    for(const side of [-1,1]) {
+      const p=project(.14+side*wave*2.45,-2.55-.2*wave,1);
+      glow(p.x,p.y,s*.87,s*.52,"#56A4FF9E");
+    }
+  }
+  c.restore();
+}
+
+// The same local coordinates drive the lobes, ligand and label attachment.
+const lobe=new Path2D("M-.4 -.72 C-.39 -1.65 -.07 -1.85 .21 -1.49 C.52 -1.14 .4 -.6 .34 -.19 C.29 .33 .64 1.18 .23 1.5 C-.06 1.77 -.42 1.46 -.42 .87 C-.42 .21 -.28 .17 -.4 -.72Z");
+const glint=new Path2D("M-.3 -.44 C-.42 -1.17 -.16 -1.67 .03 -1.55 C-.16 -1.36 -.19 -.93 -.3 -.44Z");
+function proteinPoint(at,green,tilt,a,b) {
+  const w=at.s*(green ? .228 : .253), h=green ? -w : w;
+  return {x:at.x+a*w*cos(tilt)-b*h*sin(tilt), y:at.y+b*h*cos(tilt)+a*w*sin(tilt),s:at.s};
+}
+function protein(at,green,tilt,activation,t) {
+  const {x,y,s}=at;
+  const w = green ? .228 : .253;
+  c.save();
+  c.translate(x,y); c.rotate(tilt); c.scale(s*w,(green?-1:1)*s*w);
+  glow(.18,.6,1.86,1.46,"#01011EE6");
+  oval(0,.04,1.19,.31,green?"#051D3B":"#0B1A87");
+  oval(0,.095,1.15,.27,green?"#208F8070":"#617EFF7D");
+  const colors = green ? ["#CAFFC0","#43DB7C","#038850","#003831","#021925"]
+    : ["#E0F6FF","#698CFF","#2546EF","#0C199B","#050544"];
+  if(activation>0) {
+    c.save(); c.globalAlpha*=activation;
+    glow(0,-.4,2.17,2.67,green?"#42F291AD":"#5D9DFFEF");
+    c.restore();
+  }
+  const lobes=green?6:7;
+  const parts=[];
+  for(let j=0;j<lobes;j++) {
+    const a=j*TAU/lobes+.21+.12*sin(t*.8)+.21*activation;
+    const depth=cos(a);
+    parts.push({x:(.64+.08*activation)*sin(a),y:.29*depth,depth});
+  }
+  for(const l of parts.sort((a,b)=>a.depth-b.depth)) {
+    c.save();
+    c.translate(l.x,l.y);
+    c.rotate((green ? .21 : -.16)*l.x);
+    c.scale(1.09,(green ? .84 : 1)+.075*l.depth-.082*activation);
+    c.fillStyle=radial(-.2,-1.36,3,...colors); c.fill(lobe);
+    c.fillStyle=linear(-.44,0,.45,0,"#00053599","#03074100","#01072B0A","#000832A1");
+    c.fill(lobe);
+    stroke(lobe,linear(0,-1.6,0,1.5,green?"#9EFFC1A0":"#B9E4FFA6","#0A196731","#00032044"),.023);
+    c.fillStyle="#FFFFFF5C"; c.fill(glint);
+    c.restore();
+  }
+  const mouth=green ? -.99 : -1.18;
+  const aperture=.36+.075*activation;
+  oval(0,mouth,aperture+.061,.252,linear(0,mouth-.23,0,mouth+.25,
+    green?"#075238":"#081976",green?"#80FFBC":"#AED9FF"));
+  oval(0,mouth,aperture,.194,green?"#002E2B":"#061061");
+  oval(0,mouth+.046,aperture*.85,.13,"#010421");
+  c.globalAlpha*=activation;
+  glow(0,mouth,1.26,1.17,green?"#9DFF8666":"#A3CFFF77");
+  glow(-.11,.55,1.1,1.98,green?"#6CFF9D94":"#5395FFAA");
+  c.restore();
+}
+const sites = [-3.64,-2.47,-1.22,.14,1.39,2.61,3.79].map((x,j) =>
+  vec(x,-2.19-.025*x*x-(j%2 ? .02 : .14),j%2?1:1.75));
+const pumps = [-2.39,-1.39,1.26,2.08].map((x,j)=>vec(x,.041*x*x,j%2 ? .45 : .11));
+const projectSite = v => project(v.x,v.y,v.z);
+const trajectories = Array.from({length:23},(_,j)=>({
+  radius:.067+rng()*.029, angle:rng()*TAU,
+  spread:(j-11)*.255, z:rng()*1.72-.36, phase:(j*.382+rng()*.11)%1,
+}));
+
+function synapse(t,i,u) {
+  const signal=i===4 ? reward(traceTime(i,u)) : i===5 ? effort(traceTime(i,u)) : 0;
+  const sac=terminal(t,i,u,signal);
+  membrane(i,u);
+  const layers=[];
+  let target=sac;
+  function add(at,draw,depth=at.depth) {
+    layers.push({depth,draw});
+  }
+  sites.forEach((v,j)=>{
+    const at=projectSite(v), tilt=.055*v.x;
+    const point=(x,y)=>proteinPoint(at,false,tilt,x,y);
+    const elapsed=u-1.4-.46*Math.abs(j-3);
+    const lit=i===2 ? smoothstep(-.11,.16,elapsed) : clamp(signal)*(1-.26*Math.abs(j-3));
+    add(at,()=>protein(at,false,tilt,lit,t));
+    if(i!==2) return;
+    if(j===3) target=point(-.8,-.15);
+    const b=smoothstep(-1.24,0,elapsed);
+    const from=project(v.x+.32*cos(3*u+j),-.58-.26*sin(u+2*j),v.z+.28);
+    const pocket=point(0,-1.39+.13*lit);
+    const x=lerp(from.x,pocket.x,b), y=lerp(from.y,pocket.y,b);
+    add(at,()=>molecule(x,y,at.s*(j===3 ? .106 : .083)),at.depth-.32);
+  });
+  pumps.forEach((v,j)=>{
+    const at=projectSite(v), tilt=-.104*v.x;
+    const point=(x,y)=>proteinPoint(at,true,tilt,x,y);
+    if(i===0 && j===3) target=point(.84,-.44);
+    if(i===3 && j===2) target=st.isPortrait?point(.71,.68):point(-.84,-.21);
+    let lit=0;
+    if(i===3) {
+      // One ligand at a time. The visible lip occludes it during transport.
+      for(let n=0;n<4;n++) {
+        const age=u-.23-n*.93-(j%2)*.46;
+        if(age>1.02) continue;
+        const catchUp=smoothstep(-.94,0,age), transit=smoothstep(.03,.6,age);
+        const start=project(v.x+.47*cos(j+n*2.25)+.099*sin(t*3+n),
+          -.89-.24*n+.085*cos(t*2+n),v.z+.3);
+        const gate=point(0,lerp(-1.23,2.85,transit));
+        const x=lerp(start.x,gate.x,catchUp), y=lerp(start.y,gate.y,catchUp)-at.s*.34*clamp(age-.59);
+        const alpha=(1-smoothstep(.08,.23,age)+smoothstep(.35,.54,age))*(1-smoothstep(.67,1.01,age));
+        lit+=smoothstep(-.16,.06,age)*(1-smoothstep(.36,.72,age));
+        if(alpha>0) add(at,()=>molecule(x,y,at.s*.083,alpha),at.depth-.24);
+      }
+    }
+    add(at,()=>protein(at,true,tilt,lit,t));
+  });
+  if(i!==1 && i!==3) {
+    for(const d of trajectories) {
+      const q=t*1.85+d.angle;
+      const x=d.spread+.117*sin(q), y=-.47-d.phase*1.21+.11*sin(q*1.4);
+      const a=project(x,y,d.z);
+      const light=clamp(.78+.21*d.z+.52*signal)*(i===2?smoothstep(.42,.66,Math.abs(x-.14)):1);
+      if(light<=0) continue;
+      if(signal>0) {
+        c.save(); c.globalAlpha=clamp(signal);
+        glow(a.x,a.y,.32*a.s,.32*a.s,"#FFDD3469");
+        c.restore();
+      }
+      add(a,()=>molecule(a.x,a.y,a.s*d.radius,light));
+    }
+  }
+  for(const l of layers.sort((a,b)=>b.depth-a.depth)) l.draw();
+  return target;
+}
+
+// Feather the microscope field into black before drawing type and leaders.
+function shade(x,y,X,Y,...colors) {
+  c.fillStyle=linear(x,y,X,Y,...colors);
+  c.fillRect(0,0,st.W,st.H);
+}
+function matte(i) {
+  const p=st.isPortrait;
+  if(i>=4) {
+    if(p) {
+      shade(0,343,0,470,"#000","#0000");
+      shade(0,781,0,926,"#0000","#000");
+      shade(0,0,230,0,"#000","#0000");
+      shade(1080,0,850,0,"#000","#0000");
+    } else {
+      shade(0,0,132,0,"#000","#0000");
+      shade(624,0,827,0,"#0000","#000");
+      shade(0,0,0,180,"#000","#0000");
+    }
+  } else if(p) {
+    shade(0,0,0,i===0?664:832,"#000","#000","#0000");
+    shade(0,1334,0,1570,"#0000","#000");
+    if(i>0) {
+      shade(0,0,115,0,"#000B","#0000");
+      shade(1080,0,965,0,"#000B","#0000");
+    }
+  } else {
+    if(i===2) shade(703,0,981,0,"#000","#000D","#0000");
+    else shade(0,0,i===0?1002:902,0,"#000","#000","#000F","#0000");
+    shade(1452,0,1860,0,"#0000","#000");
+    shade(0,0,0,128,"#000","#0000");
+  }
+  if(!p) shade(0,818,0,922,"#0000","#000");
+}
+const family='"Arial Narrow", "Roboto Condensed", "Helvetica Neue", Arial, sans-serif';
+function type(text,x,y,size,maxWidth,opts={}) {
+  return st.drawText(text,x,y,{size,maxWidth,family,weight:700,baseline:"middle",
+    color:"#FFFFFF",shadowColor:"#000",shadowBlur:9,role:"label",...opts});
+}
+function leader(target,...points) {
+  const line=poly([...points,target]);
+  stroke(line,"#0009",6);
+  stroke(line,"#FFFFFF",3);
+  oval(target.x,target.y,4,4,"#FFFFFF");
+}
+function labels(i,at,u) {
+  const p=st.isPortrait, {left,right,top,w}=st.safe;
+  const x=left+8, mid=st.W/2;
+  const dy=8*(1-smoothstep(0,.58,u));
+  const titleStyle={role:"title",align:p?"center":"left"};
+  if(i===0) {
+    type("DOPAMINE",p?mid:x,p?top+72:214+dy,p?148:156,p?w-16:750,titleStyle);
+    type("Reward Pathway",p?mid:x,p?top+215:356+dy,p?128:130,p?w-20:765,titleStyle);
+    const keyX=p?left+20:1540, keyY=p?518:210;
+    molecule(keyX,keyY,12);
+    type("Dopamine",keyX+27,keyY,p?54:59,p?258:right-keyX-32,{weight:500});
+    const tx=p?right-222:1555, ty=p?519:544;
+    if(p) leader(at,{x:right-35,y:ty+73},{x:right-35,y:at.y-72});
+    else leader(at,{x:tx-22,y:ty},{x:tx-75,y:ty});
+    type("Dopamine",tx,ty-28,p?50:58,right-tx-8,{weight:500});
+    type("transporter",tx,ty+30,p?50:58,right-tx-8,{weight:500});
+    return;
+  }
+  const [heading,name]=[[],["Release",u>2.02?"Fusion pore":"Synaptic vesicle"],["Binding","Dopamine receptor"],["Reuptake","Dopamine transporter"]][i];
+  type(heading,p?mid:x,p?top+106:330+dy,p?156:149,p?w-16:630,titleStyle);
+  const tx=p?mid:x, ty=p?top+260:(i===1?618:523);
+  const label=type(name,tx,ty,p?66:63,p?w-24:540,{align:p?"center":"left",weight:500});
+  if(p) {
+    const ax=mid+(i===3 ? 0 : i===2 ? lerp(-132,-70,smoothstep(1,2.4,u)) : -132);
+    const elbow=i===1 && u>2.02 ? {x:mid-.6*at.s,y:at.y-.26*at.s} : {x:ax,y:ty+119};
+    leader(at,{x:ax,y:ty+56},elbow);
+  } else {
+    const a=tx+label.width+22;
+    if(i===1) {
+      const tip=project(0,0,.14);
+      leader(at,{x:a,y:ty},{x:tip.x-tip.s*.92,y:tip.y+tip.s*.44});
+    } else leader(at,{x:a,y:ty},{x:a+58,y:ty});
+  }
+}
+
+// Illustrative normalized responses, sampled against one fixed time axis.
+function reward(t) {
+  return 1.04*exp(-(((t-.216)/(t<.216 ? .058 : .103))**2))-.38*exp(-(((t-.48)/.145)**2));
+}
+function effort(t) {
+  return .64*smoothstep(.075,.57,t)*(1-smoothstep(.585,1.07,t));
+}
+function traceTime(i,u) {
+  return i===4 ? clamp(.015+u*.258) : clamp(.04+u*.285);
+}
+function chart(i,u) {
+  const p=st.isPortrait, {top,left,right,w}=st.safe;
+  const x=p?left+14:832, X=right-20;
+  const y=p?1318:629, h=p?282:296, titleY=p?top+70:top+67;
+  type(i===4?"Reward spike":"Reward vs. effort",p?540:x,titleY,p?137:118,p?w-22:X-x,
+    {role:"title",align:p?"center":"left"});
+  type("Illustrative model",p?540:x,titleY+(p?120:108),p?54:46,p?w:X-x,
+    {weight:400,align:p?"center":"left"});
+  const legendY=p?938:324;
+  function legend(label,a,color) {
+    stroke(poly([{x:a,y:legendY},{x:a+62,y:legendY}]),color,8);
+    type(label,a+84,legendY,53,273,{color});
+  }
+  legend("Reward",p?x+50:x+383,peach);
+  if(i===5)legend("Effort",p?x+550:x+739,mint);
+  const axis=poly([{x,y},{x:X,y}]);
+  c.save(); c.setLineDash([15,13]); stroke(axis,"#CBD6E5",3); c.restore();
+  type("Baseline",X,y+45,43,215,{align:"right",weight:400});
+  type("Time",X-100,y+h*.54,42,135,{align:"right",weight:400});
+  stroke(poly([{x:X-80,y:y+h*.54},{x:X,y:y+h*.54},{x:X-13,y:y+h*.54-9}]),"#FFF",3);
+  stroke(poly([{x:X,y:y+h*.54},{x:X-13,y:y+h*.54+9}]),"#FFF",3);
+  function trace(fn,color,progress) {
+    const point=a=>({x:lerp(x,X,a),y:y-h*fn(a)});
+    const pts=Array.from({length:241},(_,j)=>point(j/240*progress));
+    const path=poly(pts), end=pts.at(-1);
+    path.lineTo(end.x,y);path.lineTo(x,y);path.closePath();
+    c.fillStyle=linear(x,y-h,x,y+h*.4,color+"49",color+"20",color+"00",color+"39");
+    c.fill(path);
+    const curve=poly(pts);
+    stroke(curve,"#000000",13);
+    stroke(curve,color,8,6);
+    if(progress<1) {
+      c.save();
+      c.setLineDash([6,9]);
+      stroke(poly([end,{x:end.x,y}]),color+"AC",2.5);
+      c.restore();
+      glow(end.x,end.y,38,38,color+"90");
+      oval(end.x,end.y,12,12,color);
+      oval(end.x,end.y,6,6,"#FFF");
+    }
+  }
+  trace(reward,peach,i===4?traceTime(i,u):1);
+  if(i===5) trace(effort,mint,traceTime(i,u));
+}
+st.start(t=>{
+  const i=Math.min(5,Math.floor(t/4)),u=t-i*4;
+  c.fillStyle="#000000"; c.fillRect(0,0,st.W,st.H);
+  cameraCut(i,u);
+  const at=synapse(t,i,u);
+  matte(i);
+  if(i<4) labels(i,at,u);
+  else chart(i,u);
+  if(!noCaptions){
+    const y=st.safe.bottom-42;
+    const opts={align:"center",role:"caption",family:"Arial, sans-serif",weight:400};
+    if(st.isPortrait) {
+      type(shots[i][1],540,y-60,48,st.safe.w-20,opts);
+      type(shots[i][2],540,y,48,st.safe.w-20,opts);
+    } else type(captions[i].text,960,y,42,st.safe.w-48,opts);
+  }
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,42 @@
+{
+  "id": "founder-mrr-milestone",
+  "station": "01-product-launch",
+  "stationTitleEn": "Product & App Showcases",
+  "stationTitleZh": "产品揭幕与独立开发",
+  "order": 10,
+  "titleEn": "Founder Revenue Milestone",
+  "titleZh": "独立开发营收里程碑",
+  "taglineEn": "Follow the first subscription through a sapphire ledger to a five-figure monthly run rate.",
+  "taglineZh": "从第一笔订阅开始，沿着蓝宝石色增长曲线，见证月经常性收入突破五万美金。",
+  "palette": [
+    "#DCEAF7",
+    "#1E4E8C",
+    "#FFFFFF",
+    "#D4AF37",
+    "#0F172A"
+  ],
+  "bgm": "editorial_pulse",
+  "bestForEn": [
+    "Founder updates",
+    "Subscription product launches",
+    "Revenue retrospectives"
+  ],
+  "bestForZh": [
+    "创始人月报",
+    "订阅产品发布",
+    "收入增长复盘"
+  ],
+  "demoTitleEn": "Fieldnote • The first $50,000",
+  "demoTitleZh": "Fieldnote 的第一个五万美元月",
+  "duration": 20,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Twelve sequenced stone treads",
+    "Stepped architectural arcade",
+    "Gilded summit arch",
+    "Sunlit cloud deck"
+  ]
+}

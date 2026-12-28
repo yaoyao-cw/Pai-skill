@@ -1,0 +1,53 @@
+{
+  "id": "hoog-3d-monolith",
+  "station": "06-science-3d",
+  "stationTitleEn": "How Things Work & 3D Cutaways",
+  "stationTitleZh": "万物原理与三维视觉奇观",
+  "order": 100,
+  "titleEn": "Stylized 3D Civil Engineering",
+  "titleZh": "电影感三维建筑与工程科普",
+  "taglineEn": "A cargo ship approaches a low bridge. Four counterweights sink as the road rises above the mast.",
+  "taglineZh": "货船驶近低桥，四组配重同步下沉，桥面升至桅杆上方。",
+  "palette": [
+    "#DEDBCD",
+    "#944347",
+    "#C98A37",
+    "#12181E",
+    "#1F2520",
+    "#F3F6F5"
+  ],
+  "bgm": "docu_drone",
+  "bestForEn": [
+    "Civil engineering",
+    "Moving architecture",
+    "Port infrastructure"
+  ],
+  "bestForZh": [
+    "土木工程",
+    "可动建筑",
+    "港口基础设施"
+  ],
+  "demoTitleEn": "The Road That Rises",
+  "demoTitleZh": "会升起的路",
+  "duration": 24,
+  "fps": 30,
+  "supports": [
+    "16:9",
+    "9:16"
+  ],
+  "tech": [
+    "Three.js",
+    "ACES filmic lighting",
+    "Planar reflections",
+    "Projected callouts"
+  ],
+  "benchmarkChannel": {
+    "name": "Hoog",
+    "handle": "@Hoog",
+    "url": "https://www.youtube.com/@Hoog",
+    "subscribers": 1100000,
+    "subscribersDisplay": "1.1M",
+    "referenceVideo": "https://www.youtube.com/watch?v=vq0P3fGIHCw",
+    "referenceTitle": "I Heart Photoshop"
+  }
+}
